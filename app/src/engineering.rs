@@ -1603,7 +1603,18 @@ async fn start_pipeline(
     profile: &Profile,
     requirement: &Requirement,
 ) -> Result<(), (StatusCode, String)> {
-    let writes = json!(engineering_plan(goal, profile, autonomy))
+    let mut plan = engineering_plan(goal, profile, autonomy);
+    // The verify stage receives the measured quality gate brief, so the agent
+    // checks against the project's own evidence instead of a generic checklist.
+    if let Some(brief) = crate::quality::brief(state) {
+        for task in plan.iter_mut() {
+            if task["id"].as_str() == Some("verify") {
+                let existing = task["goal"].as_str().unwrap_or("").to_string();
+                task["goal"] = json!(format!("{existing} {brief}"));
+            }
+        }
+    }
+    let writes = json!(plan.clone())
         .as_array()
         .map(|tasks| {
             tasks.iter().any(|task| {
@@ -1617,7 +1628,7 @@ async fn start_pipeline(
     let input = json!({
         "goal": goal,
         "template": "custom",
-        "tasks": engineering_plan(goal, profile, autonomy),
+        "tasks": plan,
         "parallel": 2,
         "maxRetries": 1,
         "allowWrites": writes,

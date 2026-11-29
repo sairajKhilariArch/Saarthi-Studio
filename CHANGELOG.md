@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.6.0
+
+### Software quality and reliability engineering
+- Add a **central quality assessment** that composes the Phase 16 findings and graph, the engineering check log, provider circuit breakers, mission counters and lockfiles into one stored assessment per gate. Rates with no denominator are `null`; missing sources are listed under `unavailable`.
+- Add **three configurable gates** (development, integration, release) with measured rules: confirmed, potential and heuristic findings, module cycles, test presence, a passing check, documentation, and a supply-chain inventory. A release gate cannot pass with no recorded check, and policy changes need `approve: true`, are labelled `looserThanDefault` when relaxed, and are written to an audit trail.
+- Add **regression baselines** that store measured counters with the git branch and commit, and compare only metrics present on both sides; a lower test count, more confirmed findings, more cycles, lower file coverage or a check that stopped passing is reported with both readings.
+- Add **SPDX-shaped SBOM generation** from `Cargo.lock` and `package.json`, with duplicate-version detection. Licences are `NOASSERTION` and vulnerabilities `unavailable` instead of guessed.
+- Add **isolated fault scenarios** (breaker trip and recovery, refused-write row survival, read-only storage, malformed provider JSON, atomic write-then-rename); `recovered` is true only when every assertion observed it.
+- Add **read-only database integrity checks**: `PRAGMA integrity_check`, journal mode, and a temporary copy that must reopen with the same message count.
+- Add **reproducible micro-benchmarks** of import extraction, path normalisation and Rust symbol extraction, reporting the median of three samples with no cross-machine claim.
+- Add **file-level coverage and test selection** through the Phase 16 graph; when no test edge exists the strategy is `full-suite`, not an empty selection.
+- Add **multi-agent integration**: a measured quality brief is appended to the verify stage of every engineering pipeline, and a quality event is recorded when a mission settles.
+- Add the **Quality dashboard** with the assessment, rules, findings, history, reliability, supply chain, benchmarks, baselines, fault scenarios, integrity and gate policies, plus `docs/quality/` (architecture, static analysis, testing, regression, performance, security, reliability, fault injection, data integrity, supply chain, gates, dashboard, developer guide), 8 backend tests and 2 frontend tests.
+
 ## 4.5.0
 
 ### Advanced project intelligence & predictive engineering

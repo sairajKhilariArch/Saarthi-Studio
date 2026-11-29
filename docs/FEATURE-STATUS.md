@@ -17,6 +17,16 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.6.0 (2026-11-29):** Software quality and reliability. Central assessment
+over the Phase 16 graph, engineering checks, breakers, mission counters and lockfiles;
+three measured gates with an audited policy override; baselines and regression comparison
+only where both readings exist; SPDX-shaped inventory with licences and vulnerabilities
+marked unavailable; five isolated fault scenarios with per-assertion evidence; read-only
+SQLite integrity checks; median-of-three micro-benchmarks; and a quality brief in the
+pipeline's verify stage. Covered by 8 backend tests and 2 frontend tests. Not verified
+here: a display-level review of the Quality page, a real mutation/fuzz runner, advisory
+feeds, and line coverage.
+
 **Revision 4.4.0 (2026-11-27):** Self-improving development environment. A measured
 evaluation report over existing mission and run rows, experience lessons written only
 from finished successful missions that left evidence, deterministic proposals that an

@@ -1606,6 +1606,7 @@ const state = {
   engPipelines: [],
   engPipelineId: null,
   improve: null,
+  quality: null,
   openSkillId: null,
   skillDetail: null,
   /* permissions: saved rules plus the audit trail from /api/permissions. */
@@ -2319,6 +2320,7 @@ const VIEWS = [
   "missions",
   "engineering",
   "improve",
+  "quality",
 ];
 
 function setView(view) {
@@ -2351,6 +2353,7 @@ function setView(view) {
   if (view === "missions") void loadMissions();
   if (view === "engineering") void loadEngineering();
   if (view === "improve") void loadImprove();
+  if (view === "quality") void loadQuality();
 }
 
 function activateTab(key) {
@@ -7633,6 +7636,312 @@ async function improveEmergencyStop() {
   await loadImprove();
 }
 
+/* ------------------------------------------------------------------ */
+/* software quality: measured gates, evidence and isolated faults      */
+/* ------------------------------------------------------------------ */
+
+function qualityWired() {
+  if (!state.quality) {
+    state.quality = { wired: false, report: null };
+  }
+  return state.quality;
+}
+
+function qualityLine(parent, text, className) {
+  return engLine(parent, text, className);
+}
+
+function qualityTable(box, columns, rows) {
+  box.replaceChildren();
+  if (!rows.length) {
+    qualityLine(box, "Nothing recorded yet.", "empty-note");
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "data-table";
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  columns.forEach((column) => {
+    const cell = document.createElement("th");
+    cell.textContent = column;
+    headRow.appendChild(cell);
+  });
+  head.appendChild(headRow);
+  table.appendChild(head);
+  const body = document.createElement("tbody");
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    row.forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value ?? "—");
+      tr.appendChild(cell);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  box.appendChild(table);
+}
+
+function qualityTiles(box, tiles) {
+  box.replaceChildren();
+  tiles.forEach(([label, value, note]) => {
+    const tile = document.createElement("div");
+    tile.className = "eng-metric";
+    const big = document.createElement("strong");
+    big.textContent = value;
+    const name = document.createElement("span");
+    name.textContent = label;
+    const detail = document.createElement("small");
+    detail.textContent = note;
+    tile.append(big, name, detail);
+    box.appendChild(tile);
+  });
+}
+
+function wireQualityForm() {
+  const quality = qualityWired();
+  if (quality.wired) return;
+  quality.wired = true;
+  $("qualityAssess").addEventListener("click", () => void loadQuality());
+  $("qualityRefresh").addEventListener("click", () => void loadQuality());
+  $("qualityBenchmarks").addEventListener("click", () => void runQualityBenchmarks());
+  $("qualityBaseline").addEventListener("click", () => void recordQualityBaseline());
+  $("qualityFaultRun").addEventListener("click", () => void runQualityFault());
+  $("qualityIntegrityRun").addEventListener("click", () => void verifyQualityIntegrity());
+  $("qualityPolicySave").addEventListener("click", () => void saveQualityPolicy());
+}
+
+async function loadQuality() {
+  wireQualityForm();
+  const gate = $("qualityGate").value;
+  const assessment = await api(`/api/quality/assess?gate=${encodeURIComponent(gate)}`);
+  if (!assessment.ok) {
+    qualityTiles($("qualitySummary"), [["Assessment", "unavailable", assessment.data.error || "refused"]]);
+    return;
+  }
+  renderQualityAssessment(assessment.data.assessment);
+  const report = await api("/api/quality/report");
+  if (report.ok) {
+    renderQualityReport(report.data);
+  }
+}
+
+function renderQualityAssessment(value) {
+  if (!value) return;
+  state.quality.report = value;
+  qualityTiles($("qualitySummary"), [
+    ["Gate", value.gate, value.status],
+    ["Project index", value.health.score, value.health.label],
+    ["Confirmed", value.metrics.findings.confirmed, "facts in the source"],
+    ["Potential", value.metrics.findings.potential, "known risky shape"],
+    ["Heuristic", value.metrics.findings.heuristic, "read before acting"],
+    ["Tests", value.metrics.testFiles, "test files"],
+    ["Last check", value.metrics.lastCheck.status || "none", value.metrics.lastCheck.kind || "no check recorded"],
+    ["Dependencies", value.metrics.dependencies, "from lockfiles and manifests"],
+  ]);
+  qualityTable(
+    $("qualityRules"),
+    ["Rule", "Expected", "Measured", "Result"],
+    (value.rules || []).map((rule) => [rule.rule, rule.expected, rule.actual, rule.passed ? "pass" : "FAIL"]),
+  );
+  $("qualityHealthNote").textContent = value.health.formula;
+  qualityTiles($("qualityFindingCounts"), [
+    ["Confirmed", value.metrics.findings.confirmed, "import cycles, unresolved relative imports"],
+    ["Potential", value.metrics.findings.potential, "secrets are listed without their value"],
+    ["Heuristic", value.metrics.findings.heuristic, "patterns worth reading"],
+    ["File coverage", value.metrics.fileCoveragePercent === null ? "not measured" : `${value.metrics.fileCoveragePercent}%`, "test edges or inline tests, not line coverage"],
+  ]);
+  qualityTable(
+    $("qualityFindings"),
+    ["Class", "Kind", "Path", "Line", "Finding"],
+    (value.findings || []).map((finding) => [finding.class, finding.kind, finding.path, finding.line, finding.title]),
+  );
+
+  const reliability = value.reliability || {};
+  const reliabilityBox = $("qualityReliability");
+  reliabilityBox.replaceChildren();
+  qualityLine(reliabilityBox, `${reliability.missionsWindow || 0} mission(s) in the last ${reliability.missionsWindowDays || 7} days; ${reliability.failedTasks || 0} failed task(s), ${reliability.cancelledTasks || 0} cancelled.`, "mission-goal");
+  qualityLine(reliabilityBox, `${reliability.openCircuits || 0} of ${reliability.trackedCircuits || 0} provider circuit(s) open.`, "mission-card-meta");
+  (reliability.circuits || []).slice(0, 6).forEach((circuit) => {
+    qualityLine(reliabilityBox, `${circuit.model}: ${circuit.state}, ${circuit.consecutiveFailures} consecutive failure(s), ${circuit.opens} open(s)`, "mission-card-meta");
+  });
+
+  const supply = value.supplyChain || {};
+  const supplyBox = $("qualitySupply");
+  supplyBox.replaceChildren();
+  qualityLine(supplyBox, `${(supply.packages || []).length} package record(s) across ${(supply.ecosystems || []).join(", ") || "no ecosystem"}; lockfiles: ${(supply.lockfiles || []).join(", ") || "none"}.`, "mission-goal");
+  qualityLine(supplyBox, `Licences: ${supply.licenses && supply.licenses.available ? "available" : "unavailable — NOASSERTION"}. Vulnerabilities: ${supply.vulnerabilities && supply.vulnerabilities.available ? supply.vulnerabilities.count : "unavailable"}.`, "mission-card-meta");
+  qualityTable($("qualityDuplicateVersions"), ["Ecosystem", "Package", "Versions"], (supply.duplicateVersions || []).map((entry) => [entry.ecosystem, entry.name, (entry.versions || []).join(", ")]));
+}
+
+function renderQualityReport(report) {
+  qualityTable(
+    $("qualityTrend"),
+    ["When", "Gate", "Status", "Index", "Confirmed", "Potential", "Heuristic"],
+    (report.trend || []).map((row) => [
+      new Date(row.evaluatedAt * 1000).toLocaleString(),
+      row.gate,
+      row.status,
+      row.score === null ? "not scored" : row.score,
+      row.confirmed,
+      row.potential,
+      row.heuristic,
+    ]),
+  );
+  qualityTable(
+    $("qualityPolicies"),
+    ["Gate", "Confirmed", "Potential", "Heuristic", "Cycles", "Tests", "Check", "Docs", "Custom"],
+    (report.gates || []).map((entry) => [
+      entry.gate,
+      entry.policy.max_confirmed,
+      entry.policy.max_potential,
+      entry.policy.max_heuristic,
+      entry.policy.max_cycles,
+      entry.policy.require_tests ? "yes" : "no",
+      entry.policy.require_check_pass ? "yes" : "no",
+      entry.policy.require_docs ? "yes" : "no",
+      entry.policy.customised ? "project policy" : "default",
+    ]),
+  );
+  qualityTable(
+    $("qualityAudit"),
+    ["When", "Action", "Detail"],
+    (report.audit || []).map((entry) => [new Date(entry.at * 1000).toLocaleString(), entry.action, entry.detail]),
+  );
+  if (report.integrity) renderQualityIntegrity(report.integrity);
+  void loadQualityBaselines();
+}
+
+async function loadQualityBaselines() {
+  const result = await api("/api/quality/baselines");
+  if (!result.ok) return;
+  qualityTable(
+    $("qualityBaselines"),
+    ["Baseline", "When", "Commit", "Branch", "Compare"],
+    (result.data.baselines || []).map((row) => [row.id, new Date(row.createdAt * 1000).toLocaleString(), row.commit, row.branch, "select to compare"]),
+  );
+  const select = document.createElement("select");
+  select.id = "qualityBaselinePick";
+  select.className = "eng-inline-field";
+  (result.data.baselines || []).forEach((row) => {
+    const option = document.createElement("option");
+    option.value = row.id;
+    option.textContent = row.id;
+    select.appendChild(option);
+  });
+  if (select.options.length) {
+    const compare = document.createElement("button");
+    compare.type = "button";
+    compare.className = "btn btn-quiet btn-small";
+    compare.textContent = "Compare against selected baseline";
+    compare.addEventListener("click", () => void compareQualityBaseline(select.value));
+    $("qualityBaselines").appendChild(select);
+    $("qualityBaselines").appendChild(compare);
+  }
+}
+
+async function recordQualityBaseline() {
+  const result = await api("/api/quality/baseline", { method: "POST", body: JSON.stringify({ label: "" }) });
+  if (!result.ok) {
+    toast(result.data.error || "The baseline was refused.");
+    return;
+  }
+  toast(`Baseline ${result.data.baseline} recorded.`);
+  await loadQualityBaselines();
+}
+
+async function compareQualityBaseline(baseline) {
+  const result = await api(`/api/quality/compare?baseline=${encodeURIComponent(baseline)}`);
+  const box = $("qualityComparison");
+  box.replaceChildren();
+  if (!result.ok) {
+    qualityLine(box, result.data.error || "The comparison was refused.", "empty-note");
+    return;
+  }
+  const comparison = result.data.comparison;
+  qualityLine(box, `Verdict: ${comparison.verdict} against ${comparison.baseline} (${comparison.baselineCommit}).`, "mission-goal");
+  (comparison.deltas || []).forEach((delta) => {
+    qualityLine(box, `${delta.metric}: ${delta.baseline} → ${delta.current} (${delta.delta >= 0 ? "+" : ""}${delta.delta})`, "mission-card-meta");
+  });
+  (comparison.regressions || []).forEach((entry) => {
+    qualityLine(box, `Regression: ${entry.description} [${entry.severity}] — ${entry.evidence}`, "mission-card-meta");
+  });
+}
+
+async function runQualityBenchmarks() {
+  const result = await api("/api/quality/benchmarks");
+  if (!result.ok) {
+    toast(result.data.error || "Benchmarks failed.");
+    return;
+  }
+  qualityTable(
+    $("qualityBenchResults"),
+    ["Benchmark", "Iterations", "Median ms", "Ops/sec"],
+    (result.data.benchmarks.benchmarks || []).map((row) => [row.name, row.iterations, row.medianMs, Math.round(row.opsPerSecond)]),
+  );
+  qualityLine($("qualityBenchResults"), result.data.benchmarks.environment, "muted");
+}
+
+async function runQualityFault() {
+  const scenario = $("qualityFault").value;
+  const result = await api("/api/quality/fault-test", { method: "POST", body: JSON.stringify({ scenario }) });
+  const box = $("qualityFaultResult");
+  box.replaceChildren();
+  if (!result.ok) {
+    qualityLine(box, result.data.error || "The scenario was refused.", "empty-note");
+    return;
+  }
+  const outcome = result.data.result;
+  qualityLine(box, `${outcome.scenario}: ${outcome.recovered ? "recovered" : "FAILED"} — ${outcome.isolatedBecause}`, "mission-goal");
+  (outcome.assertions || []).forEach((assertion) => {
+    qualityLine(box, `${assertion.passed ? "pass" : "FAIL"} — ${assertion.assertion}: ${assertion.evidence}`, "mission-card-meta");
+  });
+}
+
+async function verifyQualityIntegrity() {
+  const result = await api("/api/quality/integrity");
+  if (!result.ok) {
+    toast(result.data.error || "Integrity check failed.");
+    return;
+  }
+  renderQualityIntegrity(result.data.integrity);
+}
+
+function renderQualityIntegrity(integrity) {
+  const box = $("qualityIntegrity");
+  box.replaceChildren();
+  qualityLine(box, integrity.ok ? "Integrity checks passed." : "Integrity check failed.", "mission-goal");
+  (integrity.checks || []).forEach((check) => {
+    qualityLine(box, `${check.passed ? "pass" : "FAIL"} — ${check.check}: ${check.evidence}`, "mission-card-meta");
+  });
+}
+
+async function saveQualityPolicy() {
+  const gate = $("qualityGate").value;
+  if (!$("qualityApprove").checked) {
+    toast("Tick the approval box: gate policies are not changed silently.");
+    return;
+  }
+  const body = {
+    gate,
+    approve: true,
+    maxConfirmed: Number($("qualityMaxConfirmed").value),
+    maxPotential: Number($("qualityMaxPotential").value),
+    maxHeuristic: Number($("qualityMaxHeuristic").value),
+    maxCycles: Number($("qualityMaxCycles").value),
+    requireTests: $("qualityRequireTests").checked,
+    requireCheckPass: $("qualityRequireCheck").checked,
+  };
+  const result = await api("/api/quality/policy", { method: "POST", body: JSON.stringify(body) });
+  if (!result.ok) {
+    toast(result.data.error || "The policy was refused.");
+    return;
+  }
+  toast(result.data.looserThanDefault ? "Policy saved — this gate is looser than the shipped default." : "Policy saved for this gate.");
+  await loadQuality();
+}
+
+
 /* ---- permissions: saved rules and what they decided lately --------- */
 
 function permissionScopeLabel(scope) {
@@ -11476,7 +11785,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });

@@ -1347,6 +1347,7 @@ pub(crate) async fn advance(state: &AppState, mission_id: &str) -> Result<bool, 
             "Mission failed: no task could start.",
         );
         let _ = crate::improve::observe_mission(state, mission_id);
+        crate::quality::observe_mission(state, mission_id);
         return Ok(true);
     }
     if all_settled {
@@ -1393,6 +1394,7 @@ pub(crate) async fn advance(state: &AppState, mission_id: &str) -> Result<bool, 
             ),
         );
         let _ = crate::improve::observe_mission(state, mission_id);
+        crate::quality::observe_mission(state, mission_id);
         return Ok(true);
     }
     Ok(false)
@@ -1479,8 +1481,12 @@ async fn start_task(
         if let Ok(intel_ctx) = crate::intel::agent_context(&conn) {
             if let Some(mods) = intel_ctx["modules"].as_array() {
                 if !mods.is_empty() {
-                    let mod_list: Vec<&str> = mods.iter().filter_map(|m| m.as_str()).take(10).collect();
-                    goal.push_str(&format!("\nProject intelligence: modules in codebase: {}\n", mod_list.join(", ")));
+                    let mod_list: Vec<&str> =
+                        mods.iter().filter_map(|m| m.as_str()).take(10).collect();
+                    goal.push_str(&format!(
+                        "\nProject intelligence: modules in codebase: {}\n",
+                        mod_list.join(", ")
+                    ));
                 }
             }
         }

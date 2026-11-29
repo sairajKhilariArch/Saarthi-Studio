@@ -88,13 +88,6 @@ fn db(state: &AppState) -> Result<Connection, String> {
     crate::open_db(&state.database_path).map_err(|error| error.to_string())
 }
 
-fn db_at(path: &FsPath) -> Result<Connection, String> {
-    let conn = Connection::open(path).map_err(|error| error.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| error.to_string())?;
-    Ok(conn)
-}
-
 /// A workspace-relative path's role. Tests, configuration and documentation are
 /// recognised from the path alone so the same rule applies to every language.
 pub(crate) fn role_of(path: &str) -> &'static str {
@@ -140,12 +133,25 @@ pub(crate) fn role_of(path: &str) -> &'static str {
         "makefile",
     ];
     let config_ext = [
-        "json", "yml", "yaml", "toml", "xml", "ini", "cfg", "conf", "gradle", "properties",
+        "json",
+        "yml",
+        "yaml",
+        "toml",
+        "xml",
+        "ini",
+        "cfg",
+        "conf",
+        "gradle",
+        "properties",
     ];
     if config_names.contains(&name) {
         return "config";
     }
-    if name.rsplit_once('.').map(|(_, ext)| config_ext.contains(&ext)) == Some(true) {
+    if name
+        .rsplit_once('.')
+        .map(|(_, ext)| config_ext.contains(&ext))
+        == Some(true)
+    {
         return "config";
     }
     "source"
@@ -318,7 +324,10 @@ pub(crate) fn resolve_import(
     if spec.is_empty() {
         return None;
     }
-    let dir = importer.rsplit_once('/').map(|(head, _)| head).unwrap_or("");
+    let dir = importer
+        .rsplit_once('/')
+        .map(|(head, _)| head)
+        .unwrap_or("");
     let candidates: Vec<String> = if matches!(language, "javascript" | "typescript") {
         if spec.starts_with('.') {
             let joined = normalize(&format!("{dir}/{spec}"));
@@ -378,7 +387,10 @@ pub(crate) fn resolve_import(
 }
 
 fn rust_candidates(importer: &str, spec: &str) -> Vec<String> {
-    let dir = importer.rsplit_once('/').map(|(head, _)| head).unwrap_or("");
+    let dir = importer
+        .rsplit_once('/')
+        .map(|(head, _)| head)
+        .unwrap_or("");
     let mut out: Vec<String> = Vec::new();
     let cleaned = spec
         .split('{')
@@ -388,7 +400,10 @@ fn rust_candidates(importer: &str, spec: &str) -> Vec<String> {
         .trim_end_matches(',')
         .trim_end_matches("::")
         .to_string();
-    let segments: Vec<&str> = cleaned.split("::").filter(|part| !part.is_empty()).collect();
+    let segments: Vec<&str> = cleaned
+        .split("::")
+        .filter(|part| !part.is_empty())
+        .collect();
     if segments.is_empty() {
         return out;
     }
@@ -460,35 +475,30 @@ pub(crate) fn normalize(path: &str) -> String {
     out.join("/")
 }
 
-/// One file's derived relationships, before they are written to the graph.
-#[derive(Debug, Default)]
-pub(crate) struct Analyzed {
-    pub imports: Vec<(usize, String, Option<String>)>,
-    pub calls: Vec<(String, String, String, usize)>,
-    pub implements: Vec<(String, String, usize)>,
-    pub routes: Vec<(String, String, usize)>,
-    pub models: Vec<(String, usize)>,
-    pub inline_tests: bool,
-}
-
 /// Call and implementation discovery. Calls are only recorded between symbols
 /// the index already knows about, and only inside the caller's declared body, so
 /// a mention in a comment or an unrelated file cannot become an edge.
+type CallEdge = (String, String, String, usize);
+type ImplEdge = (String, String, usize);
+type RouteDef = (String, String, usize);
+type ModelDef = (String, usize);
+type SecretCheck = (&'static str, fn(&str) -> bool);
+
 pub(crate) fn relations_in(
     text: &str,
     language: &str,
     own: &[index::Symbol],
     project: &HashMap<String, Vec<String>>,
-) -> (Vec<(String, String, String, usize)>, Vec<(String, String, usize)>) {
-    let mut calls: Vec<(String, String, String, usize)> = Vec::new();
-    let mut implements: Vec<(String, String, usize)> = Vec::new();
+) -> (Vec<CallEdge>, Vec<ImplEdge>) {
+    let mut calls: Vec<CallEdge> = Vec::new();
+    let mut implements: Vec<ImplEdge> = Vec::new();
     if own.is_empty() {
         return (calls, implements);
     }
     let lines: Vec<&str> = text.lines().collect();
     let mut bounds: Vec<usize> = own.iter().map(|symbol| symbol.line).collect();
     bounds.sort_unstable();
-    for (_position, symbol) in own.iter().enumerate() {
+    for symbol in own {
         let start = symbol.line.saturating_sub(1);
         let next = bounds
             .iter()
@@ -526,7 +536,11 @@ pub(crate) fn relations_in(
             }
         }
     }
-    calls.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.3.cmp(&b.3)));
+    calls.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.3.cmp(&b.3))
+    });
     calls.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2 == b.2);
     implements.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     implements.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
@@ -574,9 +588,9 @@ fn words_in(line: &str) -> Vec<String> {
 
 /// Route definitions and database models, with their line. Only shapes this app
 /// and its neighbours actually use are recognised.
-pub(crate) fn surface_in(language: &str, text: &str) -> (Vec<(String, String, usize)>, Vec<(String, usize)>) {
-    let mut routes: Vec<(String, String, usize)> = Vec::new();
-    let mut models: Vec<(String, usize)> = Vec::new();
+pub(crate) fn surface_in(language: &str, text: &str) -> (Vec<RouteDef>, Vec<ModelDef>) {
+    let mut routes: Vec<RouteDef> = Vec::new();
+    let mut models: Vec<ModelDef> = Vec::new();
     let mut in_sql_table = false;
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim();
@@ -703,7 +717,9 @@ pub(crate) fn findings_in(
                 evidence: format!("line {line_no}"),
             });
         }
-        if matches!(language, "python") && (line.contains("shell=True") || line.contains("os.system(")) {
+        if matches!(language, "python")
+            && (line.contains("shell=True") || line.contains("os.system("))
+        {
             out.push(Finding {
                 kind: "unsafe-api".to_string(),
                 class: "heuristic".to_string(),
@@ -741,8 +757,54 @@ pub(crate) fn findings_in(
     out
 }
 
+/// A password or secret is only flagged when the line literally assigns a
+/// quoted value to that name, the value is long enough to be a credential, and
+/// it is not an obvious placeholder. A bare mention of the word is not a finding.
+fn assigned_secret(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    for key in ["password", "secret", "passwd", "api_key", "apikey"] {
+        let Some(at) = lower.find(key) else { continue };
+        let rest = line[at + key.len()..].trim_start();
+        let rest = rest.strip_prefix(['=', ':']).map(str::trim_start);
+        let Some(rest) = rest else { continue };
+        let Some(quote) = rest.chars().next().filter(|ch| *ch == '"' || *ch == '\'') else {
+            continue;
+        };
+        let after = &rest[1..];
+        let Some(end) = after.find(quote) else {
+            continue;
+        };
+        let value = &after[..end];
+        let placeholder = [
+            "password",
+            "changeme",
+            "example",
+            "placeholder",
+            "secret",
+            "test",
+            "xxx",
+            "your_",
+            "<",
+            "${",
+            "$(",
+            "null",
+            "none",
+            "todo",
+        ];
+        let lower_value = value.to_ascii_lowercase();
+        if value.len() >= 8
+            && value.len() <= 200
+            && !placeholder.iter().any(|word| lower_value.contains(word))
+            && !value.contains(['{', '}', '$', '<', '>', ' ', '/'])
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn secret_pattern(line: &str) -> Option<&'static str> {
-    let checks: [(&str, fn(&str) -> bool); 5] = [
+    let checks: [SecretCheck; 5] = [
         ("AWS access key", |line| {
             line.split(|ch: char| !ch.is_ascii_alphanumeric())
                 .any(|word| word.starts_with("AKIA") && word.len() == 20)
@@ -753,17 +815,14 @@ fn secret_pattern(line: &str) -> Option<&'static str> {
         }),
         ("GitHub token", |line| {
             line.contains("ghp_")
-                && line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                && line
+                    .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
                     .any(|word| word.starts_with("ghp_") && word.len() >= 24)
         }),
         ("private key header", |line| {
             line.contains("BEGIN") && line.contains("PRIVATE KEY")
         }),
-        ("assigned password", |line| {
-            let lower = line.to_ascii_lowercase();
-            (lower.contains("password") || lower.contains("secret"))
-                && (lower.contains("=\"") || lower.contains("='") || lower.contains(": \""))
-        }),
+        ("assigned password", assigned_secret),
     ];
     checks
         .into_iter()
@@ -823,7 +882,11 @@ fn indexed_files(conn: &Connection) -> Result<Vec<(String, String, String)>, Str
         .map_err(|error| error.to_string())?;
     let rows = stmt
         .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })
         .map_err(|error| error.to_string())?;
     Ok(rows.flatten().collect())
@@ -874,11 +937,8 @@ fn drop_file_graph(conn: &Connection, path: &str) -> Result<(), String> {
         params![file_node, format!("{prefix}%")],
     )
     .map_err(|error| error.to_string())?;
-    conn.execute(
-        "DELETE FROM intel_nodes WHERE path=?1 OR id=?1",
-        [path],
-    )
-    .map_err(|error| error.to_string())?;
+    conn.execute("DELETE FROM intel_nodes WHERE path=?1 OR id=?1", [path])
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -943,19 +1003,18 @@ fn analyze_path(
     let role = role_of(path);
     let module = module_of(path);
     let own_symbols = symbols_for(conn, path);
-    let imports: Vec<(usize, String, Option<String>)> =
-        import_specs(language, &text)
-            .into_iter()
-            .map(|(line, spec)| {
-                let resolved = resolve_import(path, language, &spec, files);
-                (line, spec, resolved)
-            })
-            .collect();
+    let imports: Vec<(usize, String, Option<String>)> = import_specs(language, &text)
+        .into_iter()
+        .map(|(line, spec)| {
+            let resolved = resolve_import(path, language, &spec, files);
+            (line, spec, resolved)
+        })
+        .collect();
     let (calls, implements) = relations_in(&text, language, &own_symbols, project);
     let (routes, models) = surface_in(language, &text);
     let findings = findings_in(path, language, &text, &imports);
-    let inline_tests = matches!(language, "rust")
-        && (text.contains("#[cfg(test)]") || text.contains("#[test]"));
+    let inline_tests =
+        matches!(language, "rust") && (text.contains("#[cfg(test)]") || text.contains("#[test]"));
 
     insert_node(
         conn,
@@ -992,7 +1051,14 @@ fn analyze_path(
     for (line, spec, resolved) in &imports {
         match resolved {
             Some(target) => {
-                insert_edge(conn, &format!("file:{path}"), &format!("file:{target}"), "imports", *line, spec)?;
+                insert_edge(
+                    conn,
+                    &format!("file:{path}"),
+                    &format!("file:{target}"),
+                    "imports",
+                    *line,
+                    spec,
+                )?;
                 let _ = insert_node(
                     conn,
                     &json!({
@@ -1085,7 +1151,14 @@ fn analyze_path(
                 "detail": module,
             }),
         )?;
-        insert_edge(conn, &format!("file:{path}"), &id, "defines-model", *line, "")?;
+        insert_edge(
+            conn,
+            &format!("file:{path}"),
+            &id,
+            "defines-model",
+            *line,
+            "",
+        )?;
     }
     conn.execute(
         "INSERT INTO intel_files(path, digest, language, role, module, symbols, imports, calls, \
@@ -1112,10 +1185,16 @@ fn analyze_path(
 
 /// Bring the graph in line with the code index. Only files whose digest,
 /// language or analyzer version moved are re-derived; a full rebuild is explicit.
-pub(crate) fn build(conn: &Connection, root: &FsPath, full: bool) -> Result<(BuildReport, Vec<Finding>), String> {
+pub(crate) fn build(
+    conn: &Connection,
+    root: &FsPath,
+    full: bool,
+) -> Result<(BuildReport, Vec<Finding>), String> {
     if full {
-        conn.execute_batch("DELETE FROM intel_edges; DELETE FROM intel_nodes; DELETE FROM intel_files;")
-            .map_err(|error| error.to_string())?;
+        conn.execute_batch(
+            "DELETE FROM intel_edges; DELETE FROM intel_nodes; DELETE FROM intel_files;",
+        )
+        .map_err(|error| error.to_string())?;
     }
     let indexed = indexed_files(conn)?;
     let files: HashSet<String> = indexed.iter().map(|(path, _, _)| path.clone()).collect();
@@ -1125,15 +1204,16 @@ pub(crate) fn build(conn: &Connection, root: &FsPath, full: bool) -> Result<(Bui
     for (path, language, digest) in &indexed {
         match stored_file(conn, path) {
             Some((stored, stored_language, version))
-                if stored == *digest && stored_language == *language && version == ANALYZER_VERSION =>
+                if stored == *digest
+                    && stored_language == *language
+                    && version == ANALYZER_VERSION =>
             {
                 report.unchanged += 1;
                 continue;
             }
             _ => {}
         }
-        let (_, mut fresh) =
-            analyze_path(conn, root, path, language, digest, &files, &project)?;
+        let (_, mut fresh) = analyze_path(conn, root, path, language, digest, &files, &project)?;
         report.analyzed += 1;
         findings.append(&mut fresh);
     }
@@ -1159,10 +1239,14 @@ pub(crate) fn build(conn: &Connection, root: &FsPath, full: bool) -> Result<(Bui
         report.removed += 1;
     }
     report.nodes = conn
-        .query_row("SELECT COUNT(*) FROM intel_nodes", [], |row| row.get::<_, i64>(0))
+        .query_row("SELECT COUNT(*) FROM intel_nodes", [], |row| {
+            row.get::<_, i64>(0)
+        })
         .unwrap_or(0);
     report.edges = conn
-        .query_row("SELECT COUNT(*) FROM intel_edges", [], |row| row.get::<_, i64>(0))
+        .query_row("SELECT COUNT(*) FROM intel_edges", [], |row| {
+            row.get::<_, i64>(0)
+        })
         .unwrap_or(0);
     report.files = files.len();
     conn.execute(
@@ -1182,7 +1266,10 @@ pub(crate) fn build(conn: &Connection, root: &FsPath, full: bool) -> Result<(Bui
 
 /// The workspace index and the graph, refreshed together. The code index owns
 /// walking and skipping; this only derives relationships from its rows.
-pub(crate) fn build_state(state: &AppState, full: bool) -> Result<(BuildReport, Vec<Finding>), String> {
+pub(crate) fn build_state(
+    state: &AppState,
+    full: bool,
+) -> Result<(BuildReport, Vec<Finding>), String> {
     let root = state
         .workspace
         .root()
@@ -1203,16 +1290,12 @@ fn meta(conn: &Connection, key: &str) -> Option<String> {
     .flatten()
 }
 
-
 // ── Impact analysis ─────────────────────────────────────────────────────────
 
 /// Walk the graph outward from a set of seed nodes, returning every reachable
 /// node up to `MAX_IMPACT_DEPTH`. Each level records how it was reached so the
 /// report can explain the dependency path.
-pub(crate) fn impact_of(
-    conn: &Connection,
-    seeds: &[String],
-) -> Result<Value, String> {
+pub(crate) fn impact_of(conn: &Connection, seeds: &[String]) -> Result<Value, String> {
     let mut visited: HashSet<String> = HashSet::new();
     let mut levels: Vec<Vec<Value>> = Vec::new();
     let mut frontier: VecDeque<String> = VecDeque::new();
@@ -1306,10 +1389,7 @@ pub(crate) fn impact_of(
 /// Compute a heuristic risk score for a set of changed paths. The score is a
 /// number 0–100 with a breakdown. It is explicitly labelled heuristic: the
 /// project may not have enough history to calibrate it.
-pub(crate) fn risk_of(
-    conn: &Connection,
-    paths: &[String],
-) -> Result<Value, String> {
+pub(crate) fn risk_of(conn: &Connection, paths: &[String]) -> Result<Value, String> {
     let mut factors: Vec<Value> = Vec::new();
     let mut score: f64 = 0.0;
 
@@ -1323,7 +1403,13 @@ pub(crate) fn risk_of(
     }));
     score += file_score;
 
-    let impact = impact_of(conn, &paths.iter().map(|p| format!("file:{p}")).collect::<Vec<_>>())?;
+    let impact = impact_of(
+        conn,
+        &paths
+            .iter()
+            .map(|p| format!("file:{p}"))
+            .collect::<Vec<_>>(),
+    )?;
     let total_affected = impact["total_affected"].as_u64().unwrap_or(0);
     let impact_score = ((total_affected as f64) / 20.0).min(1.0) * 20.0;
     factors.push(json!({
@@ -1459,7 +1545,9 @@ pub(crate) fn architecture(conn: &Connection) -> Result<Value, String> {
             .prepare("SELECT path, module FROM intel_files ORDER BY module, path")
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (path, module) in rows.flatten() {
             modules.entry(module).or_default().push(path);
@@ -1477,7 +1565,9 @@ pub(crate) fn architecture(conn: &Connection) -> Result<Value, String> {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (src_path, dst_path) in rows.flatten() {
             let src_mod = module_of(&src_path);
@@ -1505,7 +1595,9 @@ pub(crate) fn architecture(conn: &Connection) -> Result<Value, String> {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (src, dst) in rows.flatten() {
             let sm = module_of(&src);
@@ -1552,7 +1644,10 @@ pub(crate) fn architecture(conn: &Connection) -> Result<Value, String> {
             let source = files.iter().filter(|f| role_of(f) == "source").count();
             let test = files.iter().filter(|f| role_of(f) == "test").count();
             let config = files.iter().filter(|f| role_of(f) == "config").count();
-            let doc = files.iter().filter(|f| role_of(f) == "documentation").count();
+            let doc = files
+                .iter()
+                .filter(|f| role_of(f) == "documentation")
+                .count();
             json!({
                 "name": name,
                 "files": files.len(),
@@ -1581,15 +1676,16 @@ pub(crate) fn architecture(conn: &Connection) -> Result<Value, String> {
 // ── Test intelligence ───────────────────────────────────────────────────────
 
 /// Given a set of changed paths, select the tests that should run.
-pub(crate) fn select_tests(
-    conn: &Connection,
-    changed: &[String],
-) -> Result<Value, String> {
+pub(crate) fn select_tests(conn: &Connection, changed: &[String]) -> Result<Value, String> {
     let seeds: Vec<String> = changed.iter().map(|p| format!("file:{p}")).collect();
     let impact = impact_of(conn, &seeds)?;
     let affected_tests: Vec<String> = impact["affected_tests"]
         .as_array()
-        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
 
     let mut inline_tests: Vec<String> = Vec::new();
@@ -1656,7 +1752,9 @@ pub(crate) fn dashboard(conn: &Connection) -> Result<Value, String> {
             .prepare("SELECT language, COUNT(*) FROM intel_files GROUP BY language ORDER BY COUNT(*) DESC")
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (lang, count) in rows.flatten() {
             languages.insert(lang, count);
@@ -1669,7 +1767,9 @@ pub(crate) fn dashboard(conn: &Connection) -> Result<Value, String> {
             .prepare("SELECT role, COUNT(*) FROM intel_files GROUP BY role ORDER BY COUNT(*) DESC")
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (role, count) in rows.flatten() {
             roles.insert(role, count);
@@ -1686,7 +1786,9 @@ pub(crate) fn dashboard(conn: &Connection) -> Result<Value, String> {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (kind, count) in rows.flatten() {
             symbol_kinds.insert(kind, count);
@@ -1699,7 +1801,9 @@ pub(crate) fn dashboard(conn: &Connection) -> Result<Value, String> {
             .prepare("SELECT kind, COUNT(*) FROM intel_edges GROUP BY kind ORDER BY COUNT(*) DESC")
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for (kind, count) in rows.flatten() {
             edge_kinds.insert(kind, count);
@@ -1709,7 +1813,9 @@ pub(crate) fn dashboard(conn: &Connection) -> Result<Value, String> {
     let mut apis: Vec<Value> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT id, label, path, line FROM intel_nodes WHERE kind='api' ORDER BY label")
+            .prepare(
+                "SELECT id, label, path, line FROM intel_nodes WHERE kind='api' ORDER BY label",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| {
@@ -1825,7 +1931,7 @@ fn node_edges(conn: &Connection, node: &str) -> Result<Vec<Value>, String> {
     Ok(rows.flatten().collect())
 }
 
-fn findings_all(conn: &Connection, root: &FsPath) -> Result<Vec<Finding>, String> {
+pub(crate) fn findings_all(conn: &Connection, root: &FsPath) -> Result<Vec<Finding>, String> {
     let indexed = indexed_files(conn)?;
     let files: HashSet<String> = indexed.iter().map(|(p, _, _)| p.clone()).collect();
     let mut all: Vec<Finding> = Vec::new();
@@ -1888,7 +1994,9 @@ pub(crate) fn agent_context(conn: &Connection) -> Result<Value, String> {
     let mut models: Vec<String> = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT label FROM intel_nodes WHERE kind='database-model' ORDER BY label LIMIT 20")
+            .prepare(
+                "SELECT label FROM intel_nodes WHERE kind='database-model' ORDER BY label LIMIT 20",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
@@ -1992,10 +2100,7 @@ struct NodeQuery {
     id: String,
 }
 
-async fn api_node(
-    State(state): State<AppState>,
-    Query(query): Query<NodeQuery>,
-) -> Response<Body> {
+async fn api_node(State(state): State<AppState>, Query(query): Query<NodeQuery>) -> Response<Body> {
     let conn = match db(&state) {
         Ok(c) => c,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -2129,6 +2234,18 @@ pub(crate) fn router() -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_password_is_flagged_only_when_a_real_value_is_assigned() {
+        assert!(secret_pattern("let password = \"hunter2correct\";").is_some());
+        assert!(secret_pattern("api_key: \"sk-live-abcdefghijklmnop\"").is_some());
+        // A mention, a placeholder and a template are not credentials.
+        assert!(secret_pattern("the password is checked in keychain.rs").is_none());
+        assert!(secret_pattern("password = \"changeme\"").is_none());
+        assert!(secret_pattern("password: \"${PASSWORD}\"").is_none());
+        assert!(secret_pattern("password = \"short\"").is_none());
+    }
+
     use std::path::PathBuf;
 
     fn scratch(name: &str) -> PathBuf {
@@ -2295,7 +2412,11 @@ mod tests {
     fn graph_records_import_edges() {
         let dir = scratch("import-edges");
         let db_path = test_db(&dir);
-        write(&dir, "src/main.rs", "use crate::router;\npub fn main() {}\n");
+        write(
+            &dir,
+            "src/main.rs",
+            "use crate::router;\npub fn main() {}\n",
+        );
         write(&dir, "src/router.rs", "pub fn handle() {}\n");
 
         crate::index::refresh(&db_path, &dir, &[]).unwrap();
@@ -2305,7 +2426,7 @@ mod tests {
         assert!(report.nodes > 0);
         assert!(report.edges > 0);
 
-    let edges = node_edges(&conn, "file:src/main.rs").unwrap();
+        let edges = node_edges(&conn, "file:src/main.rs").unwrap();
         assert!(
             edges.iter().any(|e| e["kind"] == "imports"),
             "main.rs should have an import edge"
@@ -2316,7 +2437,11 @@ mod tests {
     fn impact_walks_the_graph() {
         let dir = scratch("impact");
         let db_path = test_db(&dir);
-        write(&dir, "src/main.rs", "use crate::router;\npub fn main() {}\n");
+        write(
+            &dir,
+            "src/main.rs",
+            "use crate::router;\npub fn main() {}\n",
+        );
         write(
             &dir,
             "src/router.rs",
@@ -2331,7 +2456,10 @@ mod tests {
 
         let impact = impact_of(&conn, &["file:src/handler.rs".to_string()]).unwrap();
         let total = impact["total_affected"].as_u64().unwrap_or(0);
-        assert!(total > 0, "changing handler.rs should affect at least one other node");
+        assert!(
+            total > 0,
+            "changing handler.rs should affect at least one other node"
+        );
     }
 
     #[test]
@@ -2364,7 +2492,11 @@ mod tests {
         let dir = scratch("arch");
         let db_path = test_db(&dir);
         write(&dir, "app/src/main.rs", "pub fn main() {}\n");
-        write(&dir, "vscode-extension/src/lib.ts", "export function run() {}\n");
+        write(
+            &dir,
+            "vscode-extension/src/lib.ts",
+            "export function run() {}\n",
+        );
 
         crate::index::refresh(&db_path, &dir, &[]).unwrap();
         let conn = crate::open_db(&db_path).unwrap();
@@ -2381,7 +2513,11 @@ mod tests {
         let dir = scratch("test-sel");
         let db_path = test_db(&dir);
         write(&dir, "src/lib.rs", "pub fn helper() {}\n");
-        write(&dir, "tests/lib_test.rs", "use crate::helper;\n#[test]\nfn t() {}\n");
+        write(
+            &dir,
+            "tests/lib_test.rs",
+            "use crate::helper;\n#[test]\nfn t() {}\n",
+        );
 
         crate::index::refresh(&db_path, &dir, &[]).unwrap();
         let conn = crate::open_db(&db_path).unwrap();
@@ -2456,7 +2592,8 @@ mod tests {
         initialize(&conn).unwrap();
         build(&conn, &dir, false).unwrap();
         assert_eq!(
-            conn.query_row("SELECT COUNT(*) FROM intel_files", [], |r| r.get::<_, i64>(0))
+            conn.query_row("SELECT COUNT(*) FROM intel_files", [], |r| r
+                .get::<_, i64>(0))
                 .unwrap(),
             2
         );
@@ -2467,7 +2604,8 @@ mod tests {
         let (r, _) = build(&conn, &dir, false).unwrap();
         assert_eq!(r.removed, 1);
         assert_eq!(
-            conn.query_row("SELECT COUNT(*) FROM intel_files", [], |r| r.get::<_, i64>(0))
+            conn.query_row("SELECT COUNT(*) FROM intel_files", [], |r| r
+                .get::<_, i64>(0))
                 .unwrap(),
             1
         );

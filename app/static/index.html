@@ -228,6 +228,7 @@
         <button id="runsBtn" class="foot-btn" title="Agent runs"><svg class="icon"><use href="#i-play"/></svg><span>Runs</span></button>
         <button id="engineeringBtn" class="foot-btn" title="Autonomous engineering"><svg class="icon"><use href="#i-spark"/></svg><span>Engineering</span></button>
         <button id="improveBtn" class="foot-btn" title="Self-improvement"><svg class="icon"><use href="#i-chart"/></svg><span>Improve</span></button>
+        <button id="qualityBtn" class="foot-btn" title="Software quality"><svg class="icon"><use href="#i-layers"/></svg><span>Quality</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
@@ -885,6 +886,126 @@
           <ul id="improveMaintenanceNotes" class="eng-notes"></ul>
           <h3 class="form-group-title">Governance trail</h3>
           <div id="improveEvents" class="eng-project" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="qualityView" class="view page-view hidden" role="tabpanel" aria-label="Software quality">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Measured, gated, honest about gaps</p>
+          <h1>Software quality</h1>
+          <p>One assessment built from the knowledge graph, the engineering check log, the provider breakers, mission history and the lockfiles on disk. Confirmed findings are facts in the source; potential findings match a known risky shape; heuristic findings are worth reading. Vulnerabilities, licences, line coverage and profiler data are listed as unavailable instead of being guessed.</p>
+        </header>
+
+        <section class="card form-card" aria-labelledby="qualityOverviewTitle">
+          <h2 class="form-group-title" id="qualityOverviewTitle">Assessment</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field">
+              <span>Gate</span>
+              <select id="qualityGate">
+                <option value="development" selected>Development</option>
+                <option value="integration">Integration</option>
+                <option value="release">Release</option>
+              </select>
+            </label>
+            <div class="form-actions">
+              <button id="qualityAssess" type="button" class="btn btn-accent btn-small">Assess now</button>
+              <button id="qualityRefresh" type="button" class="btn btn-quiet btn-small">Refresh</button>
+            </div>
+          </div>
+          <div id="qualitySummary" class="eng-metrics" aria-live="polite"></div>
+          <div id="qualityRules" class="table-wrap" aria-live="polite"></div>
+          <p id="qualityHealthNote" class="muted">The project quality index is a weighted count of this project's own measurements, not a universal score.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityFindingsTitle">
+          <h2 class="form-group-title" id="qualityFindingsTitle">Findings</h2>
+          <div id="qualityFindingCounts" class="eng-metrics"></div>
+          <div id="qualityFindings" class="table-wrap" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityTrendTitle">
+          <h2 class="form-group-title" id="qualityTrendTitle">Quality history</h2>
+          <div id="qualityTrend" class="table-wrap" aria-live="polite"></div>
+          <p class="muted">Every assessment is stored; a failed gate stays in this table.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityReliabilityTitle">
+          <h2 class="form-group-title" id="qualityReliabilityTitle">Reliability</h2>
+          <div id="qualityReliability" class="eng-project" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualitySupplyTitle">
+          <h2 class="form-group-title" id="qualitySupplyTitle">Supply chain</h2>
+          <div id="qualitySupply" class="eng-project" aria-live="polite"></div>
+          <div id="qualityDuplicateVersions" class="table-wrap"></div>
+          <p class="muted">The SBOM is an inventory from the lockfiles and manifests. Licence values say NOASSERTION and vulnerabilities are unavailable until a scanner is configured.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityBenchTitle">
+          <h2 class="form-group-title" id="qualityBenchTitle">Performance</h2>
+          <div class="form-actions">
+            <button id="qualityBenchmarks" type="button" class="btn btn-quiet btn-small">Run benchmarks</button>
+          </div>
+          <div id="qualityBenchResults" class="table-wrap" aria-live="polite"></div>
+          <p class="muted">Three timed samples of fixed library work, median reported. Nothing is compared across machines and no speedup is claimed.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityRegressionTitle">
+          <h2 class="form-group-title" id="qualityRegressionTitle">Regression baselines</h2>
+          <div class="form-actions">
+            <button id="qualityBaseline" type="button" class="btn btn-quiet btn-small">Record baseline</button>
+          </div>
+          <div id="qualityBaselines" class="table-wrap" aria-live="polite"></div>
+          <div id="qualityComparison" class="eng-project" aria-live="polite"></div>
+          <p class="muted">A regression is claimed only where both readings exist and the direction is worse.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityFaultTitle">
+          <h2 class="form-group-title" id="qualityFaultTitle">Fault injection (isolated)</h2>
+          <label class="field eng-inline-field">
+            <span>Scenario</span>
+            <select id="qualityFault">
+              <option value="breaker">Circuit breaker trip and recovery</option>
+              <option value="transaction-rollback">Refused write keeps stored rows</option>
+              <option value="readonly-storage">Read-only storage refuses writes</option>
+              <option value="invalid-response">Malformed provider JSON is rejected</option>
+              <option value="atomic-write">Write-then-rename replaces atomically</option>
+            </select>
+          </label>
+          <div class="form-actions">
+            <button id="qualityFaultRun" type="button" class="btn btn-quiet btn-small">Run scenario</button>
+          </div>
+          <div id="qualityFaultResult" class="eng-project" aria-live="polite"></div>
+          <p class="muted">Temporary directories and a unique breaker scope only; the workspace and live database are never touched.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityIntegrityTitle">
+          <h2 class="form-group-title" id="qualityIntegrityTitle">Data integrity</h2>
+          <div class="form-actions">
+            <button id="qualityIntegrityRun" type="button" class="btn btn-quiet btn-small">Verify database</button>
+          </div>
+          <div id="qualityIntegrity" class="eng-project" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="qualityGatePolicyTitle">
+          <h2 class="form-group-title" id="qualityGatePolicyTitle">Gate policy</h2>
+          <p class="muted">Changing a policy needs the approval box. The change is written to the audit trail and a looser-than-default policy is labelled.</p>
+          <div id="qualityPolicies" class="table-wrap"></div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Confirmed max</span><input id="qualityMaxConfirmed" type="number" min="0" value="0"></label>
+            <label class="field eng-inline-field"><span>Potential max</span><input id="qualityMaxPotential" type="number" min="0" value="10"></label>
+            <label class="field eng-inline-field"><span>Heuristic max</span><input id="qualityMaxHeuristic" type="number" min="0" value="40"></label>
+            <label class="field eng-inline-field"><span>Cycles max</span><input id="qualityMaxCycles" type="number" min="0" value="5"></label>
+            <label class="mission-role-enabled"><input id="qualityRequireTests" type="checkbox" checked> require tests</label>
+            <label class="mission-role-enabled"><input id="qualityRequireCheck" type="checkbox"> require a passing check</label>
+            <label class="mission-role-enabled"><input id="qualityApprove" type="checkbox"> I approve this policy change</label>
+          </div>
+          <div class="form-actions">
+            <button id="qualityPolicySave" type="button" class="btn btn-accent btn-small">Save policy for the selected gate</button>
+          </div>
+          <div id="qualityAudit" class="table-wrap"></div>
         </section>
       </div>
     </section>
