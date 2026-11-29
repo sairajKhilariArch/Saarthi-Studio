@@ -17,7 +17,19 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
-**Revision 4.7.0 (2026-11-29):** Intelligent DevOps, deployment and cloud
+**Revision 4.8.0 (2026-11-29):** Enterprise collaboration. Organizations, teams and
+five backend-enforced roles; single-use expiring invitations and hashed sessions;
+shared projects with project-level membership and revision conflicts; tasks with
+dependencies, comments, mentions and history; approved multi-agent assignment with
+human/AI change labelling; review from real Git diffs with decisions that never
+merge; project discussions, deduplicated notifications and a scoped append-only
+audit trail; shared knowledge with versions and project-scoped code references;
+read-only branch, status and merge reporting; SSE events and TTL presence. Covered
+by 18 backend tests and 2 frontend tests. Not verified here: a second human account
+on another machine, simultaneous text co-editing (not implemented), multi-process
+events, and a display-level review of the Collaboration page.
+
+**Revision 4.7.0 (2026-11-29): Intelligent DevOps, deployment and cloud
 engineering. Pipelines are validated JSON DAGs with dependency levels, parallel
 stages, cancellation and retry-as-new-run; every command needs approval and
 passes the command permission, and quality stages read the Phase 17 assessment.

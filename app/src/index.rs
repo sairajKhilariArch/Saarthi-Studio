@@ -718,7 +718,7 @@ struct SearchQuery {
     q: String,
 }
 
-fn search(db: &FsPath, query: &str) -> Result<Vec<Value>, String> {
+pub(crate) fn search(db: &FsPath, query: &str) -> Result<Vec<Value>, String> {
     let wanted = crate::skills::keywords(query);
     if wanted.is_empty() {
         return Err(

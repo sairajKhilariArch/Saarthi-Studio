@@ -191,7 +191,7 @@ pub(crate) const ROLES: [Role; 15] = [
     },
 ];
 
-fn role(id: &str) -> Option<&'static Role> {
+pub(crate) fn role(id: &str) -> Option<&'static Role> {
     ROLES.iter().find(|role| role.id == id)
 }
 

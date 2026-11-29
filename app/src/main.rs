@@ -30,6 +30,7 @@ mod agent;
 mod breaker;
 mod browser;
 mod capabilities;
+mod collab;
 mod context;
 mod contract;
 mod cost;
@@ -608,6 +609,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     improve::initialize(conn).map_err(|error| format!("self-improvement tables: {error}"))?;
     quality::initialize(conn).map_err(|error| format!("quality tables: {error}"))?;
     devops::initialize(conn).map_err(|error| format!("devops tables: {error}"))?;
+    collab::initialize(conn).map_err(|error| format!("collaboration tables: {error}"))?;
     migrate_message_attachments(conn).map_err(|error| format!("message attachments: {error}"))?;
     migrate_message_index(conn).map_err(|error| format!("message index: {error}"))
 }
@@ -5430,6 +5432,10 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             )),
         )
         .merge(devops::router().route_layer(middleware::from_fn_with_state(
+            workspace::LocalOriginGuard::new(port),
+            workspace::guard_local_origin,
+        )))
+        .merge(collab::router().route_layer(middleware::from_fn_with_state(
             workspace::LocalOriginGuard::new(port),
             workspace::guard_local_origin,
         )))

@@ -2347,12 +2347,14 @@ const VIEWS = [
   "improve",
   "quality",
   "devops",
+  "collaboration",
 ];
 
 function setView(view) {
   state.view = view;
   // Live mission status is polled only while the page is open.
   if (view !== "missions") stopMissionPolling();
+  if (view !== "collaboration") stopCollabLive();
   if (view !== "engineering") stopEngineeringPolling();
   VIEWS.forEach((name) => {
     const section = $(`${name}View`);
@@ -2381,6 +2383,7 @@ function setView(view) {
   if (view === "improve") void loadImprove();
   if (view === "quality") void loadQuality();
   if (view === "devops") void loadDevOps();
+  if (view === "collaboration") void loadCollab();
 }
 
 function activateTab(key) {
@@ -8332,6 +8335,996 @@ function wireDevOps() {
   $("devopsEnvSave")?.addEventListener("click", () => void saveDevopsEnvironment());
 }
 
+/* ---- collaboration: members, tasks, reviews and shared knowledge ---- */
+
+async function ensureCollabToken(force = false) {
+  if (!force && state.collabToken) return state.collabToken;
+  if (!force) {
+    try {
+      const stored = sessionStorage.getItem("sarthi-collab-token");
+      if (stored) {
+        state.collabToken = stored;
+        return stored;
+      }
+    } catch {}
+  }
+  const result = await api("/api/collab/bootstrap", { method: "POST", body: "{}" });
+  if (!result.ok || !result.data.token) {
+    throw new Error(result.data.error || "The collaboration session could not be started.");
+  }
+  state.collabToken = result.data.token;
+  try { sessionStorage.setItem("sarthi-collab-token", state.collabToken); } catch {}
+  return state.collabToken;
+}
+
+async function collabApi(path, options = {}) {
+  await ensureCollabToken();
+  const send = () => api(path, {
+    ...options,
+    headers: { "x-saarthi-collab": state.collabToken, ...(options.headers || {}) },
+  });
+  let result = await send();
+  if (result.status === 401) {
+    state.collabToken = null;
+    try { sessionStorage.removeItem("sarthi-collab-token"); } catch {}
+    await ensureCollabToken(true);
+    result = await send();
+  }
+  return result;
+}
+
+function collabNote(text) {
+  const note = $("collabNote");
+  if (note) note.textContent = text;
+}
+
+function collabCard(label, value, note) {
+  const card = document.createElement("div");
+  card.className = "stat-card";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const number = document.createElement("strong");
+  number.textContent = String(value ?? "—");
+  card.appendChild(name);
+  card.appendChild(number);
+  if (note) {
+    const detail = document.createElement("span");
+    detail.textContent = note;
+    card.appendChild(detail);
+  }
+  return card;
+}
+
+function collabProjectId() {
+  const select = $("collabProjectSelect");
+  return select ? select.value : "";
+}
+
+function renderCollabOverview() {
+  const report = state.collabReport || {};
+  const stats = $("collabStats");
+  if (stats) {
+    stats.replaceChildren(
+      collabCard("Members", report.members ?? 0, (report.presence || []).length + " online"),
+      collabCard("Projects", (report.projects || []).length),
+      collabCard("Open tasks", (report.tasks || {}).total ?? 0),
+      collabCard("Pending reviews", report.pendingReviews ?? 0),
+      collabCard("Agent tasks", report.agentAssignments ?? 0),
+      collabCard("Unread", report.unreadNotifications ?? 0)
+    );
+  }
+  const memberNames = new Map((state.collabMembers || []).map((member) => [member.id, member.displayName || member.handle]));
+  devopsTable(
+    "collabPresence",
+    ["Person", "Active project", "Editing", "Last seen"],
+    (report.presence || []).map((entry) => [
+      memberNames.get(entry.memberId) || entry.memberId.slice(0, 12),
+      (report.projects || []).find((project) => project.id === entry.projectId)?.name || "—",
+      entry.editing || "—",
+      entry.lastSeen ? new Date(entry.lastSeen * 1000).toLocaleTimeString() : "—",
+    ])
+  );
+  const unavailable = $("collabUnavailable");
+  if (unavailable) {
+    unavailable.textContent = "Stated limits: " + (report.unavailable || []).join(" ");
+  }
+  renderCollabProjects();
+}
+
+function renderCollabProjects() {
+  const report = state.collabReport || {};
+  const select = $("collabProjectSelect");
+  if (select) {
+    const current = select.value || state.collabProject || "";
+    select.replaceChildren();
+    (report.projects || []).forEach((project) => {
+      const option = document.createElement("option");
+      option.value = project.id;
+      option.textContent = project.name + " · " + (project.openTasks || 0) + " open";
+      select.appendChild(option);
+    });
+    if (current && (report.projects || []).some((project) => project.id === current)) select.value = current;
+    state.collabProject = select.value;
+  }
+  devopsTable(
+    "collabProjects",
+    ["Project", "Role", "Members", "Open tasks", "Reviews", "Revision"],
+    (report.projects || []).map((project) => {
+      const role = project.ownerMemberId === (report.member || {}).id ? "owner" : "member";
+      return [
+        project.name,
+        role,
+        project.members ?? "—",
+        project.openTasks ?? 0,
+        project.pendingReviews ?? 0,
+        project.revision,
+      ];
+    })
+  );
+}
+
+function collabRememberedOrgs() {
+  try {
+    return JSON.parse(sessionStorage.getItem("sarthi-collab-orgs") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function collabRememberOrg(id, name, token) {
+  if (!id || !token) return;
+  try {
+    const known = collabRememberedOrgs();
+    known[id] = { name, token };
+    sessionStorage.setItem("sarthi-collab-orgs", JSON.stringify(known));
+  } catch {}
+}
+
+function renderCollabOrganizations() {
+  const org = (state.collabMe || {}).organization || {};
+  const me = (state.collabMe || {}).member || (state.collabReport || {}).member || {};
+  const line = $("collabOrgLine");
+  if (line) {
+    line.textContent = org.name
+      ? org.name + " · signed in as " + (me.displayName || me.handle || "member") + " (" + (me.role || "viewer") + ")"
+      : "No organization session yet.";
+  }
+  if (org.id && state.collabToken) collabRememberOrg(org.id, org.name, state.collabToken);
+  const select = $("collabOrgSelect");
+  if (select) {
+    const current = select.value || org.id || "";
+    select.replaceChildren();
+    Object.entries(collabRememberedOrgs()).forEach(([id, entry]) => {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = entry.name + (id === org.id ? " (current)" : "");
+      select.appendChild(option);
+    });
+    if (current) select.value = current;
+  }
+  devopsTable(
+    "collabTeams",
+    ["Team", "Description", "Members"],
+    (state.collabTeams || []).map((team) => [team.name, team.description || "—", team.memberCount ?? 0])
+  );
+}
+
+function switchCollabOrg(orgId) {
+  const entry = collabRememberedOrgs()[orgId];
+  if (!entry || !entry.token) {
+    collabNote("That organization has no session in this tab.");
+    return;
+  }
+  stopCollabLive();
+  state.collabToken = entry.token;
+  state.collabWired = true;
+  void loadCollab();
+}
+
+async function createCollabOrg() {
+  const name = $("collabOrgName").value.trim();
+  if (!name) {
+    collabNote("Name the organization first.");
+    return;
+  }
+  const result = await collabApi("/api/collab/organizations", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+  if (!result.ok || !result.data.token) {
+    collabNote(result.data.error || "The organization was not created.");
+    return;
+  }
+  collabRememberOrg(result.data.organization.id, result.data.organization.name, result.data.token);
+  $("collabOrgName").value = "";
+  stopCollabLive();
+  state.collabToken = result.data.token;
+  collabNote("Organization created; this tab switched to it.");
+  await loadCollab();
+}
+
+async function createCollabTeam() {
+  const name = $("collabTeamName").value.trim();
+  if (!name) {
+    collabNote("Name the team first.");
+    return;
+  }
+  const result = await collabApi("/api/collab/teams", {
+    method: "POST",
+    body: JSON.stringify({ name, description: $("collabTeamDesc").value.trim() }),
+  });
+  collabNote(result.ok ? "Team created." : result.data.error || "The team was not created.");
+  if (result.ok) {
+    $("collabTeamName").value = "";
+    $("collabTeamDesc").value = "";
+    await loadCollab();
+  }
+}
+
+function renderCollabMembers() {
+  const report = state.collabReport || {};
+  const me = report.member || {};
+  const roles = ["owner", "administrator", "developer", "reviewer", "viewer"];
+  devopsTable(
+    "collabMembers",
+    ["Person", "Handle", "Role", "Presence", ""],
+    (state.collabMembers || []).map((member) => {
+      const isMe = member.id === me.id;
+      const isOwner = member.role === "owner";
+      const role = document.createElement("select");
+      roles.forEach((name) => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        if (name === member.role) option.selected = true;
+        role.appendChild(option);
+      });
+      role.disabled = isMe || isOwner;
+      role.addEventListener("change", () => void setCollabMemberRole(member.id, role.value));
+      const remove = devopsButton("Remove", () => void removeCollabMember(member.id));
+      remove.disabled = isMe || isOwner;
+      return [
+        (member.displayName || member.handle) + (isMe ? " (you)" : ""),
+        member.handle,
+        isOwner ? "owner" : role,
+        (report.presence || []).some((entry) => entry.memberId === member.id) ? "online" : "offline",
+        isOwner ? "" : remove,
+      ];
+    })
+  );
+}
+
+async function setCollabMemberRole(memberId, role) {
+  const result = await collabApi("/api/collab/members/" + encodeURIComponent(memberId) + "/role", {
+    method: "POST",
+    body: JSON.stringify({ role }),
+  });
+  collabNote(result.ok ? "Role updated." : result.data.error || "The role was not changed.");
+  if (result.ok) await loadCollab();
+}
+
+async function removeCollabMember(memberId) {
+  if (!window.confirm("Remove this member? Their sessions and project access are revoked.")) return;
+  const result = await collabApi("/api/collab/members/" + encodeURIComponent(memberId) + "/remove", {
+    method: "POST",
+    body: "{}",
+  });
+  collabNote(result.ok ? "Member removed." : result.data.error || "The member was not removed.");
+  if (result.ok) await loadCollab();
+}
+
+async function loadCollabProjectMembers() {
+  const project = collabProjectId();
+  const target = $("collabProjectMembers");
+  const select = $("collabProjectMember");
+  if (select) {
+    const current = select.value;
+    select.replaceChildren();
+    (state.collabMembers || []).forEach((member) => {
+      if (member.role === "owner") return;
+      const option = document.createElement("option");
+      option.value = member.id;
+      option.textContent = member.displayName || member.handle;
+      select.appendChild(option);
+    });
+    if (current) select.value = current;
+  }
+  if (!project || !target) {
+    if (target) target.textContent = "Select a shared project.";
+    return;
+  }
+  const result = await collabApi("/api/collab/projects/" + encodeURIComponent(project) + "/members");
+  if (!result.ok) {
+    target.textContent = result.data.error || "Project members could not be read.";
+    return;
+  }
+  devopsTable(
+    "collabProjectMembers",
+    ["Person", "Project role", ""],
+    (result.data.members || []).map((member) => [
+      (member.displayName || member.handle) + (member.memberId === result.data.ownerMemberId ? " (owner)" : ""),
+      member.role,
+      member.memberId === result.data.ownerMemberId
+        ? ""
+        : devopsButton("Remove", () => void removeCollabProjectMember(member.memberId)),
+    ])
+  );
+}
+
+async function addCollabProjectMember() {
+  const project = collabProjectId();
+  const memberId = $("collabProjectMember").value;
+  if (!project || !memberId) {
+    collabNote("Choose a shared project and a member.");
+    return;
+  }
+  const result = await collabApi("/api/collab/projects/" + encodeURIComponent(project) + "/members", {
+    method: "POST",
+    body: JSON.stringify({ memberId, role: $("collabProjectRole").value }),
+  });
+  collabNote(result.ok ? "Project access granted." : result.data.error || "Project access was not granted.");
+  if (result.ok) await loadCollabProjectMembers();
+}
+
+async function removeCollabProjectMember(memberId) {
+  if (!window.confirm("Remove this member from the project?")) return;
+  const result = await collabApi("/api/collab/projects/" + encodeURIComponent(collabProjectId()) + "/members", {
+    method: "POST",
+    body: JSON.stringify({ memberId, remove: true }),
+  });
+  collabNote(result.ok ? "Project member removed." : result.data.error || "The member was not removed.");
+  if (result.ok) await loadCollabProjectMembers();
+}
+
+async function transferCollabProject() {
+  const memberId = $("collabProjectMember").value;
+  if (!memberId || !window.confirm("Transfer project ownership to this member?")) return;
+  const result = await collabApi("/api/collab/projects/" + encodeURIComponent(collabProjectId()) + "/transfer", {
+    method: "POST",
+    body: JSON.stringify({ memberId }),
+  });
+  collabNote(result.ok ? "Project ownership transferred." : result.data.error || "Ownership was not transferred.");
+  if (result.ok) await loadCollab();
+}
+
+async function loadCollabTasks() {
+  const project = collabProjectId();
+  if (!project) {
+    devopsTable("collabTasks", ["Tasks"], []);
+    return;
+  }
+  const result = await collabApi("/api/collab/tasks?project=" + encodeURIComponent(project) + "&limit=100");
+  if (!result.ok) {
+    collabNote(result.data.error || "Tasks could not be read.");
+    return;
+  }
+  const statuses = ["backlog", "planned", "in-progress", "in-review", "testing", "completed", "blocked"];
+  devopsTable(
+    "collabTasks",
+    ["Task", "Status", "Priority", "Assignee", "Rev", "Actions"],
+    (result.data.tasks || []).map((task) => {
+      const status = document.createElement("select");
+      statuses.forEach((name) => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        if (name === task.status) option.selected = true;
+        status.appendChild(option);
+      });
+      status.addEventListener("change", () => void updateCollabTask(task, { status: status.value }));
+      const comment = devopsButton("Comment", () => void commentCollabTask(task.id));
+      const agent = devopsButton("Agent", () => void assignCollabAgent(task.id));
+      return [
+        task.title,
+        status,
+        task.priority,
+        task.assigneeId ? task.assigneeKind + ": " + task.assigneeId : "unassigned",
+        task.revision,
+        [comment, agent],
+      ];
+    })
+  );
+}
+
+async function addCollabTask() {
+  const project = collabProjectId();
+  if (!project) {
+    collabNote("Share a project with the team first.");
+    return;
+  }
+  const title = $("collabTaskTitle").value.trim();
+  if (!title) {
+    collabNote("Give the task a title.");
+    return;
+  }
+  const agent = $("collabTaskAgent").value;
+  const result = await collabApi("/api/collab/tasks", {
+    method: "POST",
+    body: JSON.stringify({
+      project,
+      title,
+      priority: $("collabTaskPriority").value,
+      assigneeKind: agent ? "agent" : "",
+      assigneeId: agent,
+      description: $("collabTaskDesc").value.trim(),
+      acceptance: $("collabTaskAcceptance").value.trim(),
+      deadline: $("collabTaskDeadline").value ? new Date($("collabTaskDeadline").value).getTime() / 1000 : null,
+    }),
+  });
+  collabNote(result.ok ? "Task created." : result.data.error || "The task could not be created.");
+  if (result.ok) {
+    $("collabTaskTitle").value = "";
+    await loadCollab();
+  }
+}
+
+async function updateCollabTask(task, patch) {
+  const result = await collabApi("/api/collab/tasks/" + encodeURIComponent(task.id) + "/update", {
+    method: "POST",
+    body: JSON.stringify({ ...patch, expectedRevision: task.revision }),
+  });
+  if (result.ok && result.data.conflict) {
+    collabNote(result.data.error || "Someone else changed this task.");
+    await loadCollabTasks();
+    return;
+  }
+  collabNote(result.ok ? "Task updated." : result.data.error || "The task was not updated.");
+  if (result.ok) await loadCollabTasks();
+}
+
+async function commentCollabTask(taskId) {
+  const body = window.prompt("Comment (use @handle to mention someone):");
+  if (!body) return;
+  const result = await collabApi("/api/collab/tasks/" + encodeURIComponent(taskId) + "/comment", {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+  collabNote(result.ok ? "Comment recorded." : result.data.error || "The comment failed.");
+}
+
+async function assignCollabAgent(taskId) {
+  const agent = $("collabTaskAgent").value || "coding";
+  if (!window.confirm("Assign " + agent + " and start its mission? It runs commands under the existing permission rules.")) return;
+  const result = await collabApi("/api/collab/tasks/" + encodeURIComponent(taskId) + "/agent", {
+    method: "POST",
+    body: JSON.stringify({ agent, start: true, approve: true }),
+  });
+  collabNote(result.ok ? "Assigned " + agent + " and started the approved mission." : result.data.error || "Agent assignment failed.");
+  if (result.ok) await loadCollabTasks();
+}
+
+async function loadCollabReviews() {
+  const project = collabProjectId();
+  if (!project) {
+    devopsTable("collabReviews", ["Reviews"], []);
+    return;
+  }
+  const result = await collabApi("/api/collab/reviews?project=" + encodeURIComponent(project));
+  if (!result.ok) {
+    collabNote(result.data.error || "Reviews could not be read.");
+    return;
+  }
+  devopsTable(
+    "collabReviews",
+    ["Review", "Branch", "Status", "Comments", "Reviewers", "Actions"],
+    (result.data.reviews || []).map((review) => [
+      review.title,
+      review.branch,
+      review.status,
+      review.comments,
+      review.reviewers,
+      [
+        devopsButton("Open", () => void openCollabReview(review.id)),
+        devopsButton("Comment line", () => void commentCollabReview(review.id)),
+        devopsButton("Approve", () => void decideCollabReview(review.id, "approved")),
+        devopsButton("Request changes", () => void decideCollabReview(review.id, "changes-requested")),
+      ],
+    ])
+  );
+}
+
+async function addCollabReview() {
+  const project = collabProjectId();
+  const title = $("collabReviewTitleInput").value.trim();
+  const branch = $("collabReviewBranch").value.trim();
+  const base = $("collabReviewBase").value.trim();
+  const head = $("collabReviewHead").value.trim();
+  if (!project || !title || !branch || !base || !head) {
+    collabNote("A review needs a shared project, title, branch, base and head.");
+    return;
+  }
+  const result = await collabApi("/api/collab/reviews", {
+    method: "POST",
+    body: JSON.stringify({
+      project, title, branch, base, head,
+      reviewers: $("collabReviewReviewer").value ? [$("collabReviewReviewer").value] : [],
+    }),
+  });
+  collabNote(result.ok ? "Review opened with a real Git diff." : result.data.error || "The review was not created.");
+  if (result.ok) await loadCollabReviews();
+}
+
+async function openCollabReview(reviewId) {
+  const result = await collabApi("/api/collab/reviews/" + encodeURIComponent(reviewId));
+  if (!result.ok) {
+    collabNote(result.data.error || "The review could not be read.");
+    return;
+  }
+  const box = $("collabReviewDetail");
+  if (!box) return;
+  const files = result.data.files || [];
+  const comments = result.data.comments || [];
+  const decisions = result.data.decisions || [];
+  const text = [
+    result.data.review.title + " · " + result.data.review.status + " · merged: no",
+    "",
+    "Files:",
+    ...files.map((file) => `  ${file.path}  +${file.additions} -${file.deletions}`),
+    "",
+    "Line comments:",
+    ...(comments.length ? comments.map((comment) => `  ${comment.path}:${comment.line} ${comment.handle}: ${comment.body}`) : ["  none"]),
+    "",
+    "Decisions:",
+    ...(decisions.length ? decisions.map((decision) => `  ${decision.handle}: ${decision.decision}${decision.note ? " — " + decision.note : ""}`) : ["  none"]),
+    "",
+    files.length ? files[0].diff.slice(0, 4000) : "",
+  ].join("\n");
+  box.hidden = false;
+  box.textContent = text;
+}
+
+async function commentCollabReview(reviewId) {
+  const detail = await collabApi("/api/collab/reviews/" + encodeURIComponent(reviewId));
+  const first = (detail.data.files || [])[0];
+  if (!first) {
+    collabNote("Open the review first; it has no changed file to comment on.");
+    return;
+  }
+  const path = window.prompt("File path:", first.path);
+  if (!path) return;
+  const line = Number(window.prompt("Line number:", "1"));
+  const body = window.prompt("Comment:");
+  if (!body || !Number.isFinite(line) || line < 1) return;
+  const result = await collabApi("/api/collab/reviews/" + encodeURIComponent(reviewId) + "/comment", {
+    method: "POST",
+    body: JSON.stringify({ path, line, body }),
+  });
+  collabNote(result.ok ? "Line comment recorded." : result.data.error || "The comment failed.");
+  if (result.ok) await openCollabReview(reviewId);
+}
+
+async function decideCollabReview(reviewId, decision) {
+  const note = window.prompt("Decision note (optional):") || "";
+  const result = await collabApi("/api/collab/reviews/" + encodeURIComponent(reviewId) + "/decide", {
+    method: "POST",
+    body: JSON.stringify({ decision, note }),
+  });
+  collabNote(result.ok ? "Review " + result.data.status + ". No code was merged." : result.data.error || "The decision failed.");
+  if (result.ok) await loadCollabReviews();
+}
+
+async function loadCollabNotifications() {
+  const result = await collabApi("/api/collab/notifications?limit=50");
+  if (!result.ok) return;
+  state.collabUnread = result.data.unread || 0;
+  devopsTable(
+    "collabNotifications",
+    ["Kind", "Notification", "Link", "Read", ""],
+    (result.data.notifications || []).map((entry) => [
+      entry.kind,
+      entry.title,
+      entry.link,
+      entry.read ? "read" : "unread",
+      entry.read ? "" : devopsButton("Read", () => void readCollabNotification(entry.id)),
+    ])
+  );
+}
+
+async function readCollabNotification(id) {
+  await collabApi("/api/collab/notifications/read", {
+    method: "POST",
+    body: JSON.stringify({ ids: [id] }),
+  });
+  await loadCollabNotifications();
+  if (state.collabReport) state.collabReport.unreadNotifications = state.collabUnread;
+  renderCollabOverview();
+}
+
+async function readAllCollabNotifications() {
+  await collabApi("/api/collab/notifications/read", { method: "POST", body: JSON.stringify({ all: true }) });
+  await loadCollabNotifications();
+  if (state.collabReport) state.collabReport.unreadNotifications = 0;
+  renderCollabOverview();
+}
+
+async function inviteCollabMember() {
+  const email = $("collabInviteEmail").value.trim();
+  if (!email) {
+    $("collabInviteResult").textContent = "Enter an email address.";
+    return;
+  }
+  const result = await collabApi("/api/collab/invitations", {
+    method: "POST",
+    body: JSON.stringify({ email, role: $("collabInviteRole").value }),
+  });
+  if (!result.ok) {
+    $("collabInviteResult").textContent = result.data.error || "The invitation failed.";
+    return;
+  }
+  $("collabInviteResult").textContent =
+    "One-time token for " + email + ": " + result.data.invitation.token +
+    " — shown once; share it over a channel you trust.";
+}
+
+async function loadCollabKnowledge() {
+  const project = collabProjectId();
+  if (!project) {
+    devopsTable("collabKnowledge", ["Notes"], []);
+    return;
+  }
+  const query = $("collabKnowledgeSearch")?.value.trim() || "";
+  const result = await collabApi(
+    "/api/collab/knowledge?project=" + encodeURIComponent(project) + "&q=" + encodeURIComponent(query)
+  );
+  if (!result.ok) {
+    collabNote(result.data.error || "Notes could not be read.");
+    return;
+  }
+  devopsTable(
+    "collabKnowledge",
+    ["Title", "Category", "Revision", "Versions", ""],
+    (result.data.notes || []).map((note) => [
+      note.title,
+      note.category,
+      note.revision,
+      note.versions,
+      devopsButton("Open", () => void openCollabNote(note.id)),
+    ])
+  );
+  state.collabRelated = result.data.relatedCode || [];
+}
+
+async function addCollabKnowledge() {
+  const project = collabProjectId();
+  const title = $("collabKnowledgeTitleInput").value.trim();
+  const body = $("collabKnowledgeBody").value.trim();
+  if (!project || !title || !body) {
+    collabNote("A note needs a shared project, a title and a body.");
+    return;
+  }
+  const result = await collabApi("/api/collab/knowledge", {
+    method: "POST",
+    body: JSON.stringify({ project, title, body, category: $("collabKnowledgeCategory").value }),
+  });
+  collabNote(result.ok ? "Note saved." : result.data.error || "The note was not saved.");
+  if (result.ok) {
+    $("collabKnowledgeTitleInput").value = "";
+    $("collabKnowledgeBody").value = "";
+    await loadCollabKnowledge();
+  }
+}
+
+async function openCollabNote(noteId) {
+  const result = await collabApi("/api/collab/knowledge/" + encodeURIComponent(noteId));
+  if (!result.ok) return;
+  const note = result.data.note;
+  const box = $("collabKnowledgeDetail");
+  if (!box) return;
+  box.hidden = false;
+  box.textContent = [
+    note.title + " · " + note.category + " · revision " + note.revision,
+    "",
+    note.body,
+    "",
+    "Versions:",
+    ...(result.data.versions || []).map((version) => "  r" + version.revision + " · " + new Date(version.createdAt * 1000).toLocaleString()),
+  ].join("\n");
+}
+
+async function loadCollabThreads() {
+  const project = collabProjectId();
+  if (!project) {
+    devopsTable("collabThreads", ["Discussions"], []);
+    return;
+  }
+  const result = await collabApi("/api/collab/threads?project=" + encodeURIComponent(project));
+  if (!result.ok) return;
+  devopsTable(
+    "collabThreads",
+    ["Discussion", "Scope", "Messages", "Updated", ""],
+    (result.data.threads || []).map((thread) => [
+      thread.title,
+      thread.scope,
+      thread.messages,
+      new Date(thread.updatedAt * 1000).toLocaleString(),
+      devopsButton("Open", () => void openCollabThread(thread.id)),
+    ])
+  );
+}
+
+async function addCollabThread() {
+  const project = collabProjectId();
+  const title = $("collabThreadTitle").value.trim();
+  if (!project || !title) {
+    collabNote("A discussion needs a shared project and a title.");
+    return;
+  }
+  const result = await collabApi("/api/collab/threads", {
+    method: "POST",
+    body: JSON.stringify({ project, title, scope: "project" }),
+  });
+  collabNote(result.ok ? "Discussion started." : result.data.error || "The discussion was not created.");
+  if (result.ok) {
+    $("collabThreadTitle").value = "";
+    await loadCollabThreads();
+  }
+}
+
+async function openCollabThread(threadId) {
+  const result = await collabApi("/api/collab/threads/" + encodeURIComponent(threadId));
+  if (!result.ok) return;
+  state.collabThread = threadId;
+  devopsTable(
+    "collabThreadDetail",
+    ["Author", "Message", "When"],
+    (result.data.messages || []).map((message) => [
+      message.displayName || message.handle || "system",
+      message.body,
+      new Date(message.createdAt * 1000).toLocaleString(),
+    ])
+  );
+}
+
+async function sendCollabMessage() {
+  const thread = state.collabThread;
+  const body = $("collabMessage").value.trim();
+  if (!thread || !body) {
+    collabNote("Open a discussion and write a message first.");
+    return;
+  }
+  const result = await collabApi("/api/collab/threads/" + encodeURIComponent(thread) + "/messages", {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+  if (result.ok) {
+    $("collabMessage").value = "";
+    await openCollabThread(thread);
+  } else {
+    collabNote(result.data.error || "The message was not posted.");
+  }
+}
+
+async function loadCollabGit() {
+  const project = collabProjectId();
+  const box = $("collabGit");
+  if (!project || !box) {
+    if (box) box.textContent = "Share a project and open its folder to read branches.";
+    return;
+  }
+  const [branches, status, merges] = await Promise.all([
+    collabApi("/api/collab/git/branches?project=" + encodeURIComponent(project)),
+    collabApi("/api/collab/git/status?project=" + encodeURIComponent(project)),
+    collabApi("/api/collab/git/merge-history?project=" + encodeURIComponent(project)),
+  ]);
+  const lines = [];
+  if (branches.ok) {
+    lines.push("Branches:");
+    (branches.data.branches || []).forEach((branch) => {
+      lines.push(`  ${branch.current ? "*" : " "} ${branch.name} · ${branch.commit} · ${branch.lastAuthor || "unknown"} · ${branch.ownerMemberId ? "claimed" : "unclaimed"}`);
+    });
+    lines.push(branches.data.note || "");
+  } else {
+    lines.push(branches.data.error || "Branches unavailable.");
+  }
+  if (status.ok) {
+    lines.push("", "Uncommitted changes: " + (status.data.dirty ? "yes" : "no"));
+    (status.data.pending || []).forEach((entry) => lines.push(`  ${entry.code} ${entry.path}`));
+    if ((status.data.conflicts || []).length) lines.push("Conflicts: " + status.data.conflicts.join(", "));
+    lines.push(status.data.note || "");
+  }
+  if (merges.ok) {
+    lines.push("", "Recent merges:");
+    (merges.data.merges || []).forEach((merge) => lines.push(`  ${merge.commit} ${merge.author}: ${merge.subject}`));
+  }
+  box.textContent = lines.join("\n");
+}
+
+async function loadCollabActivity() {
+  const project = collabProjectId();
+  const type = $("collabActivityType")?.value.trim() || "";
+  const suffix = (project ? "&project=" + encodeURIComponent(project) : "") + (type ? "&type=" + encodeURIComponent(type) : "");
+  const result = await collabApi("/api/collab/activity?limit=100" + suffix);
+  if (!result.ok) {
+    devopsTable("collabActivity", ["Activity"], []);
+    return;
+  }
+  devopsTable(
+    "collabActivity",
+    ["Actor", "Event", "Detail", "When"],
+    (result.data.activity || []).map((entry) => [
+      entry.actor,
+      entry.type,
+      entry.detail,
+      new Date(entry.createdAt * 1000).toLocaleString(),
+    ])
+  );
+}
+
+async function shareCollabProject() {
+  const projectId = $("collabLocalProject").value;
+  if (!projectId) {
+    collabNote("Open or create a local project first.");
+    return;
+  }
+  const result = await collabApi("/api/collab/projects", {
+    method: "POST",
+    body: JSON.stringify({ projectId, members: [] }),
+  });
+  collabNote(result.ok ? "Project shared. Add project members from the members card." : result.data.error || "The project was not shared.");
+  if (result.ok) await loadCollab();
+}
+
+async function loadCollab() {
+  try {
+    await ensureCollabToken();
+    const [report, members, roles, localProjects, teams, me, organizations] = await Promise.all([
+      collabApi("/api/collab/report"),
+      collabApi("/api/collab/members"),
+      api("/api/mission-roles"),
+      api("/api/projects"),
+      collabApi("/api/collab/teams"),
+      collabApi("/api/collab/me"),
+      collabApi("/api/collab/organizations"),
+    ]);
+    if (!report.ok) {
+      collabNote(report.data.error || "The collaboration report could not be read.");
+      return;
+    }
+    state.collabReport = report.data;
+    state.collabMembers = members.ok ? members.data.members || [] : [];
+    state.collabTeams = teams.ok ? teams.data.teams || [] : [];
+    state.collabLocalProjects = localProjects.ok ? localProjects.data.projects || [] : [];
+    state.collabRoles = roles.ok ? roles.data.roles || [] : [];
+    state.collabMe = me.ok ? me.data : null;
+    state.collabOrganizations = organizations.ok ? organizations.data.organizations || [] : [];
+    wireCollab();
+    renderCollabOverview();
+    renderCollabOrganizations();
+    renderCollabMembers();
+    const roleSelect = $("collabTaskAgent");
+    if (roleSelect) {
+      const current = roleSelect.value;
+      roleSelect.replaceChildren();
+      const none = document.createElement("option");
+      none.value = "";
+      none.textContent = "no agent";
+      roleSelect.appendChild(none);
+      (state.collabRoles || []).forEach((role) => {
+        if (!role.enabled) return;
+        const option = document.createElement("option");
+        option.value = role.id;
+        option.textContent = role.name + " (" + role.id + ")";
+        roleSelect.appendChild(option);
+      });
+      if (current) roleSelect.value = current;
+    }
+    const reviewerSelect = $("collabReviewReviewer");
+    if (reviewerSelect) {
+      const current = reviewerSelect.value;
+      reviewerSelect.replaceChildren();
+      const any = document.createElement("option");
+      any.value = "";
+      any.textContent = "any project member";
+      reviewerSelect.appendChild(any);
+      (state.collabMembers || []).forEach((member) => {
+        if (member.role === "owner") return;
+        const option = document.createElement("option");
+        option.value = member.id;
+        option.textContent = member.displayName || member.handle;
+        reviewerSelect.appendChild(option);
+      });
+      if (current) reviewerSelect.value = current;
+    }
+    const local = $("collabLocalProject");
+    if (local) {
+      const current = local.value;
+      local.replaceChildren();
+      (state.collabLocalProjects || []).forEach((project) => {
+        const option = document.createElement("option");
+        option.value = project.id;
+        option.textContent = project.name;
+        local.appendChild(option);
+      });
+      if (current) local.value = current;
+    }
+    await Promise.all([
+      loadCollabProjectMembers(),
+      loadCollabTasks(),
+      loadCollabReviews(),
+      loadCollabNotifications(),
+      loadCollabKnowledge(),
+      loadCollabThreads(),
+      loadCollabGit(),
+      loadCollabActivity(),
+    ]);
+    startCollabLive();
+  } catch (error) {
+    collabNote(error.message || "Collaboration is unavailable.");
+  }
+}
+
+let collabRefreshTimer = null;
+function refreshCollabSoon() {
+  if (state.view !== "collaboration") return;
+  clearTimeout(collabRefreshTimer);
+  collabRefreshTimer = setTimeout(() => {
+    if (state.view === "collaboration") void loadCollab();
+  }, 1200);
+}
+
+function startCollabLive() {
+  if (state.collabLive || !state.collabToken) return;
+  try {
+    const source = new EventSource("/api/collab/events?token=" + encodeURIComponent(state.collabToken));
+    source.addEventListener("collab-changed", () => refreshCollabSoon());
+    state.collabLive = source;
+  } catch {}
+  if (!state.collabHeartbeat) {
+    state.collabHeartbeat = setInterval(() => {
+      if (state.view !== "collaboration" || !state.collabToken) return;
+      void collabApi("/api/collab/presence/heartbeat", {
+        method: "POST",
+        body: JSON.stringify({ project: collabProjectId() }),
+      });
+    }, 30000);
+  }
+}
+
+function stopCollabLive() {
+  if (state.collabLive) {
+    state.collabLive.close();
+    state.collabLive = null;
+  }
+  if (state.collabHeartbeat) {
+    clearInterval(state.collabHeartbeat);
+    state.collabHeartbeat = null;
+  }
+  clearTimeout(collabRefreshTimer);
+}
+
+function wireCollab() {
+  if (state.collabWired) return;
+  state.collabWired = true;
+  $("collabRefresh")?.addEventListener("click", () => void loadCollab());
+  $("collabProjectSelect")?.addEventListener("change", () => {
+    state.collabProject = collabProjectId();
+    void Promise.all([
+      loadCollabProjectMembers(),
+      loadCollabTasks(),
+      loadCollabReviews(),
+      loadCollabKnowledge(),
+      loadCollabThreads(),
+      loadCollabGit(),
+      loadCollabActivity(),
+    ]);
+  });
+  $("collabOrgSwitch")?.addEventListener("click", () => switchCollabOrg($("collabOrgSelect").value));
+  $("collabOrgCreate")?.addEventListener("click", () => void createCollabOrg());
+  $("collabTeamCreate")?.addEventListener("click", () => void createCollabTeam());
+  $("collabTaskAdd")?.addEventListener("click", () => void addCollabTask());
+  $("collabReviewAdd")?.addEventListener("click", () => void addCollabReview());
+  $("collabInvite")?.addEventListener("click", () => void inviteCollabMember());
+  $("collabKnowledgeAdd")?.addEventListener("click", () => void addCollabKnowledge());
+  $("collabKnowledgeSearch")?.addEventListener("input", () => void loadCollabKnowledge());
+  $("collabThreadAdd")?.addEventListener("click", () => void addCollabThread());
+  $("collabMessageSend")?.addEventListener("click", () => void sendCollabMessage());
+  $("collabReadAll")?.addEventListener("click", () => void readAllCollabNotifications());
+  $("collabShare")?.addEventListener("click", () => void shareCollabProject());
+  $("collabProjectMemberAdd")?.addEventListener("click", () => void addCollabProjectMember());
+  $("collabProjectTransfer")?.addEventListener("click", () => void transferCollabProject());
+  $("collabActivityFilter")?.addEventListener("click", () => void loadCollabActivity());
+}
+
 /* ---- permissions: saved rules and what they decided lately --------- */
 
 function permissionScopeLabel(scope) {
@@ -12175,7 +13168,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });

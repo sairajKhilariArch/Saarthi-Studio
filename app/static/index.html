@@ -235,6 +235,7 @@
         <button id="improveBtn" class="foot-btn" title="Self-improvement"><svg class="icon"><use href="#i-chart"/></svg><span>Improve</span></button>
         <button id="qualityBtn" class="foot-btn" title="Software quality"><svg class="icon"><use href="#i-layers"/></svg><span>Quality</span></button>
         <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
+        <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
@@ -892,6 +893,217 @@
           <ul id="improveMaintenanceNotes" class="eng-notes"></ul>
           <h3 class="form-group-title">Governance trail</h3>
           <div id="improveEvents" class="eng-project" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="collabView" class="view page-view hidden" role="tabpanel" aria-label="Team collaboration">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Shared projects, tasks and review</p>
+          <h1>Collaboration</h1>
+          <p>Members, roles and sessions are enforced here, not in the browser. Tasks carry revisions so two people cannot silently overwrite each other; reviews read real Git diffs and never merge; activity is appended and scoped to the projects you can see. Editing is not co-edited text: conflict detection is revision-based, and the page says so.</p>
+        </header>
+        <p id="collabNote" class="muted"></p>
+
+        <section class="card form-card" aria-labelledby="collabOverviewTitle">
+          <h2 class="form-group-title" id="collabOverviewTitle">Team overview</h2>
+          <div id="collabStats" class="stats-grid"></div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Active project</span>
+              <select id="collabProjectSelect"></select>
+            </label>
+            <button id="collabRefresh" type="button" class="btn btn-quiet btn-small">Refresh</button>
+          </div>
+          <div id="collabPresence" class="table-wrap"></div>
+          <div id="collabUnavailable" class="muted"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabOrgTitle">
+          <h2 class="form-group-title" id="collabOrgTitle">Organizations and teams</h2>
+          <p id="collabOrgLine" class="muted"></p>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Session organization</span>
+              <select id="collabOrgSelect"></select>
+            </label>
+            <button id="collabOrgSwitch" type="button" class="btn btn-quiet btn-small">Switch</button>
+            <label class="field eng-inline-field"><span>New organization</span>
+              <input id="collabOrgName" type="text" maxlength="120" placeholder="Organization name" autocomplete="off">
+            </label>
+            <button id="collabOrgCreate" type="button" class="btn btn-quiet btn-small">Create</button>
+          </div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Team</span>
+              <input id="collabTeamName" type="text" maxlength="120" placeholder="Team name" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Description</span>
+              <input id="collabTeamDesc" type="text" maxlength="300" placeholder="What this team owns" autocomplete="off">
+            </label>
+            <button id="collabTeamCreate" type="button" class="btn btn-quiet btn-small">Create team</button>
+          </div>
+          <div id="collabTeams" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabTasksTitle">
+          <h2 class="form-group-title" id="collabTasksTitle">Tasks and agents</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Title</span>
+              <input id="collabTaskTitle" type="text" maxlength="200" placeholder="Add the smallest useful task" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Priority</span>
+              <select id="collabTaskPriority">
+                <option value="medium">medium</option><option value="low">low</option>
+                <option value="high">high</option><option value="urgent">urgent</option>
+              </select>
+            </label>
+            <label class="field eng-inline-field"><span>Agent (optional)</span>
+              <select id="collabTaskAgent"><option value="">no agent</option></select>
+            </label>
+            <label class="field eng-inline-field"><span>Deadline</span>
+              <input id="collabTaskDeadline" type="datetime-local">
+            </label>
+            <button id="collabTaskAdd" type="button" class="btn btn-accent btn-small">Add task</button>
+          </div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Description</span>
+              <input id="collabTaskDesc" type="text" maxlength="2000" placeholder="What and why" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Acceptance criteria</span>
+              <input id="collabTaskAcceptance" type="text" maxlength="2000" placeholder="How this is accepted" autocomplete="off">
+            </label>
+          </div>
+          <div id="collabTasks" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabReviewTitle">
+          <h2 class="form-group-title" id="collabReviewTitle">Code review</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Title</span>
+              <input id="collabReviewTitleInput" type="text" maxlength="200" placeholder="Review title" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Branch</span>
+              <input id="collabReviewBranch" type="text" placeholder="main" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Base commit</span>
+              <input id="collabReviewBase" type="text" placeholder="HEAD~1 or SHA" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Head commit</span>
+              <input id="collabReviewHead" type="text" placeholder="HEAD or SHA" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Reviewer</span>
+              <select id="collabReviewReviewer"><option value="">any project member</option></select>
+            </label>
+            <button id="collabReviewAdd" type="button" class="btn btn-accent btn-small">Request review</button>
+          </div>
+          <div id="collabReviews" class="table-wrap"></div>
+          <pre id="collabReviewDetail" class="collab-detail" hidden></pre>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabMembersTitle">
+          <h2 class="form-group-title" id="collabMembersTitle">Members and invitations</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Email</span>
+              <input id="collabInviteEmail" type="email" placeholder="teammate@example.com" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Role</span>
+              <select id="collabInviteRole">
+                <option value="developer">developer</option><option value="reviewer">reviewer</option>
+                <option value="viewer">viewer</option><option value="administrator">administrator</option>
+              </select>
+            </label>
+            <button id="collabInvite" type="button" class="btn btn-quiet btn-small">Invite</button>
+          </div>
+          <p id="collabInviteResult" class="muted"></p>
+          <div id="collabMembers" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabKnowledgeTitle">
+          <h2 class="form-group-title" id="collabKnowledgeTitle">Shared knowledge</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Search notes</span>
+              <input id="collabKnowledgeSearch" type="search" placeholder="decision, guideline, architecture" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Title</span>
+              <input id="collabKnowledgeTitleInput" type="text" maxlength="200" placeholder="Note title" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Category</span>
+              <select id="collabKnowledgeCategory">
+                <option value="note">note</option><option value="architecture">architecture</option>
+                <option value="decision">decision</option><option value="guideline">guideline</option>
+                <option value="discussion">discussion</option><option value="task-doc">task-doc</option>
+              </select>
+            </label>
+            <button id="collabKnowledgeAdd" type="button" class="btn btn-quiet btn-small">Write note</button>
+          </div>
+          <textarea id="collabKnowledgeBody" rows="3" placeholder="What should the team know?"></textarea>
+          <div id="collabKnowledge" class="table-wrap"></div>
+          <pre id="collabKnowledgeDetail" class="collab-detail" hidden></pre>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabThreadsTitle">
+          <h2 class="form-group-title" id="collabThreadsTitle">Project discussions</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Thread title</span>
+              <input id="collabThreadTitle" type="text" maxlength="200" placeholder="Design decision or question" autocomplete="off">
+            </label>
+            <button id="collabThreadAdd" type="button" class="btn btn-quiet btn-small">Start discussion</button>
+          </div>
+          <div id="collabThreads" class="table-wrap"></div>
+          <div id="collabThreadDetail" class="table-wrap"></div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Message</span>
+              <input id="collabMessage" type="text" placeholder="Reply; use @handle to mention" autocomplete="off">
+            </label>
+            <button id="collabMessageSend" type="button" class="btn btn-accent btn-small">Post</button>
+          </div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabNotifyTitle">
+          <h2 class="form-group-title" id="collabNotifyTitle">Notifications</h2>
+          <div class="form-actions"><button id="collabReadAll" type="button" class="btn btn-quiet btn-small">Mark all read</button></div>
+          <div id="collabNotifications" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabGitTitle">
+          <h2 class="form-group-title" id="collabGitTitle">Git collaboration</h2>
+          <div id="collabGit" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabAuditTitle">
+          <h2 class="form-group-title" id="collabAuditTitle">Activity and audit</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Type</span>
+              <input id="collabActivityType" type="text" placeholder="task-created, review-created…" autocomplete="off">
+            </label>
+            <button id="collabActivityFilter" type="button" class="btn btn-quiet btn-small">Filter</button>
+          </div>
+          <div id="collabActivity" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="collabShareTitle">
+          <h2 class="form-group-title" id="collabShareTitle">Share a local project</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Local project</span>
+              <select id="collabLocalProject"></select>
+            </label>
+            <button id="collabShare" type="button" class="btn btn-accent btn-small">Share with the team</button>
+          </div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Project member</span>
+              <select id="collabProjectMember"></select>
+            </label>
+            <label class="field eng-inline-field"><span>Project role</span>
+              <select id="collabProjectRole">
+                <option value="developer">developer</option><option value="reviewer">reviewer</option>
+                <option value="viewer">viewer</option><option value="administrator">administrator</option>
+              </select>
+            </label>
+            <button id="collabProjectMemberAdd" type="button" class="btn btn-quiet btn-small">Add to project</button>
+            <button id="collabProjectTransfer" type="button" class="btn btn-quiet btn-small">Transfer ownership</button>
+          </div>
+          <div id="collabProjectMembers" class="table-wrap"></div>
+          <div id="collabProjects" class="table-wrap"></div>
+          <p class="muted">Sharing never copies files. It records the project, its owner and who may read or change it; members must still hold a project role.</p>
         </section>
       </div>
     </section>

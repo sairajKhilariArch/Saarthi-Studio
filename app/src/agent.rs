@@ -6341,8 +6341,12 @@ if __name__ == \"__main__\":\n    num = int(sys.argv[1])\n    print(\"EVEN\" if 
             database_path: root.join("studio.db"),
             static_dir: root.join("static"),
             workspace: crate::workspace::WorkspaceStore::load(root.join("workspace.json")),
+            // A gated scripted router holds a request until the test releases
+            // it; under a fully parallel suite the gap between two setup calls
+            // can exceed five seconds, which used to time the held request out
+            // and free the slot the test was provably holding.
             client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(5))
+                .timeout(std::time::Duration::from_secs(60))
                 .build()
                 .unwrap(),
             terminal: crate::terminal::hub(),

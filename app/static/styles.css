@@ -548,6 +548,21 @@ body.no-bottom { --bottom-h: 0px; }
 .info-card p:last-child { margin-bottom: 0; }
 
 .stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.collab-detail {
+  max-height: 420px;
+  overflow: auto;
+  padding: 12px 14px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .stat-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; }
 .stat-card span { font-size: 11px; color: var(--mute); }
 .stat-card strong { display: block; font-size: 20px; margin-top: 8px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }

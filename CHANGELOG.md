@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.8.0
+
+### Enterprise collaboration and team engineering
+- Add **organizations, teams and members** with owner, administrator, developer, reviewer and viewer roles. Every route resolves the caller from a hashed session token and enforces the role on the backend; project membership is checked separately.
+- Add **single-use, expiring invitations**: tokens are shown once, stored as hashes and accepted into a member session. Bootstrap is limited to Studio's loopback origin; removed members and revoked invitations lose access.
+- Add **shared projects** over the existing project rows, with project members, owner, revisioned settings and ownership transfer. Stale revisions are refused instead of overwriting another member's change.
+- Add **team tasks**: descriptions, acceptance criteria, priorities, deadlines, files, dependencies, seven statuses, comments, mentions and append-only history. Revisions detect concurrent updates.
+- Add **agent participation without a bypass**: an authorized member assigns an existing multi-agent role, the mission still needs approval and the command permission, and AI changes are labelled human, AI-generated or AI-suggested with a separate human approval. A member cannot approve their own AI suggestion.
+- Add **code review from real Git diffs**: branch/base/head validation, changed files, capped diffs, reviewers, line comments and recorded decisions. No route merges, rebases, force-pushes or discards uncommitted work.
+- Add **project discussions, notifications and activity**: project threads and messages, task/review comments, `@handle` mentions, deduplicated notifications with preferences and read state, and a paginated, filterable append-only audit trail with project-scoped visibility.
+- Add **shared knowledge** with six categories, search, version history, and indexed-code references scoped to the project.
+- Add **Git collaboration reporting**: branches with commit, author and claimed ownership, uncommitted changes and conflicts, merge history and contributor counts, all read-only.
+- Add **real-time infrastructure**: an in-process broadcast hub and SSE `collab-changed` events drive dashboard refresh; presence uses heartbeats with a 90-second TTL. No fake timer refresh is used.
+- Add the **Collaboration dashboard** with real counts, presence, shared projects, tasks, reviews, members, invitations, knowledge, discussions, notifications, Git state and audit — plus `docs/collab/README.md`, 18 backend tests and 2 frontend tests.
+- Co-edited text (CRDT/OT), a hosted multi-user account server and multi-process event delivery are reported as unavailable rather than simulated.
+
 ## 4.7.0
 
 ### Intelligent DevOps, deployment and cloud engineering
