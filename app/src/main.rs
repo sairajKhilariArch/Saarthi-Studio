@@ -35,6 +35,7 @@ mod contract;
 mod cost;
 mod dap;
 mod deepsearch;
+mod devops;
 mod diagnostics;
 mod drafts;
 mod embeddings;
@@ -606,6 +607,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     engineering::initialize(conn).map_err(|error| format!("engineering tables: {error}"))?;
     improve::initialize(conn).map_err(|error| format!("self-improvement tables: {error}"))?;
     quality::initialize(conn).map_err(|error| format!("quality tables: {error}"))?;
+    devops::initialize(conn).map_err(|error| format!("devops tables: {error}"))?;
     migrate_message_attachments(conn).map_err(|error| format!("message attachments: {error}"))?;
     migrate_message_index(conn).map_err(|error| format!("message index: {error}"))
 }
@@ -5427,6 +5429,10 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
                 workspace::guard_local_origin,
             )),
         )
+        .merge(devops::router().route_layer(middleware::from_fn_with_state(
+            workspace::LocalOriginGuard::new(port),
+            workspace::guard_local_origin,
+        )))
         .merge(router_console::router(port))
         .merge(router_api)
         // One guard for the whole local UI, including the core chat, config,
@@ -5498,6 +5504,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             let _ = ctrl_tx.send(true);
         }
     });
+    devops::start_scheduler(state.clone());
     let mut server_shutdown_rx = shutdown_rx.clone();
     let server = tokio::spawn(async move {
         axum::serve(listener, app)

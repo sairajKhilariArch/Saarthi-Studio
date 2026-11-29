@@ -1025,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "free-ai-studio"
-version = "4.6.1"
+version = "4.7.0"
 dependencies = [
  "axum",
  "axum-server",

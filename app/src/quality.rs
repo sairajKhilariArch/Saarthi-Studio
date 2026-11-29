@@ -1315,6 +1315,25 @@ pub(crate) fn observe_mission(state: &AppState, mission_id: &str) {
 
 /// A compact brief for the verify stage of an engineering pipeline: the gate,
 /// its failing rules and the tests the graph selects. Deterministic.
+/// The measured assessment as a compact status tuple, for the DevOps pipeline
+/// stage and release readiness. `None` means the assessment itself could not
+/// run; no status is invented for that case.
+pub(crate) fn status_of(state: &AppState) -> Option<(String, i64, i64)> {
+    let root = state.workspace.root().ok()?;
+    let conn = db(state).ok()?;
+    initialize(&conn).ok()?;
+    crate::index::initialize(&conn).ok()?;
+    ensure_graph(state, &conn);
+    let value = assess(&conn, &root, "development").ok()?;
+    Some((
+        value["status"].as_str()?.to_string(),
+        value["health"]["score"].as_i64().unwrap_or(0),
+        value["metrics"]["findings"]["confirmed"]
+            .as_i64()
+            .unwrap_or(0),
+    ))
+}
+
 pub(crate) fn brief(state: &AppState) -> Option<String> {
     let root = state.workspace.root().ok()?;
     let conn = db(state).ok()?;

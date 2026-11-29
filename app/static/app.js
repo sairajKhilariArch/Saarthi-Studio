@@ -2346,6 +2346,7 @@ const VIEWS = [
   "engineering",
   "improve",
   "quality",
+  "devops",
 ];
 
 function setView(view) {
@@ -2379,6 +2380,7 @@ function setView(view) {
   if (view === "engineering") void loadEngineering();
   if (view === "improve") void loadImprove();
   if (view === "quality") void loadQuality();
+  if (view === "devops") void loadDevOps();
 }
 
 function activateTab(key) {
@@ -7967,6 +7969,369 @@ async function saveQualityPolicy() {
 }
 
 
+/* ---- devops: pipelines, deployments, environments and operations ---- */
+
+function devopsClear(id) {
+  const node = $(id);
+  if (node) node.replaceChildren();
+}
+
+function devopsLine(text, className) {
+  const node = document.createElement("p");
+  if (className) node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function devopsTable(target, headers, rows) {
+  const box = $(target);
+  if (!box) return;
+  box.replaceChildren();
+  if (!rows.length) {
+    box.appendChild(devopsLine("Nothing recorded yet.", "muted"));
+    return;
+  }
+  const table = document.createElement("table");
+  const head = document.createElement("tr");
+  headers.forEach((label) => {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    head.appendChild(cell);
+  });
+  table.appendChild(head);
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    row.forEach((value) => {
+      const td = document.createElement("td");
+      if (value instanceof Node) td.appendChild(value);
+      else td.textContent = String(value ?? "");
+      tr.appendChild(td);
+    });
+    table.appendChild(tr);
+  });
+  box.appendChild(table);
+}
+
+function devopsButton(label, action, className) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className || "tiny-toggle";
+  button.textContent = label;
+  button.addEventListener("click", action);
+  return button;
+}
+
+async function loadDevOps() {
+  const result = await api("/api/devops/report");
+  if (!result.ok) {
+    const note = $("devopsNote");
+    if (note) note.textContent = result.data.error || "The DevOps report could not be read.";
+    return;
+  }
+  state.devops = result.data;
+  wireDevOps();
+  renderDevOps();
+}
+
+function renderDevOps() {
+  const report = state.devops;
+  if (!report) return;
+  const pipeline = $("devopsPipeline");
+  if (pipeline) {
+    const current = pipeline.value;
+    pipeline.replaceChildren();
+    (report.templates || []).forEach((template) => {
+      const option = document.createElement("option");
+      option.value = template.id;
+      option.textContent = "Template: " + template.name;
+      pipeline.appendChild(option);
+    });
+    (report.pipelines || []).forEach((saved) => {
+      const option = document.createElement("option");
+      option.value = saved.id;
+      option.textContent = "Saved: " + saved.name;
+      pipeline.appendChild(option);
+    });
+    if (current) pipeline.value = current;
+  }
+  const environment = $("devopsEnvironment");
+  if (environment) {
+    const current = environment.value;
+    environment.replaceChildren();
+    (report.environments || []).forEach((entry) => {
+      const option = document.createElement("option");
+      option.value = entry.name;
+      option.textContent = entry.name + " (" + entry.kind + ")";
+      environment.appendChild(option);
+    });
+    if (current) environment.value = current;
+  }
+  const note = $("devopsNote");
+  if (note) {
+    const quality = report.quality;
+    note.textContent = [
+      quality ? "Quality: " + quality.status + " (score " + quality.score + ")." : "Quality: not measured.",
+      report.release && report.release.ready === true
+        ? "Release inputs complete."
+        : "Release is not ready; open the readiness card for the blockers.",
+    ].join(" ");
+  }
+
+  devopsTable(
+    "devopsRuns",
+    ["Run", "Pipeline", "Environment", "Status", "Started", ""],
+    (report.runs || []).map((run) => [
+      run.name || run.id.slice(0, 12),
+      run.pipeline,
+      run.environment,
+      run.status,
+      run.startedAt ? new Date(run.startedAt * 1000).toLocaleString() : "",
+      devopsButton("Inspect", () => inspectDevopsRun(run.id)),
+    ])
+  );
+
+  devopsTable(
+    "devopsDeployments",
+    ["Deployment", "Environment", "Status", "Health detail", "Rollback"],
+    (report.deployments || []).map((deployment) => [
+      deployment.id.slice(0, 16),
+      deployment.environment,
+      deployment.status + " (" + deployment.kind + ")",
+      deployment.detail,
+      deployment.rollbackAvailable
+        ? devopsButton("Roll back", () => rollbackDevops(deployment.id))
+        : "no previous tree",
+    ])
+  );
+
+  devopsTable(
+    "devopsEnvironments",
+    ["Environment", "Kind", "Target", "Health URL", "Validation"],
+    (report.environments || []).map((entry) => {
+      const config = entry.config || {};
+      const errors = entry.errors || [];
+      const warnings = entry.warnings || [];
+      return [
+        entry.name,
+        entry.kind || "",
+        config.targetDir || "(not set)",
+        config.healthUrl || "(not set)",
+        errors.length ? "error: " + errors.join(" ") : warnings.length ? warnings.join(" ") : "valid",
+      ];
+    })
+  );
+
+  devopsTable(
+    "devopsHealth",
+    ["Environment", "Status", "Latency", "Detail", "Checked"],
+    (report.health || []).map((row) => [
+      row.environment || "(none)",
+      row.status,
+      row.latencyMs === null || row.latencyMs === undefined ? "not measured" : Math.round(row.latencyMs) + " ms",
+      row.detail,
+      new Date(row.checkedAt * 1000).toLocaleString(),
+    ])
+  );
+
+  devopsTable(
+    "devopsIncidents",
+    ["Severity", "Status", "Environment", "Title", "Analysis"],
+    (report.incidents || []).map((incident) => [
+      incident.severity,
+      incident.status,
+      incident.environment || "(none)",
+      incident.title,
+      incident.analysis,
+    ])
+  );
+
+  const containers = report.containers || {};
+  const containerRows = [];
+  (containers.dockerfiles || []).forEach((file) => {
+    containerRows.push([
+      file.path,
+      "Dockerfile",
+      (file.findings || []).map((finding) => finding.rule).join(", ") || "no findings",
+    ]);
+  });
+  (containers.compose || []).forEach((file) => {
+    containerRows.push([
+      file.path,
+      "compose (" + file.services + " services)",
+      (file.findings || []).map((finding) => finding.rule).join(", ") || "no findings",
+    ]);
+  });
+  devopsTable("devopsContainers", ["File", "Kind", "Findings"], containerRows);
+  const containerNote = devopsLine(
+    (containers.engine ? "Engine: " + containers.engine + ". " : "No docker or podman installed; container lifecycle actions are unavailable. ") +
+      (containers.vulnerabilities ? containers.vulnerabilities.detail : ""),
+    "muted"
+  );
+  $("devopsContainers")?.appendChild(containerNote);
+
+  const iac = report.iac || {};
+  devopsTable(
+    "devopsIac",
+    ["File", "Kind", "Findings"],
+    (iac.files || []).map((file) => [
+      file.path,
+      file.kind,
+      (iac.findings || [])
+        .filter((finding) => finding.path === file.path)
+        .map((finding) => finding.rule)
+        .join(", ") || "no findings",
+    ])
+  );
+  $("devopsIac")?.appendChild(
+    devopsLine(
+      "Terraform " + ((iac.counts || {}).terraform || 0) +
+        " · Kubernetes " + ((iac.counts || {}).kubernetes || 0) +
+        " · Ansible " + ((iac.counts || {}).ansible || 0) +
+        " · Compose " + ((iac.counts || {}).compose || 0) +
+        ". " + (iac.analysis || ""),
+      "muted"
+    )
+  );
+
+  const ci = report.ci || {};
+  devopsTable(
+    "devopsCi",
+    ["Workflow", "Jobs", "Recent runs"],
+    (ci.workflows || []).map((workflow) => [
+      workflow.file + (workflow.name ? " — " + workflow.name : ""),
+      (workflow.jobs || []).join(", "),
+      Array.isArray(ci.runs)
+        ? ci.runs
+            .filter((run) => run.workflowName === workflow.name)
+            .map((run) => run.status + "/" + (run.conclusion || "pending"))
+            .join(", ") || "none read"
+        : "gh CLI unavailable",
+    ])
+  );
+
+  const release = report.release || {};
+  devopsTable(
+    "devopsRelease",
+    ["Version", "Tag", "Changelog", "Artifacts", "Ready"],
+    [[
+      release.version || "not found",
+      (release.tag || "") + (release.tagExists ? " (exists)" : " (missing)"),
+      release.changelog ? "present" : "missing for this version",
+      (release.artifacts || []).length + " checksummed",
+      release.ready === true ? "yes" : "no — " + (release.blockers || []).join(" "),
+    ]]
+  );
+
+  devopsTable(
+    "devopsAudit",
+    ["Action", "Detail", "Approved", "When"],
+    (report.audit || []).map((entry) => [
+      entry.action,
+      entry.detail,
+      entry.approved ? "yes" : "no",
+      new Date(entry.at * 1000).toLocaleString(),
+    ])
+  );
+
+  const unavailable = $("devopsUnavailable");
+  if (unavailable) {
+    unavailable.textContent = "Not available here: " + (report.unavailable || []).join("; ") + ".";
+  }
+}
+
+async function inspectDevopsRun(id) {
+  const result = await api("/api/devops/runs/" + encodeURIComponent(id));
+  if (!result.ok) {
+    $("devopsNote").textContent = result.data.error || "That run could not be read.";
+    return;
+  }
+  const box = $("devopsRunDetail");
+  if (!box) return;
+  box.replaceChildren();
+  (result.data.run.stages || []).forEach((stage) => {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent =
+      stage.id + " · " + stage.status + (stage.exitCode === null ? "" : " · exit " + stage.exitCode);
+    details.appendChild(summary);
+    const log = document.createElement("pre");
+    log.textContent = stage.log || "No output was recorded.";
+    details.appendChild(log);
+    box.appendChild(details);
+  });
+}
+
+async function runDevOpsPipeline() {
+  const pipeline = $("devopsPipeline").value;
+  if (!pipeline) return;
+  if (!$("devopsApprove").checked) {
+    $("devopsNote").textContent = "Running a pipeline executes commands: tick the approval box first.";
+    return;
+  }
+  const result = await api("/api/devops/pipelines/" + encodeURIComponent(pipeline), {
+    method: "POST",
+    body: JSON.stringify({ environment: $("devopsEnvironment").value, approve: true }),
+  });
+  $("devopsNote").textContent = result.ok
+    ? "Run started: " + result.data.run.id
+    : result.data.error || "The pipeline could not start.";
+  if (result.ok) await loadDevOps();
+}
+
+async function rollbackDevops(id) {
+  const result = await api("/api/devops/deployments/" + encodeURIComponent(id) + "/rollback", {
+    method: "POST",
+    body: JSON.stringify({ approve: true }),
+  });
+  $("devopsNote").textContent = result.ok
+    ? "Rolled back. " + result.data.warning
+    : result.data.error || "The rollback was refused.";
+  if (result.ok) await loadDevOps();
+}
+
+async function saveDevopsEnvironment() {
+  const result = await api("/api/devops/environments", {
+    method: "POST",
+    body: JSON.stringify({
+      name: $("devopsEnvName").value,
+      kind: "local",
+      config: {
+        targetDir: $("devopsEnvTarget").value.trim(),
+        healthUrl: $("devopsEnvHealth").value.trim(),
+        variables: [],
+      },
+    }),
+  });
+  if (!result.ok) {
+    $("devopsNote").textContent = result.data.error || "The environment could not be saved.";
+    return;
+  }
+  $("devopsNote").textContent = result.data.ok === false
+    ? "Not saved: " + (result.data.errors || []).join(" ")
+    : "Environment saved." + ((result.data.warnings || []).length ? " " + result.data.warnings.join(" ") : "");
+  await loadDevOps();
+}
+
+async function probeDevopsHealth() {
+  const result = await api("/api/devops/health/check", {
+    method: "POST",
+    body: JSON.stringify({ environment: $("devopsEnvironment").value }),
+  });
+  $("devopsNote").textContent = result.ok
+    ? "Health: " + result.data.status + " — " + result.data.detail
+    : result.data.error || "No health URL is configured for that environment.";
+  if (result.ok) await loadDevOps();
+}
+
+function wireDevOps() {
+  if (state.devopsWired) return;
+  state.devopsWired = true;
+  $("devopsRun")?.addEventListener("click", () => void runDevOpsPipeline());
+  $("devopsRefresh")?.addEventListener("click", () => void loadDevOps());
+  $("devopsHealthCheck")?.addEventListener("click", () => void probeDevopsHealth());
+  $("devopsEnvSave")?.addEventListener("click", () => void saveDevopsEnvironment());
+}
+
 /* ---- permissions: saved rules and what they decided lately --------- */
 
 function permissionScopeLabel(scope) {
@@ -11810,7 +12175,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });

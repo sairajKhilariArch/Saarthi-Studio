@@ -17,6 +17,23 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.7.0 (2026-11-29):** Intelligent DevOps, deployment and cloud
+engineering. Pipelines are validated JSON DAGs with dependency levels, parallel
+stages, cancellation and retry-as-new-run; every command needs approval and
+passes the command permission, and quality stages read the Phase 17 assessment.
+Artifacts carry SHA-256 digests and are re-verified from stored bytes.
+Environments accept local and container targets only inside the workspace or
+data directory, refuse literal credentials and resolve keychain references at
+deploy time. Recreate deployment keeps the previous tree for an approved
+rollback, never replaces a directory without Studio's marker, and reports a
+deployment without a health URL as unverified. Health probes, deterministic
+incident classification, line-based Dockerfile/compose/Terraform/Kubernetes/
+Ansible inspection and release readiness are included; cloud, remote,
+rolling/blue-green/canary and drift detection are reported unavailable. Covered
+by 14 backend tests and 2 frontend tests. Not verified here: a display-level
+review of the DevOps page, a real cloud or container deployment, and any
+provider drift check.
+
 **Revision 4.6.1 (2026-11-29):** The code index now ranks test files first, then
 source, then text, then assets, records its cap and what it dropped, and takes
 the cap from `index_max_files` (default 20,000) instead of a fixed 5,000. A

@@ -234,6 +234,7 @@
         <button id="engineeringBtn" class="foot-btn" title="Autonomous engineering"><svg class="icon"><use href="#i-spark"/></svg><span>Engineering</span></button>
         <button id="improveBtn" class="foot-btn" title="Self-improvement"><svg class="icon"><use href="#i-chart"/></svg><span>Improve</span></button>
         <button id="qualityBtn" class="foot-btn" title="Software quality"><svg class="icon"><use href="#i-layers"/></svg><span>Quality</span></button>
+        <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
@@ -1011,6 +1012,94 @@
             <button id="qualityPolicySave" type="button" class="btn btn-accent btn-small">Save policy for the selected gate</button>
           </div>
           <div id="qualityAudit" class="table-wrap"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="devopsView" class="view page-view hidden" role="tabpanel" aria-label="DevOps and delivery">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Build, deploy, observe — with approval</p>
+          <h1>DevOps</h1>
+          <p>Pipelines execute the project's real commands behind the command permission, read the Phase 17 quality gate instead of rescanning, and record every stage's exit code and log. Deployments replace a directory Studio created, keep the previous tree for rollback, and never claim health without a probe or a checksum. Cloud and remote targets are listed as not configured instead of being simulated.</p>
+        </header>
+
+        <section class="card form-card" aria-labelledby="devopsRunsTitle">
+          <h2 class="form-group-title" id="devopsRunsTitle">Pipelines</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field">
+              <span>Pipeline</span>
+              <select id="devopsPipeline"></select>
+            </label>
+            <label class="field eng-inline-field">
+              <span>Environment</span>
+              <select id="devopsEnvironment"></select>
+            </label>
+            <label class="field eng-inline-field">
+              <span>Approve command execution</span>
+              <input id="devopsApprove" type="checkbox">
+            </label>
+          </div>
+          <div class="form-actions">
+            <button id="devopsRun" type="button" class="btn btn-accent btn-small">Run pipeline</button>
+            <button id="devopsRefresh" type="button" class="btn btn-quiet btn-small">Refresh</button>
+            <button id="devopsHealthCheck" type="button" class="btn btn-quiet btn-small">Probe health</button>
+          </div>
+          <p id="devopsNote" class="muted"></p>
+          <div id="devopsRuns" class="table-wrap"></div>
+          <div id="devopsRunDetail" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="devopsDeployTitle">
+          <h2 class="form-group-title" id="devopsDeployTitle">Deployments</h2>
+          <div id="devopsDeployments" class="table-wrap"></div>
+          <p class="muted">Strategies this build can honour: recreate. Rolling, blue-green and canary are reported as unavailable because the local target is one directory.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="devopsEnvTitle">
+          <h2 class="form-group-title" id="devopsEnvTitle">Environments</h2>
+          <div id="devopsEnvironments" class="table-wrap"></div>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Environment</span>
+              <select id="devopsEnvName">
+                <option value="development">development</option>
+                <option value="staging">staging</option>
+                <option value="production">production</option>
+              </select>
+            </label>
+            <label class="field eng-inline-field"><span>Target directory (absolute)</span>
+              <input id="devopsEnvTarget" type="text" placeholder="/home/me/deploy/app" autocomplete="off">
+            </label>
+            <label class="field eng-inline-field"><span>Health URL</span>
+              <input id="devopsEnvHealth" type="text" placeholder="http://127.0.0.1:8080/healthz" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-actions"><button id="devopsEnvSave" type="button" class="btn btn-quiet btn-small">Save environment</button></div>
+          <p class="muted">Secret values are refused here. A variable carries a keychain reference, never a literal credential.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="devopsHealthTitle">
+          <h2 class="form-group-title" id="devopsHealthTitle">Service health and incidents</h2>
+          <div id="devopsHealth" class="table-wrap"></div>
+          <div id="devopsIncidents" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="devopsInfraTitle">
+          <h2 class="form-group-title" id="devopsInfraTitle">Containers and infrastructure</h2>
+          <div id="devopsContainers" class="table-wrap"></div>
+          <div id="devopsIac" class="table-wrap"></div>
+          <div id="devopsCi" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="devopsReleaseTitle">
+          <h2 class="form-group-title" id="devopsReleaseTitle">Release readiness</h2>
+          <div id="devopsRelease" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="devopsAuditTitle">
+          <h2 class="form-group-title" id="devopsAuditTitle">Operations audit</h2>
+          <div id="devopsAudit" class="table-wrap"></div>
+          <p id="devopsUnavailable" class="muted"></p>
         </section>
       </div>
     </section>

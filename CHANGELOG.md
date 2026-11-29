@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.7.0
+
+### Intelligent DevOps, deployment and cloud engineering
+- Add **pipeline definitions, runs and stages**: validated JSON DAGs with dependency levels, parallel stages, `needs`, `when`, optional stages, per-stage timeouts, file requirements and four templates (verify, node-verify, release, deploy-local). Every command runs through the existing command permission and only with `approve: true`; the `quality` stage reads the Phase 17 assessment instead of rescanning.
+- Add **run control and history**: cancellation aborts the task and marks unfinished stages, retry starts a new run that names the run it retried, and every stage stores its exit code and a capped log.
+- Add **artifacts with integrity**: single files and directories are copied into Studio's data directory with SHA-256 digests (a sorted per-file tree digest for directories), and verification recomputes them from the stored bytes.
+- Add **environments** for local and container targets with validation: absolute targets inside the workspace or the data directory, http(s) health URLs, credential-shaped literals refused, and secrets referenced from the OS keychain and resolved only at deploy time.
+- Add **recreate deployment and rollback** for directory targets: a `.saarthi-deploy` marker protects unrelated folders, the previous tree is kept, the swap is atomic, a failed swap restores, checksums are recorded, and a health URL decides healthy/unhealthy while no URL is reported `unverified` rather than healthy. Rollback states that migrations and external state are not reverted.
+- Add **health probes, incident classification and audit**: HTTP-only probes with latency, deterministic severity classification, merged open incidents and resolution with a note; saves, runs, cancellations, deployments, rollbacks, schedules and release preparations are audited with their approval flags.
+- Add **container and infrastructure reporting**: Dockerfile/compose findings and approved build/logs/stats/inspect/trivy actions (only when the tools exist), plus line-based Terraform, Kubernetes, Ansible and Compose inspection with validation-only plans. Analysis says it is line-based rather than a parser.
+- Add **release preparation and CI inventory**: version, changelog entry, tag existence, checksummed artifacts, quality status and named blockers, with no tagging or publishing; `.github/workflows` is listed and recent runs are read with `gh` only.
+- Add the **DevOps dashboard** with pipelines, runs and stage logs, deployments and rollback, environments, health and incidents, containers, infrastructure, CI, release readiness and audit, plus `docs/devops/` (architecture, pipelines, builds, containers, cloud, IaC, environments, deployments, releases, monitoring, rollback, security, developer guide), 14 backend tests and 2 frontend tests.
+- Cloud and remote deployment, rolling/blue-green/canary strategies and drift detection are reported as unavailable with reasons; no cloud integration is simulated.
+
 ## 4.6.1
 
 ### Code index completeness

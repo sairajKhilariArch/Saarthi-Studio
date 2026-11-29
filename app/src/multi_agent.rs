@@ -65,7 +65,7 @@ pub(crate) struct Role {
     pub(crate) commands: bool,
 }
 
-pub(crate) const ROLES: [Role; 8] = [
+pub(crate) const ROLES: [Role; 15] = [
     Role {
         id: "planner",
         name: "Planner",
@@ -127,6 +127,65 @@ pub(crate) const ROLES: [Role; 8] = [
         name: "Research",
         purpose: "Gather evidence from the codebase and docs before anyone commits to an approach.",
         profile: "planner",
+        writes: false,
+        commands: false,
+    },
+    Role {
+        id: "build",
+        name: "Build",
+        purpose: "Explain the build configuration and why a compilation or artifact step failed.",
+        profile: "debugger",
+        writes: false,
+        commands: true,
+    },
+    Role {
+        id: "pipeline",
+        name: "Pipeline",
+        purpose: "Read CI workflow definitions and pipeline logs and name what is misconfigured.",
+        profile: "review",
+        writes: false,
+        commands: false,
+    },
+    Role {
+        id: "infrastructure",
+        name: "Infrastructure",
+        purpose:
+            "Review Terraform, Kubernetes, Ansible and Compose configuration for unsafe shape.",
+        profile: "review",
+        writes: false,
+        commands: false,
+    },
+    Role {
+        id: "deployment",
+        name: "Deployment",
+        purpose:
+            "Prepare a deployment and verify what was actually deployed, never assuming success.",
+        profile: "review",
+        writes: false,
+        commands: true,
+    },
+    Role {
+        id: "monitoring",
+        name: "Monitoring",
+        purpose:
+            "Read health history and logs and report operational state without inventing metrics.",
+        profile: "review",
+        writes: false,
+        commands: false,
+    },
+    Role {
+        id: "incident",
+        name: "Incident response",
+        purpose: "Correlate failure evidence, classify severity and recommend recovery actions.",
+        profile: "debugger",
+        writes: false,
+        commands: false,
+    },
+    Role {
+        id: "security",
+        name: "Security",
+        purpose: "Audit deployment, container and infrastructure configuration for security risk.",
+        profile: "review",
         writes: false,
         commands: false,
     },
@@ -2134,7 +2193,7 @@ mod tests {
                 role.profile
             );
         }
-        assert_eq!(ROLES.len(), 8);
+        assert_eq!(ROLES.len(), 15);
     }
 
     #[test]
