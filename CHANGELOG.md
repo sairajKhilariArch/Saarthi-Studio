@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.1
+
+### Code index completeness
+- Index test files first, then source, then other text, and only then assets, so a file cap can no longer hide the files a quality assessment reads. Every walk records its cap, whether it was reached, and the kind of file it stopped on.
+- Make the cap configurable with `index_max_files` (default 20,000), saved from the index pane or settings; the index status reports the limit and whether it was reached.
+- Report `partial` in a quality assessment only when test or source files may be missing, and name the cap when assets or documentation were left out.
+
 ## 4.6.0
 
 ### Software quality and reliability engineering

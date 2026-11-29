@@ -206,7 +206,13 @@ pub(crate) struct Metrics {
     pub sbom_dependencies: usize,
     pub lockfiles: Vec<String>,
     pub open_circuits: usize,
+    /// The walk stopped before every file was indexed. `index_partial` is the
+    /// stronger statement that test or source files may be missing, which is the
+    /// only case that can invalidate findings or coverage.
+    pub index_truncated: bool,
     pub index_partial: bool,
+    pub index_cap: usize,
+    pub index_skipped_rank: Option<u8>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -660,8 +666,30 @@ fn metrics_for(conn: &Connection, root: &FsPath, findings: &[crate::intel::Findi
         sbom_dependencies: sbom_value["packages"].as_array().map(Vec::len).unwrap_or(0),
         lockfiles,
         open_circuits: circuits.iter().filter(|s| s.state == "open").count(),
-        index_partial: count(conn, "SELECT COUNT(*) FROM code_index_files") >= 5000,
+        index_truncated: meta(conn, "truncated").as_deref() == Some("1"),
+        index_partial: meta(conn, "truncated").as_deref() == Some("1")
+            && meta(conn, "truncated_rank")
+                .and_then(|rank| rank.parse::<u8>().ok())
+                .map(|rank| rank <= 1)
+                .unwrap_or(true),
+        index_cap: meta(conn, "max_files")
+            .and_then(|cap| cap.parse::<usize>().ok())
+            .unwrap_or(crate::index::DEFAULT_MAX_FILES),
+        index_skipped_rank: meta(conn, "truncated_rank").and_then(|rank| rank.parse::<u8>().ok()),
     }
+}
+
+/// One key from the index's own metadata. Absent means an index written before
+/// the metadata existed, which is treated as withheld rather than complete.
+fn meta(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT value FROM code_index_meta WHERE key=?1",
+        [key],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
 }
 
 /// The one assessment. Findings are re-read from the indexed files so a stale
@@ -669,6 +697,7 @@ fn metrics_for(conn: &Connection, root: &FsPath, findings: &[crate::intel::Findi
 /// rebuilt here.
 pub(crate) fn assess(conn: &Connection, root: &FsPath, gate: &str) -> Result<Value, String> {
     crate::intel::initialize(conn).map_err(|error| error.to_string())?;
+    crate::index::initialize(conn).map_err(|error| error.to_string())?;
     initialize(conn).map_err(|error| error.to_string())?;
     let findings = evaluation_findings(conn, root)?;
     let metrics = metrics_for(conn, root, &findings);
@@ -689,16 +718,19 @@ pub(crate) fn assess(conn: &Connection, root: &FsPath, gate: &str) -> Result<Val
         "critical"
     };
     let supply = sbom(root);
-    let mut unavailable: Vec<&str> = Vec::new();
+    let mut unavailable: Vec<String> = Vec::new();
     if metrics.index_partial {
-        unavailable.push("complete-repository analysis (the code index reached its 5000-file cap; raise it or narrow the workspace)");
+        unavailable.push(format!(
+            "complete-repository analysis (the code index reached its {}-file cap before every test or source file; raise index_max_files or narrow the workspace)",
+            metrics.index_cap
+        ));
     }
     unavailable.extend([
-        "dependency vulnerabilities (no advisory feed or scanner is configured)",
-        "dependency licences (no registry or vendored licence text is read)",
-        "line and branch coverage (no lcov file is ingested here)",
-        "profiler data (CPU, memory and latency profiles are not attached)",
-        "mutation and fuzz results (no mutation or fuzz runner is configured)",
+        "dependency vulnerabilities (no advisory feed or scanner is configured)".to_string(),
+        "dependency licences (no registry or vendored licence text is read)".to_string(),
+        "line and branch coverage (no lcov file is ingested here)".to_string(),
+        "profiler data (CPU, memory and latency profiles are not attached)".to_string(),
+        "mutation and fuzz results (no mutation or fuzz runner is configured)".to_string(),
     ]);
     let value = json!({
         "generatedAt": crate::now_seconds(),
@@ -728,9 +760,22 @@ pub(crate) fn assess(conn: &Connection, root: &FsPath, gate: &str) -> Result<Val
             "indexPartial": metrics.index_partial,
         },
         "indexNote": if metrics.index_partial {
-            "The code index reached its 5000-file cap, so findings and file-level coverage describe only the files it holds. Treat the assessment as partial."
+            format!(
+                "The code index reached its {}-file cap while indexing {} files, so findings and file-level coverage may be incomplete. Raise index_max_files in settings and re-assess.",
+                metrics.index_cap,
+                match metrics.index_skipped_rank {
+                    Some(0) => "test",
+                    Some(1) => "source",
+                    _ => "unclassified",
+                }
+            )
+        } else if metrics.index_truncated {
+            format!(
+                "The index stopped at {} files, after every test and source file was indexed. Omitted files are documentation, data or assets, so findings and file-level coverage are complete for source.",
+                metrics.index_cap
+            )
         } else {
-            "The assessment covers every file the code index holds."
+            "The assessment covers every file the code index holds.".to_string()
         },
         "findings": findings.iter().take(120).map(|finding| json!({
             "kind": finding.kind,

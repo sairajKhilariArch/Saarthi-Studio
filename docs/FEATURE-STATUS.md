@@ -17,6 +17,12 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.6.1 (2026-11-29):** The code index now ranks test files first, then
+source, then text, then assets, records its cap and what it dropped, and takes
+the cap from `index_max_files` (default 20,000) instead of a fixed 5,000. A
+quality assessment reports `partial` only when test or source files may be
+missing. Covered by a ranked-walk test and a cap test.
+
 **Revision 4.6.0 (2026-11-29):** Software quality and reliability. Central assessment
 over the Phase 16 graph, engineering checks, breakers, mission counters and lockfiles;
 three measured gates with an audited policy override; baselines and regression comparison

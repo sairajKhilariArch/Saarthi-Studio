@@ -1275,7 +1275,12 @@ pub(crate) fn build_state(
         .root()
         .map_err(|_| "Open a workspace folder first.".to_string())?;
     let cfg = crate::load_config(state);
-    crate::index::refresh(&state.database_path, &root, &cfg.privacy_exclusions)?;
+    crate::index::refresh_limited(
+        &state.database_path,
+        &root,
+        &cfg.privacy_exclusions,
+        cfg.index_max_files,
+    )?;
     let conn = db(state)?;
     initialize(&conn).map_err(|error| error.to_string())?;
     build(&conn, &root, full)

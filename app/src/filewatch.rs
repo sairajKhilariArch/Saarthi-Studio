@@ -203,6 +203,7 @@ fn flush(state: &AppState, root: &Path, paths: &[PathBuf]) {
         root,
         &relative,
         &cfg.privacy_exclusions,
+        cfg.index_max_files,
     );
     // A change made by a formatter, a checkout or another editor used to be
     // invisible to the run/editor conflict ledger until Studio's own editor had

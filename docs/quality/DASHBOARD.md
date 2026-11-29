@@ -19,4 +19,7 @@ The Quality view in the desktop app renders one payload:
 Everything is fetched from `/api/quality/*`; the page holds no independent
 numbers. A missing measurement is printed as "not measured" or "unavailable",
 never as zero. When the code index hits its 5000-file cap the status is
-`partial` and `indexNote` says which files the assessment did not see.
+`partial` and `indexNote` says which files the assessment did not see; a cap
+reached only in assets or documentation is named there while the source numbers
+stay complete. The index pane shows the configured limit and whether it was
+reached.

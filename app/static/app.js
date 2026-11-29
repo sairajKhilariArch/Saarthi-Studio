@@ -1060,9 +1060,20 @@ async function loadIndex() {
   label.textContent = `${files} file${files === 1 ? "" : "s"} · ${symbols} symbol${symbols === 1 ? "" : "s"}`;
   // The index says what it holds, and which languages it found it in, so an empty
   // index looks empty instead of broken.
-  label.title = languages.length
-    ? languages.map((entry) => `${entry.language}: ${entry.files}`).join(", ")
-    : "Refresh to walk this folder.";
+  const cap = Number(result.data.max_files || 0);
+  const truncated = result.data.truncated === true;
+  label.title = [
+    languages.length
+      ? languages.map((entry) => `${entry.language}: ${entry.files}`).join(", ")
+      : "Refresh to walk this folder.",
+    cap ? `Limit ${cap} files${truncated ? " (reached)" : ""}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if ($("indexMaxFiles") && !state.indexCapLoaded) {
+    $("indexMaxFiles").value = cap || 20000;
+    state.indexCapLoaded = true;
+  }
   wireIndex();
 }
 
@@ -1187,6 +1198,19 @@ async function saveEmbeddingModel() {
   toast(model ? `Search by meaning uses ${model}.` : "Search by meaning is off: no embedding model set.");
 }
 
+async function saveIndexCap() {
+  const wanted = Math.round(Number($("indexMaxFiles").value));
+  const result = await api("/api/config", { method: "POST", body: JSON.stringify({ index_max_files: wanted }) });
+  if (!result.ok) {
+    renderIndexNote(result.data.error || "The index limit could not be saved.");
+    return;
+  }
+  state.indexCapLoaded = false;
+  toast(`The index may hold ${Number(result.data.index_max_files || wanted)} files. Refreshing.`);
+  await refreshIndex();
+  await loadIndex();
+}
+
 function wireIndex() {
   if (state.indexWired) return;
   state.indexWired = true;
@@ -1194,6 +1218,7 @@ function wireIndex() {
   $("indexMeaningBtn").addEventListener("click", () => runIndexSearch(true));
   $("indexRefreshBtn").addEventListener("click", refreshIndex);
   $("indexEmbeddingSave").addEventListener("click", saveEmbeddingModel);
+  if ($("indexMaxFilesSave")) $("indexMaxFilesSave").addEventListener("click", saveIndexCap);
   $("indexQuery").addEventListener("keydown", (event) => {
     if (event.key === "Enter") runIndexSearch(false);
   });

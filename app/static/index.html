@@ -162,6 +162,11 @@
       <label class="field"><span>Search the index</span>
         <input id="indexQuery" type="text" placeholder="login, charge, session handling" autocomplete="off">
       </label>
+      <label class="field"><span>Files indexed at most</span>
+        <input id="indexMaxFiles" type="number" min="100" max="200000" step="1000" value="20000">
+      </label>
+      <div class="form-actions"><button type="button" id="indexMaxFilesSave" class="btn btn-quiet btn-small">Save limit</button></div>
+      <small class="muted">Test files are indexed first, then source, so a limit never hides what a quality assessment reads. Raising it only adds documentation, data and assets.</small>
       <div class="form-actions">
         <button type="button" id="indexWordsBtn" class="btn btn-quiet btn-small">By words</button>
         <button type="button" id="indexMeaningBtn" class="btn btn-accent btn-small">By meaning</button>

@@ -26,10 +26,17 @@ dashboard shows the trail.
 
 ## Partial indexes
 
-The code index stops at 5000 files. When it does, the assessment status is
-`partial` even if every rule passes, and `indexPartial` is true: findings and
-file coverage then describe only the indexed files. A healthy status is never
-reported over a capped index.
+The code index is capped by `index_max_files` (default 20,000, range 100–200,000;
+set it in the index pane or `~/.config/SAARTHI-STUDIO/config.json`). Files are
+ranked before the cap is applied: test files first, then source, then other text,
+then assets. A cap therefore cannot hide test or source files unless a project
+holds more than the cap of test and source files alone.
+
+The status is `partial` only when the walk stopped while test or source files
+were still being indexed (`indexPartial`), because that is the case that can
+invalidate findings and coverage. A cap reached in assets, data or documentation
+is reported in `indexNote`, keeps the source numbers complete, and does not
+suppress a healthy status.
 
 ## History
 

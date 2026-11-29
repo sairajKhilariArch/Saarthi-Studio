@@ -61,7 +61,16 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 /// checkout or a formatter run lands here; an editor save does not.
 const BULK_REFRESH_PATHS: usize = 40;
 /// The walk stops here and says so, rather than indexing a drive for minutes.
-const MAX_FILES: usize = 5000;
+/// It is a default, not a hard ceiling: `index_max_files` in the config raises
+/// or lowers it. Files are selected by kind, so test and source files are always
+/// indexed before documentation, data and assets — a cap must never hide them.
+pub(crate) const DEFAULT_MAX_FILES: usize = 20_000;
+/// A cap below this is not useful, and one above this risks a long walk.
+pub(crate) const MIN_MAX_FILES: usize = 100;
+pub(crate) const MAX_MAX_FILES: usize = 200_000;
+/// Discovery collects paths only; this bounds a pathological tree before the
+/// kind-priority sort runs.
+const MAX_DISCOVERED: usize = 500_000;
 /// A single file more than this many symbols is minified or generated.
 const MAX_SYMBOLS_PER_FILE: usize = 2000;
 const MAX_HITS: usize = 50;
@@ -77,7 +86,10 @@ pub(crate) fn initialize(conn: &Connection) -> rusqlite::Result<()> {
             name TEXT NOT NULL,
             PRIMARY KEY (path, line, name)
         );
-        CREATE INDEX IF NOT EXISTS code_index_symbol_name ON code_index_symbols(name);",
+        CREATE INDEX IF NOT EXISTS code_index_symbol_name ON code_index_symbols(name);
+        CREATE TABLE IF NOT EXISTS code_index_meta (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL
+        );",
     )
 }
 
@@ -252,17 +264,70 @@ pub(crate) struct Report {
     pub truncated: bool,
 }
 
-fn walk(
-    conn: &Connection,
-    dir: &FsPath,
-    base: &str,
-    exclusions: &[String],
-    known: &mut HashMap<String, String>,
-    seen: &mut HashSet<String>,
-    report: &mut Report,
-) -> Result<(), String> {
-    if report.files >= MAX_FILES {
-        report.truncated = true;
+/// Source extensions are indexed before prose, configuration and assets when a
+/// cap is reached. The order is fixed so the same tree always yields the same
+/// index.
+const SOURCE_EXTENSIONS: [&str; 24] = [
+    "rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "java", "kt", "kts", "swift", "c",
+    "cc", "cpp", "h", "hpp", "cs", "rb", "php", "sh", "bash", "sql",
+];
+const TEXT_EXTENSIONS: [&str; 15] = [
+    "md",
+    "markdown",
+    "json",
+    "jsonc",
+    "toml",
+    "yml",
+    "yaml",
+    "xml",
+    "html",
+    "htm",
+    "css",
+    "scss",
+    "txt",
+    "gradle",
+    "properties",
+];
+
+struct Candidate {
+    absolute: std::path::PathBuf,
+    name: String,
+    relative: String,
+    rank: u8,
+}
+
+/// Test files first, then source code, then other text, then everything else
+/// the indexer accepts. A quality assessment reads tests and source, so those
+/// must survive any cap.
+fn candidate_rank(relative: &str, name: &str) -> u8 {
+    let path = relative.to_ascii_lowercase();
+    let lower = name.to_ascii_lowercase();
+    let looks_like_test = path.starts_with("tests/")
+        || path.contains("/tests/")
+        || path.contains("/test/")
+        || path.contains("/__tests__/")
+        || path.contains("/spec/")
+        || lower.starts_with("test_")
+        || lower.contains("_test.")
+        || lower.contains(".test.")
+        || lower.contains(".spec.");
+    if looks_like_test {
+        return 0;
+    }
+    let extension = lower.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
+    if SOURCE_EXTENSIONS.contains(&extension) {
+        1
+    } else if TEXT_EXTENSIONS.contains(&extension) {
+        2
+    } else {
+        3
+    }
+}
+
+/// Collect every candidate path, then let the caller sort and cap. Reading the
+/// tree without indexing keeps the priority decision in one place.
+fn collect(dir: &FsPath, base: &str, out: &mut Vec<Candidate>) -> Result<(), String> {
+    if out.len() >= MAX_DISCOVERED {
         return Ok(());
     }
     let read = match fs::read_dir(dir) {
@@ -272,8 +337,7 @@ fn walk(
     let mut items: Vec<fs::DirEntry> = read.flatten().collect();
     items.sort_by_key(|item| item.file_name());
     for item in items {
-        if report.files >= MAX_FILES {
-            report.truncated = true;
+        if out.len() >= MAX_DISCOVERED {
             return Ok(());
         }
         let name = item.file_name().to_string_lossy().to_string();
@@ -293,32 +357,28 @@ fn walk(
             if skip_dir(&name) {
                 continue;
             }
-            walk(
-                conn,
-                &dir.join(&name),
-                &relative,
-                exclusions,
-                known,
-                seen,
-                report,
-            )?;
+            collect(&dir.join(&name), &relative, out)?;
             continue;
         }
         if !file_type.is_file() {
             continue;
         }
-        index_file(
-            conn,
-            &dir.join(&name),
-            &name,
-            &relative,
-            exclusions,
-            known,
-            seen,
-            report,
-        )?;
+        out.push(Candidate {
+            absolute: dir.join(&name),
+            rank: candidate_rank(&relative, &name),
+            name,
+            relative,
+        });
     }
     Ok(())
+}
+
+fn record_meta(conn: &Connection, key: &str, value: &str) {
+    let _ = conn.execute(
+        "INSERT INTO code_index_meta(key, value) VALUES(?1,?2) \
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![key, value],
+    );
 }
 
 /// One file's rows, brought in line with the bytes on disk. The folder walk and
@@ -406,7 +466,23 @@ fn index_file(
 
 /// Bring the index in line with the folder. Unchanged files are left alone; a
 /// changed file has its symbols replaced, never appended to.
+/// Test-only shorthand for a default-cap walk; the server always passes the
+/// configured cap through `refresh_limited`.
+#[cfg(test)]
 pub(crate) fn refresh(db: &FsPath, root: &FsPath, exclusions: &[String]) -> Result<Report, String> {
+    refresh_limited(db, root, exclusions, DEFAULT_MAX_FILES)
+}
+
+/// The same walk with the caller's file cap, clamped to a usable range. The cap
+/// is recorded with the index so readers can tell a complete index from a
+/// capped one.
+pub(crate) fn refresh_limited(
+    db: &FsPath,
+    root: &FsPath,
+    exclusions: &[String],
+    max_files: usize,
+) -> Result<Report, String> {
+    let max_files = max_files.clamp(MIN_MAX_FILES, MAX_MAX_FILES);
     let conn = open_db(db).map_err(|e| e.to_string())?;
     let mut known: HashMap<String, String> = HashMap::new();
     {
@@ -424,15 +500,47 @@ pub(crate) fn refresh(db: &FsPath, root: &FsPath, exclusions: &[String]) -> Resu
     }
     let mut report = Report::default();
     let mut seen: HashSet<String> = HashSet::new();
-    walk(
+    let mut candidates: Vec<Candidate> = Vec::new();
+    collect(root, "", &mut candidates)?;
+    candidates.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| a.relative.cmp(&b.relative))
+    });
+    let mut indexed = 0usize;
+    let mut capped_at = None;
+    for candidate in &candidates {
+        if indexed >= max_files {
+            report.truncated = true;
+            capped_at = Some(candidate.rank);
+            break;
+        }
+        if index_file(
+            &conn,
+            &candidate.absolute,
+            &candidate.name,
+            &candidate.relative,
+            exclusions,
+            &known,
+            &mut seen,
+            &mut report,
+        )? {
+            indexed += 1;
+        }
+    }
+    if candidates.len() >= MAX_DISCOVERED {
+        report.truncated = true;
+        record_meta(&conn, "discovery_capped", "1");
+    } else {
+        record_meta(&conn, "discovery_capped", "0");
+    }
+    record_meta(&conn, "max_files", &max_files.to_string());
+    record_meta(&conn, "truncated", if report.truncated { "1" } else { "0" });
+    record_meta(
         &conn,
-        root,
-        "",
-        exclusions,
-        &mut known,
-        &mut seen,
-        &mut report,
-    )?;
+        "truncated_rank",
+        &capped_at.map(|rank| rank.to_string()).unwrap_or_default(),
+    );
     if !report.truncated {
         for path in known.keys() {
             if !seen.contains(path) {
@@ -582,12 +690,24 @@ fn status_json(db: &FsPath, root: Option<&FsPath>) -> Value {
             languages = rows.flatten().collect();
         }
     }
+    let meta = |key: &str| -> Option<String> {
+        conn.query_row(
+            "SELECT value FROM code_index_meta WHERE key=?1",
+            [key],
+            |row| row.get(0),
+        )
+        .ok()
+    };
     json!({
         "ok": true,
         "root": root.map(|path| path.display().to_string()).unwrap_or_default(),
         "files": files,
         "symbols": symbols,
         "indexed_at": indexed_at,
+        "max_files": meta("max_files")
+            .and_then(|cap| cap.parse::<usize>().ok())
+            .unwrap_or(DEFAULT_MAX_FILES),
+        "truncated": meta("truncated").as_deref() == Some("1"),
         "languages": languages,
     })
 }
@@ -762,9 +882,10 @@ pub(crate) fn refresh_many(
     root: &FsPath,
     relative_paths: &[String],
     exclusions: &[String],
+    max_files: usize,
 ) -> Result<(), String> {
     if relative_paths.len() > BULK_REFRESH_PATHS {
-        refresh(db, root, exclusions)?;
+        refresh_limited(db, root, exclusions, max_files)?;
         return Ok(());
     }
     for relative in relative_paths {
@@ -874,7 +995,12 @@ async fn refresh_index(State(state): State<AppState>) -> Response<Body> {
         Err(error) => return json_error(StatusCode::BAD_REQUEST, error.message().to_string()),
     };
     let cfg = load_config(&state);
-    match refresh(&state.database_path, &root, &cfg.privacy_exclusions) {
+    match refresh_limited(
+        &state.database_path,
+        &root,
+        &cfg.privacy_exclusions,
+        cfg.index_max_files,
+    ) {
         Ok(report) => Json(json!({
             "ok": true,
             "project": active_project_id(&state),
@@ -1942,5 +2068,63 @@ mod tests {
         // An exclusion is a promise the index stops quoting the file.
         assert!(names_for(&db, "config/keys.rs").is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_small_cap_keeps_test_and_source_files_and_reports_what_it_dropped() {
+        // Ranking is what guarantees this; assert it directly as well as through
+        // a capped walk.
+        assert_eq!(
+            candidate_rank("app/static/tests/quality.test.js", "quality.test.js"),
+            0,
+            "a test file outranks everything"
+        );
+        assert_eq!(candidate_rank("app/src/main.rs", "main.rs"), 1);
+        assert_eq!(candidate_rank("README.md", "README.md"), 2);
+        assert_eq!(candidate_rank("assets/logo.svg", "logo.svg"), 3);
+
+        let dir = scratch("priority-cap");
+        let db = database(&dir);
+        write(
+            &dir,
+            "app/static/tests/ui.test.js",
+            "function uiTest() {}\n",
+        );
+        write(&dir, "app/src/main.rs", "pub fn start() {}\n");
+        for index in 0..120 {
+            write(
+                &dir,
+                &format!("assets/icon-{index}.svg"),
+                "<svg><path d=\"M0 0\"/></svg>\n",
+            );
+        }
+        // MIN_MAX_FILES is the floor, so a cap of 100 across 122 files leaves
+        // 100 rows: the test, the source file, and 98 assets.
+        let report = refresh_limited(&db, &dir, &[], 100).unwrap();
+        assert!(report.truncated, "{report:?}");
+        assert_eq!(report.files, 100, "{report:?}");
+        assert_eq!(
+            names_for(&db, "app/static/tests/ui.test.js"),
+            vec!["uiTest"]
+        );
+        assert_eq!(names_for(&db, "app/src/main.rs"), vec!["start"]);
+
+        // The cap is recorded, with the kind of file that was left out, so a
+        // reader can tell a capped index from a complete one.
+        assert_eq!(meta_for(&db, "truncated").as_deref(), Some("1"));
+        assert_eq!(meta_for(&db, "max_files").as_deref(), Some("100"));
+        assert_eq!(meta_for(&db, "truncated_rank").as_deref(), Some("3"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn meta_for(db: &FsPath, key: &str) -> Option<String> {
+        open_db(db)
+            .ok()?
+            .query_row(
+                "SELECT value FROM code_index_meta WHERE key=?1",
+                [key],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
     }
 }

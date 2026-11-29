@@ -158,6 +158,10 @@ struct Config {
     /// provider, e.g. ".env", "secrets/".
     #[serde(default)]
     privacy_exclusions: Vec<String>,
+    /// Files one code-index walk may hold. Test files are indexed first, then
+    /// source, so raising this only adds documentation, data and assets.
+    #[serde(default = "default_index_max_files")]
+    index_max_files: usize,
     /// Opt-in adaptive routing for agent runs: cheap_model decides routine
     /// reading/inspection steps, strong_model decides planning, edits and
     /// post-failure repair. Off (and empty tiers) = unchanged behavior.
@@ -255,6 +259,10 @@ pub(crate) fn command_presets(state: &AppState) -> Vec<(String, String)> {
         .collect()
 }
 
+fn default_index_max_files() -> usize {
+    index::DEFAULT_MAX_FILES
+}
+
 fn default_max_concurrent_runs() -> i64 {
     // Two runs at once is the default only where each run gets its own checkout;
     // the dispatcher still clamps a non-git folder to one.
@@ -294,6 +302,7 @@ impl Config {
             search_provider: String::new(),
             search_api_key: String::new(),
             privacy_exclusions: Vec::new(),
+            index_max_files: default_index_max_files(),
             adaptive_routing: false,
             cheap_model: String::new(),
             strong_model: String::new(),
@@ -2086,6 +2095,7 @@ async fn get_config(State(state): State<AppState>) -> Json<Value> {
         "search_provider": cfg.search_provider,
         "has_search_key": !cfg.search_api_key.is_empty(),
         "privacy_exclusions": cfg.privacy_exclusions,
+        "index_max_files": cfg.index_max_files,
         "adaptive_routing": cfg.adaptive_routing,
         "cheap_model": cfg.cheap_model,
         "strong_model": cfg.strong_model,
@@ -2719,6 +2729,10 @@ async fn post_config(State(state): State<AppState>, Json(input): Json<Value>) ->
             .filter(|s| !s.is_empty())
             .collect();
     }
+    if let Some(cap) = input.get("index_max_files").and_then(Value::as_u64) {
+        cfg.index_max_files =
+            (cap as usize).clamp(crate::index::MIN_MAX_FILES, crate::index::MAX_MAX_FILES);
+    }
     if let Some(key) = input.get("search_api_key").and_then(Value::as_str) {
         if !key.trim().is_empty() {
             cfg.search_api_key = key.trim().to_string();
@@ -2842,7 +2856,7 @@ async fn post_config(State(state): State<AppState>, Json(input): Json<Value>) ->
     if let Err(e) = save_config_file(&state.config_path, &cfg) {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
     }
-    Json(json!({"ok": true, "base_url": cfg.base_url, "model": cfg.model, "has_api_key": !cfg.api_key.is_empty(), "context_budget_tokens": cfg.context_budget_tokens, "history_messages": cfg.history_messages, "send_workspace_outline": cfg.send_workspace_outline, "adaptive_routing": cfg.adaptive_routing, "cheap_model": cfg.cheap_model, "strong_model": cfg.strong_model, "has_openai_key": !cfg.openai_api_key.is_empty(), "openai_base_url": cfg.openai_base_url, "thinking_level": cfg.thinking_level, "run_thinking_level": cfg.run_thinking_level, "agent_model": cfg.agent_model, "fallback_models": cfg.fallback_models, "daily_budget_usd": cfg.daily_budget_usd, "max_concurrent_runs": cfg.max_concurrent_runs, "command_presets": cfg.command_presets, "language_servers": cfg.language_servers})).into_response()
+    Json(json!({"ok": true, "base_url": cfg.base_url, "model": cfg.model, "has_api_key": !cfg.api_key.is_empty(), "context_budget_tokens": cfg.context_budget_tokens, "history_messages": cfg.history_messages, "send_workspace_outline": cfg.send_workspace_outline, "adaptive_routing": cfg.adaptive_routing, "cheap_model": cfg.cheap_model, "strong_model": cfg.strong_model, "has_openai_key": !cfg.openai_api_key.is_empty(), "openai_base_url": cfg.openai_base_url, "thinking_level": cfg.thinking_level, "run_thinking_level": cfg.run_thinking_level, "agent_model": cfg.agent_model, "fallback_models": cfg.fallback_models, "daily_budget_usd": cfg.daily_budget_usd, "max_concurrent_runs": cfg.max_concurrent_runs, "index_max_files": cfg.index_max_files, "command_presets": cfg.command_presets, "language_servers": cfg.language_servers})).into_response()
 }
 
 /// Remove one saved credential entirely — keychain entry first, then the
