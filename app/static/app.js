@@ -6388,6 +6388,7 @@ async function loadEngineering() {
   const project = await api("/api/engineering/project");
   if (project.ok) renderEngineeringProject(project.data.project);
   else renderEngineeringProject(null, project.data.error);
+  loadProjectIntelligence();
   const metrics = await api("/api/engineering/metrics");
   if (metrics.ok) renderEngineeringMetrics(metrics.data);
   const list = await api("/api/engineering/pipelines");
@@ -6448,6 +6449,79 @@ function renderEngineeringProject(project, errorMessage) {
     }. Entry points: ${(project.entryPoints || []).join(", ") || "none found"}.`,
     "mission-card-meta muted",
   );
+}
+
+async function loadProjectIntelligence() {
+  const container = $("engIntelGraph");
+  if (!container) return;
+  container.replaceChildren();
+
+  const rebuildBtn = $("engRebuildIntel");
+  if (rebuildBtn && !rebuildBtn.dataset.bound) {
+    rebuildBtn.dataset.bound = "true";
+    rebuildBtn.onclick = async () => {
+      rebuildBtn.disabled = true;
+      rebuildBtn.textContent = "Rebuilding…";
+      const res = await api("/api/intel/build", { method: "POST", body: JSON.stringify({ full: true }) });
+      rebuildBtn.disabled = false;
+      rebuildBtn.textContent = "Rebuild knowledge graph";
+      if (res.ok) {
+        toast(`Graph rebuilt: ${res.data.report.nodes} nodes, ${res.data.report.edges} edges.`);
+        loadProjectIntelligence();
+      } else {
+        toast(res.data.error || "Failed to rebuild graph");
+      }
+    };
+  }
+
+  const dashRes = await api("/api/intel/dashboard");
+  const archRes = await api("/api/intel/architecture");
+  const findingsRes = await api("/api/intel/findings");
+
+  if (!dashRes.ok && !archRes.ok) return;
+
+  const row = document.createElement("div");
+  row.style.display = "grid";
+  row.style.gridTemplateColumns = "repeat(auto-fit, minmax(200px, 1fr))";
+  row.style.gap = "0.75rem";
+  row.style.marginBottom = "0.75rem";
+
+  if (dashRes.ok && dashRes.data.dashboard) {
+    const d = dashRes.data.dashboard;
+    const graphBox = document.createElement("div");
+    graphBox.className = "card";
+    graphBox.style.padding = "0.5rem 0.75rem";
+    graphBox.innerHTML = `<strong>Knowledge Graph</strong><br>
+      <span class="muted">${d.graph.nodes} nodes, ${d.graph.edges} edges across ${d.graph.files} files</span><br>
+      <small>${d.apis ? d.apis.length : 0} APIs, ${d.database_models ? d.database_models.length : 0} DB models</small>`;
+    row.appendChild(graphBox);
+  }
+
+  if (archRes.ok && archRes.data.architecture) {
+    const a = archRes.data.architecture;
+    const archBox = document.createElement("div");
+    archBox.className = "card";
+    archBox.style.padding = "0.5rem 0.75rem";
+    const cycles = (a.circular_dependencies || []).length;
+    archBox.innerHTML = `<strong>Architecture</strong><br>
+      <span class="muted">${a.total_modules} modules, ${cycles} circular deps</span><br>
+      <small>Coupling links: ${(a.coupling || []).length}</small>`;
+    row.appendChild(archBox);
+  }
+
+  if (findingsRes.ok && findingsRes.data.findings) {
+    const f = findingsRes.data.findings;
+    const classes = findingsRes.data.classes || {};
+    const findingsBox = document.createElement("div");
+    findingsBox.className = "card";
+    findingsBox.style.padding = "0.5rem 0.75rem";
+    findingsBox.innerHTML = `<strong>Static Findings</strong><br>
+      <span class="muted">${f.length} total issues</span><br>
+      <small>Confirmed: ${classes.confirmed || 0}, Potential: ${classes.potential || 0}, Heuristic: ${classes.heuristic || 0}</small>`;
+    row.appendChild(findingsBox);
+  }
+
+  container.appendChild(row);
 }
 
 function renderEngineeringMetrics(metrics) {

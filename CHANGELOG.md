@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.5.0
+
+### Advanced project intelligence & predictive engineering
+- Add **persistent codebase knowledge graph** (`intel_files`, `intel_nodes`, `intel_edges`): indexes files, functions, classes, interfaces, dependencies, APIs, and database models with incremental updates based on content digest and analyzer version without redundant full-repository rescans.
+- Add **multi-language deterministic parsing**: extracts import declarations, symbols, trait/interface implementations, API routes, and database models across Rust, JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, C, and C++.
+- Add **change impact analysis**: walks the dependency graph up to 4 levels of depth from changed files to discover directly and indirectly affected source files, test suites, and APIs.
+- Add **predictive risk scoring**: computes an evidence-grounded heuristic risk score (0–100) and risk level (`low`, `medium`, `high`, `critical`) accounting for files changed, dependency reach, configuration changes, API and database modifications, cross-module span, and missing test coverage.
+- Add **test intelligence**: maps tests to source files via dependency reachability and inline test blocks (`#[cfg(test)]`), selects relevant tests automatically, detects missing test coverage, and recommends full-suite runs when coverage is incomplete.
+- Add **predictive defect and static finding analysis**: classifies findings into confirmed (unresolved relative imports), potential (redacted secret patterns, unbounded SQL queries), and heuristic warnings (unsafe blocks, dynamic code evaluation, shell strings, unbatched loop awaits).
+- Add **architectural intelligence**: evaluates module coupling, cohesion, oversized modules, and detects circular import dependencies between modules.
+- Add **multi-agent project intelligence**: injects authoritative codebase module structure and topology into Multi-Agent Mission task goals.
+- Add **Project Intelligence Dashboard**: integrates into the Engineering panel with knowledge graph metrics, architectural coupling/cycles summary, static findings breakdown, and one-click graph rebuilding.
+- Add `docs/engineering/PROJECT-INTELLIGENCE.md` and comprehensive unit test coverage with 20/20 passing tests.
+
 ## 4.4.0
 
 ### Self-improving development environment

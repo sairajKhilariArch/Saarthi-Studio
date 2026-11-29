@@ -56,6 +56,7 @@ mod host_transport;
 mod improve;
 mod index;
 mod installer;
+mod intel;
 mod keychain;
 mod local;
 mod lsp;
@@ -586,6 +587,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     memory::initialize(conn).map_err(|error| format!("memory: {error}"))?;
     embeddings::initialize(conn).map_err(|error| format!("embeddings: {error}"))?;
     index::initialize(conn).map_err(|error| format!("code index: {error}"))?;
+    intel::initialize(conn).map_err(|error| format!("project intelligence tables: {error}"))?;
     drafts::initialize(conn).map_err(|error| format!("editor drafts: {error}"))?;
     dap::initialize(conn).map_err(|error| format!("debugger breakpoints: {error}"))?;
     agent::initialize(conn).map_err(|error| format!("agent run tables: {error}"))?;
@@ -5361,6 +5363,10 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             )),
         )
         .merge(index::router().route_layer(middleware::from_fn_with_state(
+            workspace::LocalOriginGuard::new(port),
+            workspace::guard_local_origin,
+        )))
+        .merge(intel::router().route_layer(middleware::from_fn_with_state(
             workspace::LocalOriginGuard::new(port),
             workspace::guard_local_origin,
         )))

@@ -687,8 +687,12 @@
         </div>
 
         <section class="card form-card" aria-labelledby="engProjectTitle">
-          <h2 class="form-group-title" id="engProjectTitle">What the project is</h2>
+          <div class="form-group-head" style="display: flex; justify-content: space-between; align-items: center;">
+            <h2 class="form-group-title" id="engProjectTitle">What the project is</h2>
+            <button id="engRebuildIntel" type="button" class="btn btn-quiet btn-small">Rebuild knowledge graph</button>
+          </div>
           <div id="engProject" class="eng-project" aria-live="polite"></div>
+          <div id="engIntelGraph" class="eng-intel-details" style="margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.75rem;"></div>
         </section>
 
         <section class="card form-card" aria-labelledby="engMetricsTitle">

@@ -1474,7 +1474,17 @@ async fn start_task(
             }
         )
     };
-    let goal = task_goal(mission, task, &deps, &note);
+    let mut goal = task_goal(mission, task, &deps, &note);
+    if let Ok(conn) = crate::open_db(&state.database_path) {
+        if let Ok(intel_ctx) = crate::intel::agent_context(&conn) {
+            if let Some(mods) = intel_ctx["modules"].as_array() {
+                if !mods.is_empty() {
+                    let mod_list: Vec<&str> = mods.iter().filter_map(|m| m.as_str()).take(10).collect();
+                    goal.push_str(&format!("\nProject intelligence: modules in codebase: {}\n", mod_list.join(", ")));
+                }
+            }
+        }
+    }
     let mut input = json!({
         "goal": goal,
         "profile": agent.profile,
