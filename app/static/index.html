@@ -1577,6 +1577,7 @@
         <p id="settingsSearchEmpty" class="empty-note hidden" role="status">No setting matches that search. Try “provider”, “theme”, “agent” or “privacy”.</p>
         <nav id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
           <button type="button" data-settings-section="connection" class="active" aria-selected="true">Connection</button>
+          <button type="button" data-settings-section="integrations" aria-selected="false">Integrations</button>
           <button type="button" data-settings-section="appearance" aria-selected="false">Appearance</button>
           <button type="button" data-settings-section="context" aria-selected="false">Chat context</button>
           <button type="button" data-settings-section="search" data-feature="deep_search" aria-selected="false">Deep search</button>
@@ -1645,6 +1646,165 @@
               <button type="button" id="providerCancel" class="btn btn-quiet btn-small hidden">Cancel edit</button>
             </div>
           </div>
+          </section>
+
+          <section id="settings-integrations" class="settings-section card form-card-inner hidden">
+          <h2 class="form-group-title">Integrations</h2>
+          <p>One inventory over the provider, local-runtime, MCP, extension and Git systems that already exist, plus optional outbound connectors. A status of <strong>Connected</strong> is shown only after a real test succeeded; <strong>Configured</strong> means saved but not tested. Credentials are kept in the OS credential store, never in this page or in the integration file.</p>
+          <div id="integrationSummary" class="stats-grid"></div>
+          <div class="form-row">
+            <label class="field">
+              <span>Search</span>
+              <input id="integrationSearch" type="search" placeholder="Name, capability, status…" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Category</span>
+              <select id="integrationCategory">
+                <option value="">All categories</option>
+                <option value="AI &amp; models">AI &amp; models</option>
+                <option value="Tools &amp; extensions">Tools &amp; extensions</option>
+                <option value="Source &amp; CI">Source &amp; CI</option>
+                <option value="APIs">APIs</option>
+                <option value="Data">Data</option>
+                <option value="Events">Events</option>
+                <option value="Editors">Editors</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="button" id="integrationsRefresh" class="btn btn-quiet">Refresh inventory</button>
+          </div>
+          <p id="integrationNotice" class="notice hidden" role="status"></p>
+          <div id="integrationInventoryList" class="integration-list" role="list" aria-label="Integrations"></div>
+
+          <h3 class="form-group-title">Available connector types</h3>
+          <p class="field-note">Supported types can be configured below. An unsupported type is not installed, not connected, and will stay unavailable until this build has a real implementation.</p>
+          <div id="integrationCatalog" class="integration-list" role="list" aria-label="Available connector types"></div>
+
+          <h3 class="form-group-title">Add or edit a connector</h3>
+          <p class="field-note">Only the fields for the selected kind are used. Existing integrations can be edited from their card. A token is never shown again after saving; leaving it blank keeps the saved value.</p>
+          <div class="form-row">
+            <label class="field">
+              <span>Name</span>
+              <input id="integrationName" type="text" placeholder="Production API" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Kind</span>
+              <select id="integrationKind">
+                <option value="rest">REST API</option>
+                <option value="github">GitHub</option>
+                <option value="gitlab">GitLab</option>
+                <option value="bitbucket">Bitbucket</option>
+                <option value="sqlite">SQLite (read-only)</option>
+                <option value="webhook">Signed webhook</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest github gitlab bitbucket">
+            <label class="field">
+              <span>Base URL</span>
+              <input id="integrationBaseUrl" type="url" placeholder="https://api.example.com/v1" autocomplete="off">
+              <small>HTTPS is required off this machine. GitHub/GitLab/Bitbucket may leave this blank to use their public API.</small>
+            </label>
+            <label class="field" data-integration-for="rest">
+              <span>Test path</span>
+              <input id="integrationTestPath" type="text" placeholder="health" autocomplete="off">
+              <small>Relative to the base URL. A 2xx or 3xx answer records a successful connection.</small>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="github bitbucket">
+            <label class="field">
+              <span>Owner / workspace</span>
+              <input id="integrationOwner" type="text" placeholder="acme" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Repository</span>
+              <input id="integrationRepo" type="text" placeholder="studio" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="gitlab">
+            <label class="field">
+              <span>Project path</span>
+              <input id="integrationProject" type="text" placeholder="group/project" autocomplete="off">
+              <small>The URL-encoded project path GitLab uses in its API.</small>
+            </label>
+            <label class="field">
+              <span>Repository name</span>
+              <input id="integrationGitlabRepo" type="text" placeholder="project" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="sqlite">
+            <label class="field field-wide">
+              <span>Database file</span>
+              <input id="integrationDbPath" type="text" placeholder="/home/you/data/app.db" autocomplete="off">
+              <small>Absolute path. It is opened read-only; writes are refused by the connection and by the query validator.</small>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest">
+            <label class="field">
+              <span>Authentication</span>
+              <select id="integrationAuth">
+                <option value="none">None</option>
+                <option value="bearer">Bearer token</option>
+                <option value="header">Custom header</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Header name</span>
+              <input id="integrationHeader" type="text" placeholder="X-API-Key" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest github gitlab bitbucket">
+            <label class="field field-wide">
+              <span>Token / API key</span>
+              <input id="integrationToken" type="password" placeholder="Leave blank to keep the saved credential" autocomplete="new-password">
+              <small>Stored in the OS credential store. It is never included in the integration list, logs or frontend state.</small>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="webhook">
+            <label class="field">
+              <span>Destination URL</span>
+              <input id="integrationWebhookUrl" type="url" placeholder="https://hooks.example.com/sarthi" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Events</span>
+              <input id="integrationEvents" type="text" value="*" placeholder="* or project.created,agent.run.completed" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="webhook">
+            <label class="field field-wide">
+              <span>Signing secret</span>
+              <input id="integrationSecret" type="password" placeholder="Leave blank to keep the saved secret" autocomplete="new-password">
+              <small>HMAC-SHA256 over timestamp, delivery id and body. Incoming events are rejected outside a five-minute window or on a repeated delivery id.</small>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest github gitlab bitbucket webhook">
+            <label class="field">
+              <span>Timeout (seconds)</span>
+              <input id="integrationTimeout" type="number" min="1" max="60" value="15" autocomplete="off">
+            </label>
+            <label class="field" data-integration-for="rest">
+              <span>GET retries</span>
+              <input id="integrationRetries" type="number" min="0" max="3" value="0" autocomplete="off">
+              <small>Only idempotent GET requests and rate-limit/5xx answers are retried. Mutations are never replayed automatically.</small>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="button" id="integrationSave" class="btn btn-accent">Add integration</button>
+            <button type="button" id="integrationCancel" class="btn btn-quiet hidden">Cancel edit</button>
+          </div>
+          <p id="integrationFormNotice" class="notice hidden" role="status"></p>
+          <div class="form-actions">
+            <button type="button" id="integrationClearToken" class="btn btn-quiet btn-small danger hidden">Remove saved token</button>
+            <button type="button" id="integrationClearSecret" class="btn btn-quiet btn-small danger hidden">Remove signing secret</button>
+          </div>
+
+          <h3>Recent integration activity</h3>
+          <p class="muted">Every test, request and delivery records its real status and latency, without request bodies or credentials.</p>
+          <div class="form-actions">
+            <button type="button" id="integrationLogsRefresh" class="btn btn-quiet btn-small">Refresh activity</button>
+          </div>
+          <div id="integrationLogs" class="list-block"></div>
           </section>
 
           <section id="settings-openai" class="settings-section card form-card-inner hidden" data-feature="openai_platform">
@@ -1915,6 +2075,7 @@
           <h3>Tools</h3>
           <p class="muted">Test a server to discover what it offers. Nothing is cached: a test is a real handshake with a real process.</p>
           <div id="mcpTools"></div>
+          <div id="mcpExtras"></div>
           <label class="field">
             <span>Arguments (JSON)</span>
             <textarea id="mcpArgsJson" rows="4" spellcheck="false" placeholder='{"path": "src/main.rs"}'></textarea>

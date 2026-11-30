@@ -853,7 +853,17 @@ fn finish(state: &AppState, run_id: &str, status: &str, error: &str) -> Result<(
     // rather than in the loop tail so every way a run can end — cancel, the
     // emergency stop, an exhausted step ceiling — frees the same leases.
     crate::filelock::release(state, run_id);
-    set_run(state, run_id, status, Some(error), Some(""))
+    let finished = set_run(state, run_id, status, Some(error), Some(""));
+    // Record the terminal state before event delivery. A webhook must never be
+    // the reason a cancelled run still looks live to the mission scheduler.
+    if finished.is_ok() {
+        crate::integrations::publish_event(
+            state,
+            "agent.run.completed",
+            serde_json::json!({ "run_id": run_id, "status": status, "error": error }),
+        );
+    }
+    finished
 }
 
 fn load_run(state: &AppState, run_id: &str) -> Result<Option<RunRow>, String> {

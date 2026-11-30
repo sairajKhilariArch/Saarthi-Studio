@@ -2012,3 +2012,42 @@ kbd {
   *, *::before, *::after { scroll-behavior: auto !important; }
   .skip-link { transition: none; }
 }
+
+/* Phase 23: integration registry */
+.integration-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 18px; }
+.integration-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.integration-main { flex: 1; min-width: 0; }
+.integration-main strong { display: block; font-size: 12.5px; }
+.integration-main small { display: block; color: var(--dim); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.integration-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 240px; }
+.integration-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  vertical-align: 1px;
+}
+.integration-badge.connected, .integration-badge.installed { color: var(--ok-ink); border-color: var(--ok-border); background: var(--ok-soft); }
+.integration-badge.failed { color: var(--danger-ink); border-color: var(--danger-border); background: var(--danger-soft); }
+.integration-badge.auth_required, .integration-badge.unsupported { color: var(--warn-ink); border-color: var(--warn-border); background: var(--warn-soft); }
+.integration-badge.configured, .integration-badge.disconnected { color: var(--dim); }
+.integration-caps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.integration-cap { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--surface-1); border: 1px solid var(--line); color: var(--dim); }
+.integration-log { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+.integration-log:last-child { border-bottom: 0; }
+@media (max-width: 640px) {
+  .integration-row { flex-direction: column; }
+  .integration-actions { max-width: none; justify-content: flex-start; }
+}

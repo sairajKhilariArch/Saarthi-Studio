@@ -60,6 +60,7 @@ function setSettingsSection(name) {
   // Rules change while the app runs (an agent refusal, a router install), so
   // the panel re-reads both endpoints on every visit instead of caching.
   if (name === "permissions") void loadPermissions();
+  if (name === "integrations") void loadIntegrations();
   if (name === "mcp") void loadMcp();
   if (name === "diagnostics") void loadDiagnostics();
   if (name === "extensions") void loadExtensions();
@@ -186,6 +187,15 @@ function setupSettingsNav() {
     event.preventDefault();
     setSettingsSection(link.dataset.gotoSettings);
   });
+  if ($("integrationsRefresh")) $("integrationsRefresh").addEventListener("click", () => void loadIntegrations());
+  if ($("integrationLogsRefresh")) $("integrationLogsRefresh").addEventListener("click", () => void loadIntegrationLogs());
+  if ($("integrationSearch")) $("integrationSearch").addEventListener("input", renderIntegrations);
+  if ($("integrationCategory")) $("integrationCategory").addEventListener("change", renderIntegrations);
+  if ($("integrationKind")) $("integrationKind").addEventListener("change", integrationVisibility);
+  if ($("integrationSave")) $("integrationSave").addEventListener("click", () => void saveIntegration());
+  if ($("integrationCancel")) $("integrationCancel").addEventListener("click", resetIntegrationForm);
+  if ($("integrationClearToken")) $("integrationClearToken").addEventListener("click", () => void forgetIntegrationCredential("token"));
+  if ($("integrationClearSecret")) $("integrationClearSecret").addEventListener("click", () => void forgetIntegrationCredential("secret"));
   $("mcpSave").addEventListener("click", () => void saveMcpServer());
   $("mcpRefresh").addEventListener("click", () => void loadMcp());
   $("mcpCall").addEventListener("click", () => void callMcpTool());
@@ -1645,7 +1655,7 @@ const state = {
   permissions: { actions: [], rules: [] },
   /* mcp: the registry, the tools of the last tested server, and the picked
      tool. Nothing is cached server-side, so the panel re-tests on demand. */
-  mcp: { servers: [], tools: [], target: null, health: {}, logs: {}, openLogs: new Set(), oauth: {} },
+  mcp: { servers: [], tools: [], resources: [], prompts: [], target: null, health: {}, logs: {}, openLogs: new Set(), oauth: {} },
   /* activeSkillId: a skill the user picked in the composer. suggestedSkillId
      is a keyword match the composer offers when nothing was picked; either
      one rides with the next request as `skill`. */
@@ -10158,10 +10168,14 @@ async function testMcpServer(name) {
     return;
   }
   state.mcp.tools = result.data.tools || [];
+  state.mcp.resources = result.data.resources || [];
+  state.mcp.prompts = result.data.prompts || [];
   state.mcp.target = { server: name, tool: null };
   renderMcpTools();
   const count = state.mcp.tools.length;
-  mcpNotice(`${name} answered with ${count} tool${count === 1 ? "" : "s"}.`, true);
+  const resourceCount = state.mcp.resources.length;
+  const promptCount = state.mcp.prompts.length;
+  mcpNotice(`${name} answered with ${count} tool${count === 1 ? "" : "s"}, ${resourceCount} resource${resourceCount === 1 ? "" : "s"} and ${promptCount} prompt${promptCount === 1 ? "" : "s"}.`, true);
   await loadMcp();
 }
 
@@ -10183,6 +10197,33 @@ function mcpArgumentTemplate(schema) {
   return template;
 }
 
+function renderMcpExtras() {
+  const host = $("mcpExtras");
+  if (!host) return;
+  host.replaceChildren();
+  if (!state.mcp.resources.length && !state.mcp.prompts.length) return;
+  const add = (title, rows, describe) => {
+    if (!rows.length) return;
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    host.appendChild(heading);
+    rows.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "mcp-tool";
+      const head = document.createElement("strong");
+      head.textContent = item.name || item.uri || "unnamed";
+      const body = document.createElement("p");
+      body.textContent = item.description || "No description.";
+      const meta = document.createElement("small");
+      meta.textContent = describe(item);
+      row.append(head, body, meta);
+      host.appendChild(row);
+    });
+  };
+  add("Resources (metadata only)", state.mcp.resources, (item) => [item.uri, item.mime_type].filter(Boolean).join(" · "));
+  add("Prompts (metadata only)", state.mcp.prompts, (item) => (item.arguments && item.arguments.length ? `Arguments: ${item.arguments.join(", ")}` : "No arguments"));
+}
+
 function renderMcpTools() {
   const host = $("mcpTools");
   host.replaceChildren();
@@ -10193,6 +10234,7 @@ function renderMcpTools() {
       ? "That server listed no tools."
       : "Test a server to see the tools it offers.";
     host.appendChild(note);
+    renderMcpExtras();
     return;
   }
   state.mcp.tools.forEach((tool) => {
@@ -10223,6 +10265,7 @@ function renderMcpTools() {
     });
     host.appendChild(row);
   });
+  renderMcpExtras();
 }
 
 async function callMcpTool() {
@@ -10757,7 +10800,7 @@ function activeBackendName() {
 }
 
 async function loadIntegrations() {
-  const host = $("integrationsList");
+  const host = $("integrationInventoryList");
   if (!host) return;
   host.replaceChildren();
 
@@ -15549,6 +15592,478 @@ function setupUxShell() {
     }
   });
 }
+
+
+/* ------------------------------------------------------------------ */
+/* integrations: one real inventory + optional outbound connectors      */
+/* ------------------------------------------------------------------ */
+
+let INTEGRATION_ROWS = [];
+let INTEGRATION_CATALOG = [];
+let INTEGRATION_EDIT = "";
+
+function setIntegrationValue(id, value) {
+  const field = $(id);
+  if (field) field.value = value == null ? "" : String(value);
+}
+
+function integrationVisibility() {
+  const kind = $("integrationKind") ? $("integrationKind").value : "rest";
+  document.querySelectorAll("[data-integration-for]").forEach((element) => {
+    const kinds = String(element.dataset.integrationFor || "").split(/\s+/);
+    element.classList.toggle("hidden", !kinds.includes(kind));
+  });
+}
+
+function integrationNotice(message, kind = "success") {
+  const notice = $("integrationNotice");
+  if (!notice) return;
+  notice.textContent = message || "";
+  notice.className = `notice ${kind}`;
+  notice.classList.toggle("hidden", !message);
+}
+
+function integrationFormNotice(message, kind = "success") {
+  const notice = $("integrationFormNotice");
+  if (!notice) return;
+  notice.textContent = message || "";
+  notice.className = `notice ${kind}`;
+  notice.classList.toggle("hidden", !message);
+}
+
+function integrationTime(value) {
+  if (!value) return "never";
+  const date = new Date(Number(value) * 1000);
+  return Number.isNaN(date.getTime()) ? "unknown" : date.toLocaleString();
+}
+
+function integrationStatusLabel(status) {
+  return String(status || "unknown").replace(/_/g, " ");
+}
+
+function integrationConfigLine(row) {
+  const config = row.config || {};
+  if (row.kind === "ai_provider") return [config.base_url, config.model ? `model ${config.model}` : ""].filter(Boolean).join(" · ");
+  if (row.kind === "local_model") return [config.base_url, config.selected_model ? `model ${config.selected_model}` : "auto"].filter(Boolean).join(" · ");
+  if (row.kind === "mcp") return [config.transport, `${Number(config.tools) || 0} tool(s)`].filter(Boolean).join(" · ");
+  if (row.kind === "extension") return [config.version, config.runtime || "declarative"].filter(Boolean).join(" · ");
+  if (row.kind === "git_local") return config.path || "";
+  if (row.kind === "sqlite") return config.path || "";
+  if (row.kind === "webhook") return config.url || "";
+  return config.base_url || config.url || config.project || "";
+}
+
+function integrationCard(row) {
+  const item = document.createElement("div");
+  item.className = "integration-row";
+  item.setAttribute("role", "listitem");
+  item.dataset.integration = row.id;
+  const main = document.createElement("div");
+  main.className = "integration-main";
+  const title = document.createElement("strong");
+  title.textContent = row.name || row.id;
+  const badge = document.createElement("span");
+  badge.className = `integration-badge ${row.status || "configured"}`;
+  badge.textContent = integrationStatusLabel(row.status);
+  title.appendChild(badge);
+  main.appendChild(title);
+  const meta = document.createElement("small");
+  meta.textContent = [row.kind_label || row.kind, row.category, row.source === "custom" ? "custom connector" : "existing system"].filter(Boolean).join(" · ");
+  main.appendChild(meta);
+  const line = integrationConfigLine(row);
+  if (line) {
+    const detail = document.createElement("small");
+    detail.textContent = line;
+    main.appendChild(detail);
+  }
+  if (row.status_detail) {
+    const status = document.createElement("small");
+    status.textContent = row.status_detail;
+    main.appendChild(status);
+  }
+  const health = row.health || {};
+  if (health.last_checked) {
+    const checked = document.createElement("small");
+    checked.textContent = `Last check ${integrationTime(health.last_checked)} · ${health.latency_ms == null ? "—" : `${health.latency_ms} ms`}${health.error ? ` · ${health.error}` : ""}`;
+    main.appendChild(checked);
+  }
+  const capabilities = Array.isArray(row.capabilities) ? row.capabilities : [];
+  if (capabilities.length) {
+    const caps = document.createElement("div");
+    caps.className = "integration-caps";
+    capabilities.slice(0, 8).forEach((capability) => {
+      const chip = document.createElement("span");
+      chip.className = "integration-cap";
+      chip.textContent = capability;
+      caps.appendChild(chip);
+    });
+    if (capabilities.length > 8) {
+      const more = document.createElement("span");
+      more.className = "integration-cap";
+      more.textContent = `+${capabilities.length - 8}`;
+      caps.appendChild(more);
+    }
+    main.appendChild(caps);
+  }
+  item.appendChild(main);
+
+  const actions = document.createElement("div");
+  actions.className = "integration-actions";
+  const add = (label, className, handler, title) => {
+    actions.appendChild(providerButton(label, className, handler, title));
+  };
+  if (row.editable && row.enabled) {
+    add("Test", "btn btn-quiet btn-small", () => void testIntegration(row.id), "Run a real connection test");
+  }
+  if (row.kind === "webhook" && row.editable) {
+    add("Send test", "btn btn-quiet btn-small", () => void webhookTest(row.id), "Deliver a signed test event");
+  }
+  if (row.kind === "sqlite" && row.editable) {
+    add("Schema", "btn btn-quiet btn-small", () => void sqliteSchema(row.id), "Inspect the read-only schema");
+  }
+  if (row.editable) {
+    add(row.enabled ? "Disable" : "Enable", "btn btn-quiet btn-small", () => void toggleIntegration(row), "Enable or disable this connector");
+    add("Edit", "btn btn-quiet btn-small", () => editIntegration(row));
+    add("Remove", "btn btn-quiet btn-small danger", () => void removeIntegration(row));
+  }
+  if (row.kind === "mcp") add("Open MCP", "btn btn-quiet btn-small", () => openSettingsSection("mcp"));
+  if (row.kind === "extension") add("Open extensions", "btn btn-quiet btn-small", () => openSettingsSection("extensions"));
+  if (row.kind === "ai_provider" || row.kind === "local_model") {
+    add("Provider settings", "btn btn-quiet btn-small", () => openSettingsSection("connection"));
+  }
+  add("Activity", "btn btn-quiet btn-small", () => void loadIntegrationLogs(row.id));
+  item.appendChild(actions);
+  return item;
+}
+
+function renderIntegrationCatalog() {
+  const host = $("integrationCatalog");
+  if (!host) return;
+  host.replaceChildren();
+  if (!INTEGRATION_CATALOG.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = "The server returned no connector catalog.";
+    host.appendChild(empty);
+    return;
+  }
+  INTEGRATION_CATALOG.forEach((entry) => {
+    const item = document.createElement("div");
+    item.className = "integration-row";
+    item.setAttribute("role", "listitem");
+    const main = document.createElement("div");
+    main.className = "integration-main";
+    const title = document.createElement("strong");
+    title.textContent = entry.name || entry.kind;
+    const badge = document.createElement("span");
+    badge.className = `integration-badge ${entry.supported ? "configured" : "unsupported"}`;
+    badge.textContent = entry.supported ? "available" : "unsupported";
+    title.appendChild(badge);
+    main.appendChild(title);
+    const meta = document.createElement("small");
+    meta.textContent = [entry.kind, entry.category].filter(Boolean).join(" · ");
+    main.appendChild(meta);
+    const detail = document.createElement("small");
+    detail.textContent = entry.supported ? entry.description || "" : entry.reason || "No implementation in this build.";
+    main.appendChild(detail);
+    item.appendChild(main);
+    if (entry.supported) {
+      const actions = document.createElement("div");
+      actions.className = "integration-actions";
+      actions.appendChild(providerButton("Configure", "btn btn-quiet btn-small", () => startCatalogIntegration(entry)));
+      item.appendChild(actions);
+    }
+    host.appendChild(item);
+  });
+}
+
+function startCatalogIntegration(entry) {
+  resetIntegrationForm();
+  setIntegrationValue("integrationKind", entry.kind);
+  setIntegrationValue("integrationName", entry.name || "");
+  integrationVisibility();
+  $("integrationName").focus();
+  integrationFormNotice("Fill in the endpoint and credential, then add the connector.");
+}
+
+function renderIntegrations() {
+  const host = $("integrationInventoryList");
+  if (!host) return;
+  const query = normalizeSearch($("integrationSearch") ? $("integrationSearch").value : "");
+  const category = $("integrationCategory") ? $("integrationCategory").value : "";
+  const rows = INTEGRATION_ROWS.filter((row) => {
+    if (category && row.category !== category) return false;
+    if (!query) return true;
+    const haystack = [row.name, row.id, row.kind, row.kind_label, row.category, row.status, row.status_detail, ...(row.capabilities || [])].join(" ");
+    return normalizeSearch(haystack).includes(query);
+  });
+  host.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = INTEGRATION_ROWS.length ? "No integration matches that search." : "No integrations are available from this server yet.";
+    host.appendChild(empty);
+  } else {
+    rows.forEach((row) => host.appendChild(integrationCard(row)));
+  }
+}
+
+function renderIntegrationSummary(summary) {
+  const host = $("integrationSummary");
+  if (!host) return;
+  host.replaceChildren();
+  const entries = [
+    ["Total", summary.total],
+    ["Connected", summary.connected],
+    ["Configured", summary.configured],
+    ["Needs auth", summary.auth_required],
+    ["Failed", summary.failed],
+  ];
+  entries.forEach(([label, value]) => {
+    const card = document.createElement("div");
+    card.className = "stat-card";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const count = document.createElement("strong");
+    count.textContent = String(value == null ? 0 : value);
+    card.append(name, count);
+    host.appendChild(card);
+  });
+}
+
+async function loadIntegrations() {
+  const result = await api("/api/integrations");
+  if (!result.ok) {
+    integrationNotice(result.data.error || "The integration inventory could not be read.", "error");
+    return;
+  }
+  INTEGRATION_ROWS = Array.isArray(result.data.integrations) ? result.data.integrations : [];
+  INTEGRATION_CATALOG = Array.isArray(result.data.catalog) ? result.data.catalog : [];
+  renderIntegrationSummary(result.data.summary || {});
+  renderIntegrations();
+  renderIntegrationCatalog();
+}
+
+async function testIntegration(id) {
+  const result = await api(`/api/integrations/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    body: JSON.stringify({}),
+    confirmApproval: true,
+  });
+  if (result.ok) {
+    integrationNotice(result.data.detail || "The real connection test succeeded.");
+  } else {
+    integrationNotice(result.data.error || "The real connection test failed.", "error");
+  }
+  await loadIntegrations();
+  await loadIntegrationLogs(id);
+}
+
+async function webhookTest(id) {
+  const result = await api(`/api/integrations/${encodeURIComponent(id)}/webhook/test`, {
+    method: "POST",
+    body: JSON.stringify({}),
+    confirmApproval: true,
+  });
+  integrationNotice(result.ok ? result.data.detail || "The signed webhook test was delivered." : result.data.error || "The webhook test failed.", result.ok ? "success" : "error");
+  await loadIntegrations();
+  await loadIntegrationLogs(id);
+}
+
+async function sqliteSchema(id) {
+  let result = await api(`/api/integrations/${encodeURIComponent(id)}/sqlite/schema`);
+  if (result.status === 409 && result.data.needs_approval) {
+    if (!window.confirm(`${result.data.error}\n\nApprove this one time?`)) return;
+    result = await api(`/api/integrations/${encodeURIComponent(id)}/sqlite/schema?approve=true`);
+  }
+  if (!result.ok) {
+    integrationNotice(result.data.error || "The schema could not be read.", "error");
+    return;
+  }
+  const tables = result.data.schema && Array.isArray(result.data.schema.tables) ? result.data.schema.tables : [];
+  const names = tables.map((table) => `${table.name} (${(table.columns || []).length} columns)`).join(", ");
+  integrationNotice(names ? `Read-only schema: ${names}` : "The database has no user tables or views.");
+  await loadIntegrationLogs(id);
+}
+
+async function toggleIntegration(row) {
+  const result = await api(`/api/integrations/${encodeURIComponent(row.id)}/enable`, {
+    method: "POST",
+    body: JSON.stringify({ enabled: !row.enabled }),
+    confirmApproval: true,
+  });
+  if (!result.ok) integrationNotice(result.data.error || "The integration could not be changed.", "error");
+  await loadIntegrations();
+}
+
+async function removeIntegration(row) {
+  if (!window.confirm(`Remove ${row.name}? Its saved credential is deleted. Logs remain for audit.`)) return;
+  const result = await api(`/api/integrations/${encodeURIComponent(row.id)}/remove`, {
+    method: "POST",
+    body: JSON.stringify({}),
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    integrationNotice(result.data.error || "The integration could not be removed.", "error");
+    return;
+  }
+  if (INTEGRATION_EDIT === row.id) resetIntegrationForm();
+  integrationNotice(`${row.name} was removed.`);
+  await loadIntegrations();
+}
+
+function resetIntegrationForm() {
+  INTEGRATION_EDIT = "";
+  ["integrationName", "integrationBaseUrl", "integrationTestPath", "integrationOwner", "integrationRepo", "integrationProject", "integrationGitlabRepo", "integrationDbPath", "integrationHeader", "integrationToken", "integrationWebhookUrl", "integrationSecret"].forEach((id) => setIntegrationValue(id, ""));
+  setIntegrationValue("integrationKind", "rest");
+  setIntegrationValue("integrationAuth", "none");
+  setIntegrationValue("integrationTimeout", "15");
+  setIntegrationValue("integrationRetries", "0");
+  setIntegrationValue("integrationEvents", "*");
+  if ($("integrationSave")) $("integrationSave").textContent = "Add integration";
+  if ($("integrationCancel")) $("integrationCancel").classList.add("hidden");
+  if ($("integrationClearToken")) $("integrationClearToken").classList.add("hidden");
+  if ($("integrationClearSecret")) $("integrationClearSecret").classList.add("hidden");
+  integrationFormNotice("");
+  integrationVisibility();
+}
+
+function editIntegration(row) {
+  INTEGRATION_EDIT = row.id;
+  const config = row.config || {};
+  setIntegrationValue("integrationName", row.name);
+  setIntegrationValue("integrationKind", row.kind);
+  setIntegrationValue("integrationBaseUrl", config.base_url || "");
+  setIntegrationValue("integrationTestPath", config.test_path || "");
+  setIntegrationValue("integrationOwner", config.owner || config.workspace || "");
+  setIntegrationValue("integrationRepo", config.repo || "");
+  setIntegrationValue("integrationProject", config.project || "");
+  setIntegrationValue("integrationGitlabRepo", config.repo || "");
+  setIntegrationValue("integrationDbPath", config.path || "");
+  setIntegrationValue("integrationAuth", config.auth || "none");
+  setIntegrationValue("integrationHeader", config.header_name || "");
+  setIntegrationValue("integrationTimeout", config.timeout_seconds || "15");
+  setIntegrationValue("integrationRetries", config.retries || "0");
+  setIntegrationValue("integrationWebhookUrl", config.url || "");
+  setIntegrationValue("integrationEvents", Array.isArray(row.events) && row.events.length ? row.events.join(",") : "*");
+  setIntegrationValue("integrationToken", "");
+  setIntegrationValue("integrationSecret", "");
+  if ($("integrationSave")) $("integrationSave").textContent = "Save changes";
+  if ($("integrationCancel")) $("integrationCancel").classList.remove("hidden");
+  if ($("integrationClearToken")) $("integrationClearToken").classList.toggle("hidden", !(row.auth && row.auth.configured) || row.kind === "webhook");
+  if ($("integrationClearSecret")) $("integrationClearSecret").classList.toggle("hidden", row.kind !== "webhook" || !(row.auth && row.auth.configured));
+  integrationFormNotice("");
+  integrationVisibility();
+  $("integrationName").focus();
+}
+
+function integrationFormConfig(kind) {
+  const config = {};
+  const put = (key, id) => {
+    const value = $(id) ? $(id).value.trim() : "";
+    if (value) config[key] = value;
+  };
+  if (kind === "rest") {
+    put("base_url", "integrationBaseUrl");
+    put("test_path", "integrationTestPath");
+    put("auth", "integrationAuth");
+    put("header_name", "integrationHeader");
+    put("timeout_seconds", "integrationTimeout");
+    put("retries", "integrationRetries");
+  } else if (kind === "github" || kind === "bitbucket") {
+    put("base_url", "integrationBaseUrl");
+    put("owner", "integrationOwner");
+    put("repo", "integrationRepo");
+    put("timeout_seconds", "integrationTimeout");
+  } else if (kind === "gitlab") {
+    put("base_url", "integrationBaseUrl");
+    put("project", "integrationProject");
+    put("timeout_seconds", "integrationTimeout");
+  } else if (kind === "sqlite") {
+    put("path", "integrationDbPath");
+  } else if (kind === "webhook") {
+    put("url", "integrationWebhookUrl");
+    put("timeout_seconds", "integrationTimeout");
+  }
+  return config;
+}
+
+async function saveIntegration(extra = {}) {
+  const name = $("integrationName").value.trim();
+  const kind = $("integrationKind").value;
+  if (!name) {
+    integrationFormNotice("Name the integration first.", "error");
+    $("integrationName").focus();
+    return;
+  }
+  const payload = {
+    name,
+    kind,
+    config: integrationFormConfig(kind),
+    events: $("integrationEvents") ? $("integrationEvents").value.trim() || "*" : "*",
+    ...extra,
+  };
+  if (INTEGRATION_EDIT) payload.id = INTEGRATION_EDIT;
+  const token = $("integrationToken") ? $("integrationToken").value.trim() : "";
+  if (token) payload.token = token;
+  const secret = $("integrationSecret") ? $("integrationSecret").value.trim() : "";
+  if (secret) payload.webhook_secret = secret;
+  const result = await api("/api/integrations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    integrationFormNotice(result.data.error || "The integration could not be saved.", "error");
+    return;
+  }
+  const saved = result.data.integration || {};
+  const message = INTEGRATION_EDIT ? `${saved.name || name} was updated.` : `${saved.name || name} was added.`;
+  resetIntegrationForm();
+  integrationNotice(message);
+  await loadIntegrations();
+  await loadIntegrationLogs(saved.id || "");
+}
+
+async function forgetIntegrationCredential(kind) {
+  if (!INTEGRATION_EDIT) return;
+  const path = kind === "token" ? "token/forget" : "secret/forget";
+  const result = await api(`/api/integrations/${encodeURIComponent(INTEGRATION_EDIT)}/${path}`, {
+    method: "POST",
+    body: JSON.stringify({}),
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    integrationFormNotice(result.data.error || "The credential could not be removed.", "error");
+    return;
+  }
+  integrationFormNotice(kind === "token" ? "The saved token was removed." : "The signing secret was removed.");
+  await loadIntegrations();
+}
+
+async function loadIntegrationLogs(id = "") {
+  const query = id ? `?integration=${encodeURIComponent(id)}&limit=100` : "?limit=100";
+  const result = await api(`/api/integrations/logs${query}`);
+  const host = $("integrationLogs");
+  if (!host) return;
+  host.replaceChildren();
+  const rows = result.ok && Array.isArray(result.data.entries) ? result.data.entries : [];
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = "No integration activity has been recorded yet.";
+    host.appendChild(empty);
+    return;
+  }
+  rows.forEach((row) => {
+    const line = document.createElement("div");
+    line.className = "integration-log";
+    const state = row.ok ? "ok" : "failed";
+    line.textContent = `${integrationTime(row.at)} · ${row.integration} · ${row.operation}${row.method ? ` ${row.method}` : ""} · ${state}${row.status_code ? ` HTTP ${row.status_code}` : ""} · ${row.latency_ms == null ? "—" : `${row.latency_ms} ms`}${row.error ? ` · ${row.error}` : ""}`;
+    host.appendChild(line);
+  });
+}
+
 
 (async function init() {
   loadTheme();

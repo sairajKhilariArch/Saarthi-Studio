@@ -1234,6 +1234,12 @@ fn inspect_for(dir: &Path, app_version: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The same manifest verdicts the Extensions panel shows, for the integration
+/// registry. Kept as one implementation so the two surfaces can never disagree.
+pub(crate) fn summaries(state: &AppState) -> Vec<Value> {
+    inspect(&extensions_dir(state))
+}
+
 pub(crate) async fn list(State(state): State<AppState>) -> Response {
     let dir = extensions_dir(&state);
     Json(json!({

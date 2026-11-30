@@ -17,6 +17,23 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.12.0 (2026-11-30):** Universal integration and interoperability.
+One inventory now projects the existing named providers, local runtime, MCP
+health, extensions and open Git worktree instead of creating a second manager,
+and adds optional REST, GitHub, GitLab, Bitbucket, read-only SQLite and signed
+webhook connectors with keychain credentials. Status is derived from a stored
+successful test: `disconnected`, `auth_required`, `configured`, `connected`,
+`failed`, `installed` or `unsupported`; unsupported PostgreSQL, MySQL, Redis and
+a live VS Code bridge are catalog-only. New `integration_call` and
+`database_query` permissions default to ask, outgoing non-GET calls require
+approval, incoming webhooks verify HMAC-SHA256 with a five-minute window and
+reject repeated delivery ids, and SQLite is opened read-only with a validated
+single statement and a 200-row cap. MCP now lists resources and prompts only when
+a server declares those capabilities. Covered by 11 integration tests, one mock
+MCP discovery test and 5 frontend tests (167 total). No real third-party Git,
+webhook or database service was contacted; WebSocket, GraphQL, OAuth refresh,
+PostgreSQL/MySQL/Redis drivers and a live IDE bridge remain unimplemented.
+
 **Revision 4.11.0 (2026-11-30):** Advanced UX, accessibility and interaction
 engineering. A keyboard command palette exposes 22 existing actions with grouped
 search, recents and real handlers; a central shortcut registry provides Ctrl/⌘

@@ -1,3 +1,15 @@
+## 4.12.0
+
+### Universal integration and interoperability engineering
+- Add a central **integration inventory** (`app/src/integrations.rs`) that composes the existing provider list, local Ollama-compatible runtime, MCP health rows, extension summaries and open Git worktree instead of building another provider/MCP/plugin manager. A Settings → Integrations page supports search, category filters, real status badges, capabilities, health, activity and per-row actions.
+- Add optional **connectors**: custom REST (bearer/custom header), GitHub, GitLab and Bitbucket read APIs (repositories, branches, commits, pull/merge requests, issues, pipelines/Actions), read-only SQLite schema/query, and signed outgoing/incoming webhooks. Non-GET REST calls require explicit approval; Git connectors are read-only.
+- Add **status truthfulness**: `connected` is only shown after a stored successful connection test. Missing/expired credentials report `auth_required`; disabled connectors report `disconnected`; untested ones report `configured`; PostgreSQL, MySQL, Redis and a live VS Code bridge are marked unsupported with a reason, never connected.
+- Add **credential and permission controls**: tokens and webhook secrets live in the OS keychain as `integration:<id>` and are never returned in API responses or logs. New `integration_call` and `database_query` actions default to ask. Webhook verification uses HMAC-SHA256 over timestamp, delivery id and body with a ±300-second window and replay rejection.
+- Add **event and delivery tracking**: `project.created` and `agent.run.completed` publish to subscribed webhooks through a bounded asynchronous retry queue with delivery rows, status codes, attempts and errors; incoming events are recorded after signature and duplicate checks.
+- Extend **MCP discovery**: when a server declares `resources` or `prompts`, Studio lists their metadata in the MCP panel without executing prompts or reading resource bodies; no request is sent to a server that did not declare the capability.
+- Add `docs/INTEGRATIONS.md` (audit inventory, lifecycle, API, MCP, auth, permissions, webhooks, SDK, testing, limitations), `docs/integrations/example-rest-connector.json`, 11 backend integration tests, one mock MCP resource/prompt test and 5 frontend tests.
+- Not covered: real third-party GitHub/GitLab/Bitbucket, webhook-receiver or PostgreSQL verification; WebSocket/GraphQL/OAuth-refresh connectors; PostgreSQL/MySQL/Redis drivers; per-query SQLite wall-clock timeout; a live VS Code bridge; and macOS/Windows runtime credential-store checks.
+
 # Changelog
 
 ## 4.11.0

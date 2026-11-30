@@ -1395,6 +1395,8 @@ impl LiveSession {
 struct Handshake {
     session: LiveSession,
     tools: Vec<Value>,
+    resources: Vec<Value>,
+    prompts: Vec<Value>,
     protocol: String,
     version: String,
 }
@@ -1423,6 +1425,29 @@ async fn connect_once(server: &Server) -> Result<Handshake, String> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    // Resources and prompts are optional capabilities. Ask only when the
+    // server declared them in `initialize`; a server that does not support
+    // them must not receive a request it is entitled to reject.
+    let resources = if init.pointer("/capabilities/resources").is_some() {
+        session
+            .request("resources/list", json!({}))
+            .await
+            .ok()
+            .and_then(|listed| listed.get("resources").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let prompts = if init.pointer("/capabilities/prompts").is_some() {
+        session
+            .request("prompts/list", json!({}))
+            .await
+            .ok()
+            .and_then(|listed| listed.get("prompts").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     // The server names its own revision and version; the panel shows both so an
     // upgrade is visible without reading the command line.
     let protocol = init
@@ -1440,6 +1465,8 @@ async fn connect_once(server: &Server) -> Result<Handshake, String> {
     Ok(Handshake {
         session,
         tools,
+        resources,
+        prompts,
         protocol,
         version,
     })
@@ -1541,6 +1568,8 @@ async fn connect_pooled(server: &Server) -> Result<Handshake, String> {
             Ok(Handshake {
                 session: LiveSession::new(server, connection, &entry.protocol, &entry.version),
                 tools,
+                resources: Vec::new(),
+                prompts: Vec::new(),
                 protocol: entry.protocol,
                 version: entry.version,
             })
@@ -1571,6 +1600,54 @@ fn tools_json(tools: &[Value]) -> Value {
                     DESCRIPTION_CAP,
                 ),
                 "input_schema": tool.get("inputSchema").cloned().unwrap_or_else(|| json!({})),
+            }))
+        })
+        .collect::<Vec<_>>();
+    json!(rows)
+}
+
+/// Resources and prompts are metadata only here: listing never executes them.
+fn resources_json(resources: &[Value]) -> Value {
+    let rows = resources
+        .iter()
+        .filter_map(|resource| {
+            let uri = resource.get("uri").and_then(Value::as_str)?;
+            Some(json!({
+                "uri": uri,
+                "name": resource.get("name").and_then(Value::as_str).unwrap_or(uri),
+                "description": cap(
+                    resource.get("description").and_then(Value::as_str).unwrap_or(""),
+                    DESCRIPTION_CAP,
+                ),
+                "mime_type": resource.get("mimeType").and_then(Value::as_str).unwrap_or(""),
+            }))
+        })
+        .collect::<Vec<_>>();
+    json!(rows)
+}
+
+fn prompts_json(prompts: &[Value]) -> Value {
+    let rows = prompts
+        .iter()
+        .filter_map(|prompt| {
+            let name = prompt.get("name").and_then(Value::as_str)?;
+            let arguments = prompt
+                .get("arguments")
+                .and_then(Value::as_array)
+                .map(|arguments| {
+                    arguments
+                        .iter()
+                        .filter_map(|argument| argument.get("name").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            Some(json!({
+                "name": name,
+                "description": cap(
+                    prompt.get("description").and_then(Value::as_str).unwrap_or(""),
+                    DESCRIPTION_CAP,
+                ),
+                "arguments": arguments,
             }))
         })
         .collect::<Vec<_>>();
@@ -2658,11 +2735,15 @@ async fn test_server(State(state): State<AppState>, Json(input): Json<Value>) ->
         }
     };
     let tools = tools_json(&handshake.tools);
+    let resources = resources_json(&handshake.resources);
+    let prompts = prompts_json(&handshake.prompts);
     handshake.session.close().await;
     Json(json!({
         "ok": true,
         "server": server.name,
         "tools": tools,
+        "resources": resources,
+        "prompts": prompts,
         "protocol": handshake.protocol,
         "version": handshake.version,
     }))
@@ -3664,5 +3745,79 @@ mod tests {
         restore_pooled(entry.name.clone(), probed);
         assert_eq!(pooled_stamp(&entry.name), Some(fresh));
         forget_pooled(&entry.name);
+    }
+    #[tokio::test]
+    async fn declared_resources_and_prompts_are_discovered_without_running_them() {
+        let app = Router::new().route(
+            "/",
+            post(|Json(body): Json<Value>| async move {
+                let method = body.get("method").and_then(Value::as_str).unwrap_or("");
+                let id = body.get("id").cloned().unwrap_or(Value::Null);
+                match method {
+                    "initialize" => Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "protocolVersion": "2024-11-05",
+                            "capabilities": { "tools": {}, "resources": {}, "prompts": {} },
+                            "serverInfo": { "version": "1.2.3" }
+                        }
+                    }))
+                    .into_response(),
+                    "tools/list" => Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "tools": [] }
+                    }))
+                    .into_response(),
+                    "resources/list" => Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "resources": [{
+                                "uri": "file:///notes.txt",
+                                "name": "notes",
+                                "description": "A note",
+                                "mimeType": "text/plain"
+                            }]
+                        }
+                    }))
+                    .into_response(),
+                    "prompts/list" => Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "prompts": [{
+                                "name": "review",
+                                "description": "Review a change",
+                                "arguments": [{ "name": "path" }]
+                            }]
+                        }
+                    }))
+                    .into_response(),
+                    _ => StatusCode::ACCEPTED.into_response(),
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let mut entry = server("resource-discovery");
+        entry.transport = "http".to_string();
+        entry.command = String::new();
+        entry.url = format!("http://{addr}");
+        let handshake = connect(&entry).await.expect("handshake");
+        assert_eq!(handshake.protocol, "2024-11-05");
+        assert_eq!(handshake.resources.len(), 1);
+        assert_eq!(handshake.prompts.len(), 1);
+        let resources = resources_json(&handshake.resources);
+        assert_eq!(resources[0]["uri"], json!("file:///notes.txt"));
+        let prompts = prompts_json(&handshake.prompts);
+        assert_eq!(prompts[0]["arguments"], json!(["path"]));
+        handshake.session.close().await;
     }
 }

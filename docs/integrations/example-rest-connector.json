@@ -1,0 +1,13 @@
+{
+  "name": "Inventory API",
+  "kind": "rest",
+  "config": {
+    "base_url": "https://api.example.com/v1",
+    "test_path": "health",
+    "auth": "bearer",
+    "timeout_seconds": "15",
+    "retries": "0"
+  },
+  "token": "replace-with-a-real-token; it is stored in the OS keychain and never returned",
+  "events": ["project.created"]
+}

@@ -58,6 +58,7 @@ mod host_transport;
 mod improve;
 mod index;
 mod installer;
+mod integrations;
 mod intel;
 mod keychain;
 mod local;
@@ -614,6 +615,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     collab::initialize(conn).map_err(|error| format!("collaboration tables: {error}"))?;
     security::initialize(conn).map_err(|error| format!("security tables: {error}"))?;
     performance::initialize(conn).map_err(|error| format!("performance tables: {error}"))?;
+    integrations::initialize(conn).map_err(|error| format!("integration tables: {error}"))?;
     performance::mark_process_start();
     migrate_message_attachments(conn).map_err(|error| format!("message attachments: {error}"))?;
     migrate_message_index(conn).map_err(|error| format!("message index: {error}"))
@@ -3160,11 +3162,18 @@ async fn create_project(State(state): State<AppState>, Json(input): Json<Value>)
             params![id, name, folder, now, thinking, model],
         )
     }) {
-        Ok(_) => (
-            StatusCode::CREATED,
-            Json(json!({ "ok": true, "id": id, "name": name })),
-        )
-            .into_response(),
+        Ok(_) => {
+            integrations::publish_event(
+                &state,
+                "project.created",
+                json!({ "id": id, "name": name, "folder": folder }),
+            );
+            (
+                StatusCode::CREATED,
+                Json(json!({ "ok": true, "id": id, "name": name })),
+            )
+                .into_response()
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -5413,6 +5422,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         .merge(openai::read_routes())
         .merge(diagnostics::router(port))
         .merge(permissions::router(port))
+        .merge(integrations::router(port))
         .merge(mcp::router(port))
         .merge(local::mutate_routes(port))
         .merge(agent::router().route_layer(middleware::from_fn_with_state(

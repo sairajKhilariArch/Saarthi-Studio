@@ -88,6 +88,7 @@ The **Android companion app** connects to this machine through the desktop Host 
 - **Engineering**: describe a change and Studio analyses the project first, then runs a pipeline of real agent stages — analyse, plan, implement, verify, document, review. Autonomy levels decide which stages wait for you, acceptance criteria are traced to evidence instead of promises, checks classify failures, and delivery creates a branch and commits only the files the pipeline wrote
 - **Streaming chat**: replies stream in live with a caret and a working **Stop** button (the partial answer is saved); light and dark themes with a switcher that persists
 - **Backend presets**: twelve OpenAI-compatible platforms (FreeLLMAPI, OmniRoute, Hugging Face, Groq, Cerebras, Gemini, OpenAI, OpenRouter, Mistral, Cloudflare, Together, Novita) pickable in Settings; OmniRoute additionally has start/stop lifecycle control in Integrations
+- **Universal integration inventory**: one Settings page lists the providers, local runtime, MCP servers, extensions and local Git that already exist, alongside optional REST, GitHub, GitLab, Bitbucket, read-only SQLite and signed-webhook connectors. A `Connected` badge appears only after a stored successful test; `Configured`, `Auth required`, `Failed`, `Disconnected` and `Unsupported` are separate. Credentials stay in the OS keychain, new `integration_call`/`database_query` permissions default to ask, and the page links to each existing system instead of duplicating it. See `docs/INTEGRATIONS.md`
 - **Deep search**: a composer toggle that researches the question with planned web queries (Exa/Tavily) or a provider's built-in web tools (Gemini grounding, OpenAI web_search), streams each step, and replies with cited sources
 - Rust HTTP backend and OpenAI-compatible router client
 - Persistent conversations and message history (SQLite)
@@ -193,7 +194,7 @@ The Rust desktop app remains the **primary product and intended host**. Its exis
 - Local helper: `android/BUILD-APK-UBUNTU.sh` runs unit tests, lint, debug and release assembly.
 
 ### Desktop (Rust host)
-- **Current desktop release line: 4.11.0** (tag: `v4.11.0`). Android, VS Code and the website retain independent version numbers.
+- **Current desktop release line: 4.12.0** (tag: `v4.12.0`). Android, VS Code and the website retain independent version numbers.
 - The "Desktop CI" workflow builds, tests, and clippy-gates every `app/**` change against the committed `Cargo.lock`.
 - Pushing a `v*` tag runs "Desktop Release" and attaches all 11 assets: Linux x86_64 tarball, `.deb` (cargo-deb) and AppImage; Windows x86_64 zip and MSI; a macOS universal `.app.zip` and tarball (unsigned, built on `macos-15-intel`); the unsigned Android APK/AAB (`free-ai-studio-android.apk`/`.aab`); the VS Code extension (`free-ai-studio-vscode.vsix`); and `SHA256SUMS.txt`.
 - Release profile: LTO, single codegen unit, symbol stripping. The binary resolves its static UI directory at runtime (`FREE_AI_STUDIO_STATIC_DIR` override → installed `../share/sarthi-studio/static` → macOS `../Resources/static` → adjacent `static/` → source tree for `cargo run`), so one binary works from every packaged layout.

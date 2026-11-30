@@ -2830,7 +2830,9 @@ mod orchestration {
         let fixture = boot_slow(
             "cancel-running",
             &["{\"action\":\"done\",\"summary\":\"late\"}"],
-            900,
+            // Long enough that a loaded parallel test run cannot finish the
+            // provider reply before the cancellation request is sent.
+            3_000,
         )
         .await;
         let id = create(

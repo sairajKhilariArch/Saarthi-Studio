@@ -49,10 +49,16 @@ pub(crate) enum Action {
     /// `McpTool` on purpose: the two are granted separately, because trusting a
     /// remote server's tool is not the same decision as trusting local code.
     ExtensionTool,
+    /// Calling an external integration endpoint. Kept separate from `Network`
+    /// so a rule can allow general fetching while denying a named integration,
+    /// or the reverse.
+    IntegrationCall,
+    /// Running a read-only query against an external database connector.
+    DatabaseQuery,
 }
 
 impl Action {
-    pub(crate) const ALL: [Action; 11] = [
+    pub(crate) const ALL: [Action; 13] = [
         Action::FsRead,
         Action::FsWrite,
         Action::Command,
@@ -64,6 +70,8 @@ impl Action {
         Action::Settings,
         Action::McpTool,
         Action::ExtensionTool,
+        Action::IntegrationCall,
+        Action::DatabaseQuery,
     ];
 
     pub(crate) fn as_str(self) -> &'static str {
@@ -79,6 +87,8 @@ impl Action {
             Self::Settings => "settings",
             Self::McpTool => "mcp_tool",
             Self::ExtensionTool => "extension_tool",
+            Self::IntegrationCall => "integration_call",
+            Self::DatabaseQuery => "database_query",
         }
     }
 
@@ -102,6 +112,8 @@ impl Action {
             Self::Settings => "Change application settings and keys",
             Self::McpTool => "Call a tool exposed by an MCP server",
             Self::ExtensionTool => "Call a tool declared by an installed extension",
+            Self::IntegrationCall => "Call a configured external integration",
+            Self::DatabaseQuery => "Run a read-only query against an external database",
         }
     }
 
@@ -877,6 +889,9 @@ mod tests {
             Action::Update,
             Action::Settings,
             Action::McpTool,
+            Action::ExtensionTool,
+            Action::IntegrationCall,
+            Action::DatabaseQuery,
         ] {
             assert_eq!(action.default_decision(), Decision::Ask);
         }
