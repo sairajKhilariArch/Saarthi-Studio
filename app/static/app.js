@@ -11,6 +11,13 @@ const $ = (id) => document.getElementById(id);
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("freeai-theme", theme);
+  const toggle = $("themeToggle");
+  if (toggle) {
+    const next = theme === "light" ? "dark" : "light";
+    toggle.title = `Switch to ${next} theme`;
+    toggle.setAttribute("aria-label", `Switch to ${next} theme`);
+    toggle.removeAttribute("aria-pressed");
+  }
 }
 
 async function loadTheme() {
@@ -118,7 +125,7 @@ async function loadCapabilities() {
 }
 
 const ACCENTS = [
-  { id: "classic", label: "Classic orange", color: "#ff8b3d" },
+  { id: "classic", label: "Default blue", color: "#6b7fff" },
   { id: "black", label: "Black", color: "#e6e6ee" },
   { id: "blue", label: "Blue", color: "#4f8cff" },
   { id: "green", label: "Green", color: "#34d399" },
@@ -10290,7 +10297,12 @@ async function addPermissionRule() {
 }
 
 function settingsNotice(message, ok) {
-  const box = $("settingsMessage");
+  // Each settings section owns its notice. Showing the message in the section
+  // the user is actually looking at avoids writing into a hidden panel.
+  const active = document.querySelector(".settings-section:not(.hidden)");
+  const local = active && active.querySelector(".notice");
+  const box = local || $("settingsMessage");
+  if (!box) return;
   box.textContent = message;
   box.className = "notice " + (ok ? "success" : "error");
 }
@@ -13423,10 +13435,6 @@ function bindEvents() {
       document.body.classList.remove("nav-open");
       $("scrim").classList.add("hidden");
     }
-    if (event.key === "s" && (event.ctrlKey || event.metaKey) && state.view === "editor") {
-      event.preventDefault();
-      saveActiveFile();
-    }
   });
 
   // The VS Code extension frames this UI and forwards editor selections into
@@ -14955,6 +14963,593 @@ function setupSecurityControls() {
 }
 
 
+
+/* ------------------------------------------------------------------ */
+/* Phase 22: localization, shortcut registry, palette and onboarding   */
+/* ------------------------------------------------------------------ */
+
+/* Localization is deliberately a small, dependency-free layer. English is the
+   complete fallback; a new locale adds a table and every new component reads a
+   key instead of copying a sentence into its event handler. `t()` interpolates
+   named values and falls back to English, then to the key itself, so a missing
+   translation is visible rather than blank. */
+const TRANSLATIONS = {
+  en: {
+    "palette.title": "Command palette",
+    "palette.placeholder": "Search commands and actions…",
+    "palette.help": "Type to filter. Use ↑ and ↓ to choose, Enter to run, Escape to close.",
+    "palette.empty": "No command matches. Try “terminal”, “settings”, “model” or “theme”.",
+    "palette.shortcuts": "Keyboard shortcuts",
+    "palette.setup": "Setup guide",
+    "command.newThread": "New thread",
+    "command.focusComposer": "Focus the chat composer",
+    "command.searchThreads": "Search conversations",
+    "command.openProject": "Open a project folder",
+    "command.toggleLeft": "Toggle left panel",
+    "command.toggleAssistant": "Toggle assistant panel",
+    "command.toggleTerminal": "Toggle terminal panel",
+    "command.goChat": "Go to Chat",
+    "command.goEditor": "Go to Editor",
+    "command.goLocal": "Go to Local AI",
+    "command.goPerformance": "Go to Performance",
+    "command.goRuns": "Go to Agent runs",
+    "command.goSkills": "Go to Skills",
+    "command.settingsConnection": "Open provider settings",
+    "command.settingsAppearance": "Open appearance settings",
+    "command.searchSettings": "Search settings",
+    "command.toggleTheme": "Switch light or dark theme",
+    "command.chooseModel": "Choose the chat model",
+    "command.saveFile": "Save the active file",
+    "command.stopChat": "Stop the current response",
+    "command.shortcuts": "Show keyboard shortcuts",
+    "command.onboarding": "Open the setup guide",
+    "command.sectionThreads": "Threads",
+    "command.sectionProject": "Project",
+    "command.sectionLayout": "Layout",
+    "command.sectionNavigate": "Navigate",
+    "command.sectionSettings": "Settings",
+    "command.sectionTools": "Tools",
+    "onboarding.checking": "checking…",
+    "onboarding.open": "Open",
+    "onboarding.notOpen": "not open",
+    "onboarding.configured": "configured",
+    "onboarding.notConfigured": "not configured",
+    "onboarding.installed": "installed",
+    "onboarding.notInstalled": "not installed",
+    "onboarding.notTested": "not tested",
+    "onboarding.testing": "testing…",
+    "onboarding.connected": "connected",
+    "onboarding.failed": "failed",
+    "onboarding.modelSet": "selected",
+    "onboarding.modelMissing": "using auto",
+  },
+};
+
+let APP_LOCALE = (() => {
+  try {
+    const stored = localStorage.getItem("freeai-locale");
+    if (stored && TRANSLATIONS[stored]) return stored;
+  } catch { /* private mode */ }
+  return "en";
+})();
+
+function currentLocale() {
+  return TRANSLATIONS[APP_LOCALE] ? APP_LOCALE : "en";
+}
+
+function setLocale(locale) {
+  APP_LOCALE = TRANSLATIONS[locale] ? locale : "en";
+  try { localStorage.setItem("freeai-locale", APP_LOCALE); } catch { /* private mode */ }
+  document.documentElement.lang = APP_LOCALE;
+}
+
+function t(key, values = {}) {
+  const table = TRANSLATIONS[currentLocale()] || {};
+  const fallback = TRANSLATIONS.en || {};
+  const template = table[key] ?? fallback[key] ?? key;
+  return String(template).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match
+  );
+}
+
+function formatLocaleNumber(value, options = {}) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  try { return new Intl.NumberFormat(currentLocale(), options).format(number); }
+  catch { return String(number); }
+}
+
+function formatLocaleDate(value, options = { dateStyle: "medium" }) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  try { return new Intl.DateTimeFormat(currentLocale(), options).format(date); }
+  catch { return date.toISOString(); }
+}
+
+/* One registry owns global shortcuts. The platform's primary modifier is shown
+   as Ctrl or ⌘, and registration refuses a duplicate combination instead of
+   silently letting one action shadow another. */
+const PREFERS_MAC = /Mac|iPhone|iPad|iPod/.test(
+  (typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || ""
+);
+
+function primaryModifier() {
+  return PREFERS_MAC ? "⌘" : "Ctrl";
+}
+
+function shortcutSignature(shortcut) {
+  return [
+    shortcut.mod ? "mod" : "",
+    shortcut.shift ? "shift" : "",
+    shortcut.alt ? "alt" : "",
+    String(shortcut.key).toLowerCase(),
+  ].filter(Boolean).join("+");
+}
+
+function shortcutLabel(shortcut) {
+  const parts = [];
+  if (shortcut.mod) parts.push(primaryModifier());
+  if (shortcut.shift) parts.push("Shift");
+  if (shortcut.alt) parts.push("Alt");
+  parts.push(shortcut.key === " " ? "Space" : shortcut.key);
+  return parts.join("+");
+}
+
+function shortcutConflict(shortcuts) {
+  const seen = new Map();
+  for (const shortcut of shortcuts) {
+    const signature = shortcutSignature(shortcut);
+    if (seen.has(signature)) return { signature, first: seen.get(signature), second: shortcut.id };
+    seen.set(signature, shortcut.id);
+  }
+  return null;
+}
+
+const SHORTCUTS = [
+  { id: "palette", key: "k", mod: true, allowInInput: true, label: "Command palette", run: () => openCommandPalette() },
+  { id: "shortcuts", key: "/", mod: true, allowInInput: true, label: "Keyboard shortcuts", run: () => openShortcutHelp() },
+  { id: "new-thread", key: "n", mod: true, shift: true, allowInInput: true, label: "New thread", run: () => newConversation() },
+  { id: "save-file", key: "s", mod: true, allowInInput: true, label: "Save active file", run: () => { if (state.view === "editor") void saveActiveFile(); } },
+  { id: "settings", key: ",", mod: true, allowInInput: true, label: "Open settings", run: () => openSettingsSection("connection") },
+  { id: "terminal", key: "`", mod: true, label: "Toggle terminal", run: () => togglePanel("bottom") },
+  { id: "left-panel", key: "b", mod: true, shift: true, label: "Toggle left panel", run: () => togglePanel("left") },
+  { id: "assistant-panel", key: "a", mod: true, shift: true, label: "Toggle assistant panel", run: () => togglePanel("right") },
+  { id: "chat", key: "1", mod: true, label: "Go to Chat", run: () => setView("chat") },
+  { id: "editor", key: "2", mod: true, label: "Go to Editor", run: () => setView("editor") },
+  { id: "model", key: "m", mod: true, shift: true, label: "Choose model", run: () => chooseChatModel() },
+];
+
+const SHORTCUT_CONFLICT = shortcutConflict(SHORTCUTS);
+if (SHORTCUT_CONFLICT) console.warn("Shortcut conflict", SHORTCUT_CONFLICT);
+
+const COMMANDS = [
+  { id: "thread.new", titleKey: "command.newThread", section: "command.sectionThreads", keywords: "new chat thread conversation", run: () => newConversation() },
+  { id: "chat.focus", titleKey: "command.focusComposer", section: "command.sectionThreads", keywords: "chat prompt input", run: () => { setView("chat"); $("prompt").focus(); } },
+  { id: "thread.search", titleKey: "command.searchThreads", section: "command.sectionThreads", keywords: "find conversation thread filter", run: () => focusConversationSearch() },
+  { id: "project.open", titleKey: "command.openProject", section: "command.sectionProject", keywords: "folder workspace browse", run: () => openFolderDialog() },
+  { id: "view.local", titleKey: "command.goLocal", section: "command.sectionNavigate", keywords: "models runtime ollama local", run: () => setView("local") },
+  { id: "view.performance", titleKey: "command.goPerformance", section: "command.sectionNavigate", keywords: "cpu memory benchmark metrics", run: () => setView("performance") },
+  { id: "view.runs", titleKey: "command.goRuns", section: "command.sectionNavigate", keywords: "agent execution history", run: () => setView("runs") },
+  { id: "view.skills", titleKey: "command.goSkills", section: "command.sectionNavigate", keywords: "skill plugin", run: () => setView("skills") },
+  { id: "panel.left", titleKey: "command.toggleLeft", section: "command.sectionLayout", keywords: "sidebar files", run: () => togglePanel("left") },
+  { id: "panel.assistant", titleKey: "command.toggleAssistant", section: "command.sectionLayout", keywords: "right dock chat", run: () => togglePanel("right") },
+  { id: "panel.terminal", titleKey: "command.toggleTerminal", section: "command.sectionLayout", keywords: "shell console bottom", run: () => togglePanel("bottom") },
+  { id: "view.chat", titleKey: "command.goChat", section: "command.sectionNavigate", keywords: "conversation assistant", run: () => setView("chat") },
+  { id: "view.editor", titleKey: "command.goEditor", section: "command.sectionNavigate", keywords: "code file workspace", run: () => setView("editor") },
+  { id: "settings.connection", titleKey: "command.settingsConnection", section: "command.sectionSettings", keywords: "provider endpoint api key router model", run: () => openSettingsSection("connection") },
+  { id: "settings.appearance", titleKey: "command.settingsAppearance", section: "command.sectionSettings", keywords: "theme accent colour color", run: () => openSettingsSection("appearance") },
+  { id: "settings.search", titleKey: "command.searchSettings", section: "command.sectionSettings", keywords: "preferences find", run: () => focusSettingsSearch() },
+  { id: "theme.toggle", titleKey: "command.toggleTheme", section: "command.sectionSettings", keywords: "dark light appearance", run: () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light") },
+  { id: "model.choose", titleKey: "command.chooseModel", section: "command.sectionTools", keywords: "provider routing model", run: () => chooseChatModel() },
+  { id: "file.save", titleKey: "command.saveFile", section: "command.sectionTools", keywords: "write persist", when: () => state.view === "editor", run: () => saveActiveFile() },
+  { id: "chat.stop", titleKey: "command.stopChat", section: "command.sectionTools", keywords: "cancel abort stream", when: () => Boolean(state.busy), run: () => stopStream() },
+  { id: "help.shortcuts", titleKey: "command.shortcuts", section: "command.sectionTools", keywords: "keys keyboard help", run: () => openShortcutHelp() },
+  { id: "help.setup", titleKey: "command.onboarding", section: "command.sectionTools", keywords: "welcome first run onboarding setup", run: () => openOnboarding() },
+];
+
+let paletteMatches = [];
+let paletteActive = 0;
+
+function normalizeSearch(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function commandAvailable(command) {
+  if (!command.when) return true;
+  try { return Boolean(command.when()); } catch { return false; }
+}
+
+function commandSearchText(command) {
+  return normalizeSearch([t(command.titleKey), t(command.section), command.keywords, command.id].join(" "));
+}
+
+function matchingCommands(query) {
+  const needle = normalizeSearch(query);
+  const recent = readRecentCommands();
+  const available = COMMANDS.filter(commandAvailable);
+  const matches = needle
+    ? available.filter((command) => commandSearchText(command).includes(needle))
+    : available.slice().sort((a, b) => {
+        const ai = recent.indexOf(a.id);
+        const bi = recent.indexOf(b.id);
+        if (ai >= 0 && bi >= 0) return ai - bi;
+        if (ai >= 0) return -1;
+        if (bi >= 0) return 1;
+        return 0;
+      });
+  return matches;
+}
+
+function readRecentCommands() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("freeai-recent-commands") || "[]");
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+  } catch { return []; }
+}
+
+function rememberCommand(id) {
+  const next = [id, ...readRecentCommands().filter((value) => value !== id)].slice(0, 6);
+  try { localStorage.setItem("freeai-recent-commands", JSON.stringify(next)); } catch { /* private mode */ }
+}
+
+function setPaletteActive(index) {
+  if (!paletteMatches.length) return;
+  paletteActive = ((index % paletteMatches.length) + paletteMatches.length) % paletteMatches.length;
+  const list = $("commandPaletteList");
+  Array.from(list.children || []).forEach((child) => {
+    if (!child.dataset || !child.dataset.command) return;
+    const selected = child.dataset.command === paletteMatches[paletteActive].id;
+    child.setAttribute("aria-selected", String(selected));
+    child.classList.toggle("active", selected);
+    if (selected && child.scrollIntoView) child.scrollIntoView({ block: "nearest" });
+  });
+  $("commandPaletteInput").setAttribute("aria-activedescendant", paletteMatches[paletteActive].id);
+}
+
+function renderCommandPalette(query) {
+  const list = $("commandPaletteList");
+  if (!list) return;
+  paletteMatches = matchingCommands(query);
+  paletteActive = 0;
+  list.replaceChildren();
+  const recent = readRecentCommands();
+  let lastSection = "";
+  paletteMatches.forEach((command, index) => {
+    const sectionKey = command.section;
+    const section = `${t(sectionKey)}${!normalizeSearch(query) && recent.includes(command.id) ? " · recent" : ""}`;
+    if (section !== lastSection) {
+      const heading = document.createElement("p");
+      heading.className = "command-group";
+      heading.textContent = section;
+      list.appendChild(heading);
+      lastSection = section;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "command-item";
+    button.id = command.id;
+    button.dataset.command = command.id;
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(index === 0));
+    const title = document.createElement("span");
+    title.className = "command-title";
+    title.textContent = t(command.titleKey);
+    button.appendChild(title);
+    const shortcut = SHORTCUTS.find((item) => item.id === command.id);
+    if (shortcut) {
+      const key = document.createElement("span");
+      key.className = "command-key";
+      key.textContent = shortcutLabel(shortcut);
+      button.appendChild(key);
+    }
+    button.addEventListener("click", () => executeCommand(command.id));
+    button.addEventListener("mouseenter", () => setPaletteActive(index));
+    list.appendChild(button);
+  });
+  const empty = $("commandPaletteEmpty");
+  if (empty) empty.classList.toggle("hidden", paletteMatches.length > 0);
+  if (paletteMatches.length) setPaletteActive(0);
+  else $("commandPaletteInput").removeAttribute("aria-activedescendant");
+}
+
+function modalIsOpen(id) {
+  const modal = $(id);
+  return Boolean(modal && !modal.classList.contains("hidden"));
+}
+
+function anyBlockingModalOpen() {
+  return ["folderModal", "promptModal", "onboardingModal", "shortcutModal", "commandPaletteModal"]
+    .some(modalIsOpen);
+}
+
+function openCommandPalette() {
+  const modal = $("commandPaletteModal");
+  if (!modal) return;
+  if (anyBlockingModalOpen()) return;
+  const input = $("commandPaletteInput");
+  input.value = "";
+  showModal(modal);
+  renderCommandPalette("");
+  setTimeout(() => input.focus(), 20);
+}
+
+function closeCommandPalette() {
+  const modal = $("commandPaletteModal");
+  if (modal) hideModal(modal);
+}
+
+function executeCommand(id) {
+  const command = COMMANDS.find((item) => item.id === id);
+  if (!command) return;
+  closeCommandPalette();
+  rememberCommand(id);
+  try {
+    const result = command.run();
+    if (result && typeof result.catch === "function") result.catch((error) => toast(error && error.message ? error.message : "The command failed."));
+  } catch (error) {
+    toast(error && error.message ? error.message : "The command failed.");
+  }
+}
+
+function focusConversationSearch() {
+  setView("chat");
+  setSidebarMode("threads");
+  const field = $("threadFilter");
+  field.focus();
+  if (field.select) field.select();
+}
+
+function openSettingsSection(name) {
+  setView("settings");
+  setSettingsSection(name);
+  const search = $("settingsSearch");
+  if (search) {
+    search.value = "";
+    filterSettingsNav("");
+  }
+  const nav = document.querySelector(`button[data-settings-section="${name}"]`);
+  if (nav && nav.focus) nav.focus();
+}
+
+function focusSettingsSearch() {
+  setView("settings");
+  const search = $("settingsSearch");
+  if (search) {
+    search.focus();
+    if (search.select) search.select();
+  }
+}
+
+function chooseChatModel() {
+  setView("chat");
+  toggleModelMenu(true);
+}
+
+function settingsSectionMatches(text, query) {
+  const needle = normalizeSearch(query);
+  return !needle || normalizeSearch(text).includes(needle);
+}
+
+function filterSettingsNav(query) {
+  // The IDE shell renames some sections and appends links to Local AI, Agents
+  // and Skills. Search every button in the nav, not only the original sections,
+  // or the appended links would stay visible under an unrelated query.
+  const buttons = Array.from(document.querySelectorAll("#settingsNav button"));
+  let visible = 0;
+  buttons.forEach((button) => {
+    const key = button.dataset.settingsSection || "";
+    const section = key ? document.getElementById(`settings-${key}`) : null;
+    const haystack = `${button.textContent} ${section ? section.textContent : ""}`;
+    const match = settingsSectionMatches(haystack, query);
+    button.classList.toggle("hidden", !match);
+    if (match) visible += 1;
+  });
+  const empty = $("settingsSearchEmpty");
+  if (empty) empty.classList.toggle("hidden", visible > 0 || !normalizeSearch(query));
+  return visible;
+}
+
+function shortcutRows() {
+  return SHORTCUTS.map((shortcut) => ({ label: shortcut.label, keys: shortcutLabel(shortcut) }));
+}
+
+function openShortcutHelp() {
+  const modal = $("shortcutModal");
+  if (!modal) return;
+  const body = $("shortcutRows");
+  body.replaceChildren();
+  shortcutRows().forEach((row) => {
+    const tr = document.createElement("tr");
+    const action = document.createElement("td");
+    action.textContent = row.label;
+    const keys = document.createElement("td");
+    keys.textContent = row.keys;
+    tr.append(action, keys);
+    body.appendChild(tr);
+  });
+  showModal(modal);
+}
+
+function closeShortcutHelp() {
+  const modal = $("shortcutModal");
+  if (modal) hideModal(modal);
+}
+
+function onboardStatus(text, tone = "") {
+  return { text, tone };
+}
+
+function onboardingCheck(config, localStatus, workspace) {
+  const path = workspace && (workspace.path || workspace.absolute_path);
+  const endpoint = config && typeof config.base_url === "string" ? config.base_url.trim() : "";
+  const model = config && typeof config.model === "string" ? config.model.trim() : "";
+  const runtime = localStatus && localStatus.runtime ? localStatus.runtime : {};
+  return {
+    project: path ? onboardStatus(path.split(/[\\/]/).filter(Boolean).pop() || path) : onboardStatus(t("onboarding.notOpen"), "muted"),
+    provider: endpoint ? onboardStatus(t("onboarding.configured")) : onboardStatus(t("onboarding.notConfigured"), "muted"),
+    local: runtime.installed ? onboardStatus(t("onboarding.installed")) : onboardStatus(t("onboarding.notInstalled"), "muted"),
+    model: model && model !== "auto" ? onboardStatus(model) : onboardStatus(t("onboarding.modelMissing"), "muted"),
+  };
+}
+
+async function refreshOnboarding() {
+  const project = $("onboardProjectStatus");
+  const provider = $("onboardProviderStatus");
+  const model = $("onboardModelStatus");
+  if (project) project.textContent = t("onboarding.checking");
+  if (provider) provider.textContent = t("onboarding.checking");
+  if (model) model.textContent = t("onboarding.checking");
+  const [config, local] = await Promise.all([
+    api("/api/config"),
+    api("/api/local/status"),
+  ]);
+  const status = onboardingCheck(
+    config.ok ? config.data : null,
+    local.ok ? local.data : null,
+    state.workspace
+  );
+  if (project) project.textContent = status.project.text;
+  if (provider) {
+    provider.textContent = status.provider.text;
+    provider.title = status.local.text ? `Local runtime: ${status.local.text}` : "";
+  }
+  if (model) model.textContent = status.model.text;
+}
+
+function openOnboarding() {
+  const modal = $("onboardingModal");
+  if (!modal) return;
+  showModal(modal);
+  setTimeout(() => {
+    const firstAction = $("onboardOpenProject");
+    if (firstAction) firstAction.focus();
+  }, 20);
+  void refreshOnboarding();
+}
+
+function finishOnboarding() {
+  try { localStorage.setItem("freeai-onboarding-done", "1"); } catch { /* private mode */ }
+  const modal = $("onboardingModal");
+  if (modal) hideModal(modal);
+}
+
+function maybeShowOnboarding() {
+  // A framed VS Code webview is a secondary surface; do not cover its editor
+  // with a setup dialog the user did not open here.
+  if (window.parent && window.parent !== window) return;
+  try {
+    if (localStorage.getItem("freeai-onboarding-done") === "1") return;
+  } catch { return; }
+  setTimeout(() => openOnboarding(), 800);
+}
+
+function onboardingMessage(text, ok) {
+  const box = $("onboardMessage");
+  if (!box) return;
+  box.textContent = text;
+  box.classList.remove("hidden");
+  box.classList.toggle("notice-bad", !ok);
+  box.classList.toggle("notice-ok", Boolean(ok));
+}
+
+async function testOnboardingConnection() {
+  const status = $("onboardVerifyStatus");
+  if (status) status.textContent = t("onboarding.testing");
+  const result = await api("/api/test", { method: "POST", body: "{}" });
+  const ok = result.ok && result.data && result.data.ok;
+  if (status) status.textContent = ok ? t("onboarding.connected") : t("onboarding.failed");
+  onboardingMessage(
+    ok ? (result.data.message || "The configured endpoint answered.") : (result.data.error || "The connection test failed."),
+    Boolean(ok)
+  );
+}
+
+function setupUxShell() {
+  setLocale(APP_LOCALE);
+  const paletteBtn = $("paletteBtn");
+  if (paletteBtn) paletteBtn.addEventListener("click", openCommandPalette);
+  const input = $("commandPaletteInput");
+  if (input) {
+    input.addEventListener("input", () => renderCommandPalette(input.value));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setPaletteActive(paletteActive + 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setPaletteActive(paletteActive - 1);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (paletteMatches[paletteActive]) executeCommand(paletteMatches[paletteActive].id);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeCommandPalette();
+      }
+    });
+  }
+  const bind = (id, handler) => {
+    const element = $(id);
+    if (element) element.addEventListener("click", handler);
+  };
+  bind("commandPaletteClose", closeCommandPalette);
+  bind("commandPaletteShortcuts", () => { closeCommandPalette(); openShortcutHelp(); });
+  bind("commandPaletteSetup", () => { closeCommandPalette(); openOnboarding(); });
+  bind("shortcutClose", closeShortcutHelp);
+  bind("shortcutDone", closeShortcutHelp);
+  bind("onboardingClose", () => hideModal($("onboardingModal")));
+  bind("onboardingSkip", finishOnboarding);
+  bind("onboardingDone", finishOnboarding);
+  bind("onboardOpenProject", () => { hideModal($("onboardingModal")); openFolderDialog(); });
+  bind("onboardProvider", () => { hideModal($("onboardingModal")); openSettingsSection("connection"); });
+  bind("onboardLocal", () => { hideModal($("onboardingModal")); setView("local"); });
+  bind("onboardModel", () => { hideModal($("onboardingModal")); chooseChatModel(); });
+  bind("onboardTest", () => void testOnboardingConnection());
+  bind("onboardStart", () => { finishOnboarding(); setView("chat"); $("prompt").focus(); });
+
+  const settingsSearch = $("settingsSearch");
+  if (settingsSearch) settingsSearch.addEventListener("input", () => filterSettingsNav(settingsSearch.value));
+
+  const skip = $("skipToWorkspace");
+  if (skip) skip.addEventListener("click", () => setTimeout(() => $("chatView").focus(), 0));
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      const ours = [
+        ["commandPaletteModal", closeCommandPalette],
+        ["shortcutModal", closeShortcutHelp],
+        ["onboardingModal", () => hideModal($("onboardingModal"))],
+      ];
+      for (const [id, close] of ours) {
+        const modal = $(id);
+        if (modal && !modal.classList.contains("hidden")) {
+          event.preventDefault();
+          close();
+          return;
+        }
+      }
+    }
+    if (anyBlockingModalOpen()) return;
+    const target = event.target;
+    const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
+    const editing = target && (target.isContentEditable || tag === "input" || tag === "textarea" || tag === "select");
+    for (const shortcut of SHORTCUTS) {
+      if (editing && !shortcut.allowInInput) continue;
+      const primary = Boolean(event.ctrlKey || event.metaKey);
+      if (shortcut.mod !== primary) continue;
+      if (Boolean(shortcut.shift) !== Boolean(event.shiftKey)) continue;
+      if (Boolean(shortcut.alt) !== Boolean(event.altKey)) continue;
+      if (String(event.key).toLowerCase() !== String(shortcut.key).toLowerCase()) continue;
+      if (shortcut.id === "save-file" && state.view !== "editor") continue;
+      event.preventDefault();
+      try {
+        const result = shortcut.run();
+        if (result && typeof result.catch === "function") result.catch(() => {});
+      } catch { /* a shortcut must never break typing */ }
+      return;
+    }
+  });
+}
+
 (async function init() {
   loadTheme();
   setupThemeToggle();
@@ -14964,6 +15559,7 @@ function setupSecurityControls() {
   setSettingsSection(localStorage.getItem("freeai-settings-section") || "connection");
   void loadCapabilities();
   bindEvents();
+  setupUxShell();
   setupLocalControls();
   $("runsForm").addEventListener("submit", submitRun);
   $("emergencyStopBtn").addEventListener("click", emergencyStopAll);
@@ -14993,6 +15589,7 @@ function setupSecurityControls() {
   setupTerminal();
   setupSecurityControls();
   if (state.panelShow.bottom) showTerminalPanel();
+  maybeShowOnboarding();
 })();
 
 /* ------------------------------------------------------------------ */

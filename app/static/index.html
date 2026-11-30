@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/ide.css">
 </head>
 <body>
+<a id="skipToWorkspace" class="skip-link" href="#chatView">Skip to workspace</a>
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
   <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/><path d="M6.5 9.5H7.5"/></symbol>
   <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/><path d="M16.5 9.5H17.5"/></symbol>
@@ -256,6 +257,9 @@
         <button id="newChatTop" class="icon-btn" title="New thread" aria-label="New thread">
           <svg class="icon"><use href="#i-plus"/></svg>
         </button>
+        <button id="paletteBtn" class="icon-btn" title="Command palette (Ctrl/Cmd+K)" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K">
+          <svg class="icon"><use href="#i-search"/></svg>
+        </button>
         <span id="connPill" class="status-pill"><span class="conn-dot"></span><span id="connPillText">checking…</span></span>
         <span class="panel-toggles" role="group" aria-label="Panels">
           <button id="leftPanelToggle" class="icon-btn panel-toggle" title="Left panel: threads, files, skills" aria-label="Toggle left panel" aria-pressed="false">
@@ -291,7 +295,7 @@
       </div>
     </div>
 
-    <section id="chatView" class="view chat-view" role="tabpanel" aria-label="Chat">
+    <section id="chatView" class="view chat-view" role="tabpanel" aria-label="Chat" tabindex="-1">
       <div id="chatScroll" class="chat-scroll">
         <div class="chat-column">
           <div id="welcome" class="welcome">
@@ -1565,6 +1569,12 @@
           <h1>Settings</h1>
           <p>Connection, appearance, chat context, deep search and privacy — one place, saved to this computer.</p>
         </header>
+        <label class="settings-search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <span class="sr-only">Search settings</span>
+          <input id="settingsSearch" type="search" placeholder="Search settings…" autocomplete="off" aria-controls="settingsNav">
+        </label>
+        <p id="settingsSearchEmpty" class="empty-note hidden" role="status">No setting matches that search. Try “provider”, “theme”, “agent” or “privacy”.</p>
         <nav id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
           <button type="button" data-settings-section="connection" class="active" aria-selected="true">Connection</button>
           <button type="button" data-settings-section="appearance" aria-selected="false">Appearance</button>
@@ -2024,7 +2034,7 @@
           <div class="form-actions">
             <button type="submit" class="btn btn-accent">Save all settings</button>
           </div>
-          <div id="settingsMessage" class="notice hidden"></div>
+          <div id="settingsPrivacyMessage" class="notice hidden"></div>
           </section>
 
           <section id="settings-about" class="settings-section hidden">
@@ -2502,6 +2512,81 @@
     <footer class="modal-foot">
       <button id="promptCancel" class="btn btn-quiet">Cancel</button>
       <button id="promptSubmit" class="btn btn-accent">Create</button>
+    </footer>
+  </div>
+</div>
+
+
+<div id="commandPaletteModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="commandPaletteTitle" aria-describedby="commandPaletteHelp">
+  <div class="modal-card command-card">
+    <header class="modal-head">
+      <h2 id="commandPaletteTitle">Command palette</h2>
+      <button id="commandPaletteClose" class="icon-btn" aria-label="Close command palette"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <label class="command-search">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <span class="sr-only">Search commands</span>
+      <input id="commandPaletteInput" type="search" role="combobox" aria-expanded="true" aria-controls="commandPaletteList" aria-autocomplete="list" placeholder="Search commands and actions…" autocomplete="off" spellcheck="false">
+    </label>
+    <p id="commandPaletteHelp" class="command-help">Type to filter. Use ↑ and ↓ to choose, Enter to run, Escape to close.</p>
+    <div id="commandPaletteList" class="command-list" role="listbox" aria-label="Commands"></div>
+    <p id="commandPaletteEmpty" class="command-empty hidden" role="status">No command matches. Try “terminal”, “settings”, “model” or “theme”.</p>
+    <footer class="modal-foot command-foot">
+      <button id="commandPaletteShortcuts" type="button" class="btn btn-quiet btn-small">Keyboard shortcuts</button>
+      <button id="commandPaletteSetup" type="button" class="btn btn-quiet btn-small">Setup guide</button>
+    </footer>
+  </div>
+</div>
+
+<div id="shortcutModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutTitle">
+  <div class="modal-card shortcut-card">
+    <header class="modal-head">
+      <h2 id="shortcutTitle">Keyboard shortcuts</h2>
+      <button id="shortcutClose" class="icon-btn" aria-label="Close keyboard shortcuts"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <p class="modal-copy">These shortcuts use your platform's primary modifier. Shortcuts are listed here, not silently remapped.</p>
+    <div class="table-wrap">
+      <table class="shortcut-table"><thead><tr><th scope="col">Action</th><th scope="col">Shortcut</th></tr></thead><tbody id="shortcutRows"></tbody></table>
+    </div>
+    <footer class="modal-foot"><button id="shortcutDone" type="button" class="btn btn-accent">Done</button></footer>
+  </div>
+</div>
+
+<div id="onboardingModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
+  <div class="modal-card onboarding-card">
+    <header class="modal-head">
+      <h2 id="onboardingTitle">Set up Sarthi Studio</h2>
+      <button id="onboardingClose" class="icon-btn" aria-label="Close setup guide"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <p class="modal-copy">A short, optional path through the workspace. Nothing here connects a cloud account, and you can skip or reopen it from the command palette.</p>
+    <ol class="onboarding-steps">
+      <li>
+        <div><strong>Open a project</strong><small>Studio edits only inside the folder you choose.</small></div>
+        <span id="onboardProjectStatus" class="status-pill">checking…</span>
+        <button id="onboardOpenProject" type="button" class="btn btn-quiet btn-small">Open folder</button>
+      </li>
+      <li>
+        <div><strong>Configure a provider</strong><small>Use your router, a custom OpenAI-compatible endpoint, or a local runtime.</small></div>
+        <span id="onboardProviderStatus" class="status-pill">checking…</span>
+        <button id="onboardProvider" type="button" class="btn btn-quiet btn-small">Provider settings</button>
+        <button id="onboardLocal" type="button" class="btn btn-quiet btn-small">Local runtime</button>
+      </li>
+      <li>
+        <div><strong>Choose a default model</strong><small>The selected model is used for new chat messages; agents keep their own routing rules.</small></div>
+        <span id="onboardModelStatus" class="status-pill">checking…</span>
+        <button id="onboardModel" type="button" class="btn btn-quiet btn-small">Choose model</button>
+      </li>
+      <li>
+        <div><strong>Verify and start</strong><small>The test asks the configured endpoint and reports its real answer.</small></div>
+        <span id="onboardVerifyStatus" class="status-pill">not tested</span>
+        <button id="onboardTest" type="button" class="btn btn-quiet btn-small">Test connection</button>
+        <button id="onboardStart" type="button" class="btn btn-quiet btn-small">Start a task</button>
+      </li>
+    </ol>
+    <div id="onboardMessage" class="notice hidden" role="status"></div>
+    <footer class="modal-foot">
+      <button id="onboardingSkip" type="button" class="btn btn-quiet">Skip for now</button>
+      <button id="onboardingDone" type="button" class="btn btn-accent">Done</button>
     </footer>
   </div>
 </div>

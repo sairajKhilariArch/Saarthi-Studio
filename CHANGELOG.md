@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.11.0
+
+### Advanced UX, accessibility and interaction engineering
+- Add a **command palette** (`Ctrl/Cmd+K`) with 22 real actions across threads, projects, panels, views, settings, models and tools, grouped results, recent-command memory, arrow-key selection and an explicit no-results state. Every command calls an existing app function.
+- Add a **central shortcut registry** with platform-aware Ctrl/⌘ labels, duplicate-combination detection, shortcut help, and panel shortcuts that do not steal keystrokes from inputs. Existing save handling moved into the registry so it runs once.
+- Add **searchable settings**: the filter covers every settings section plus the Local AI, Agents and Skills links appended by the IDE shell, with a useful empty result.
+- Add an **optional first-run setup guide** for project, provider, local runtime, model and connection verification. It reads `/api/config`, `/api/local/status` and the open workspace, skips or reopens through the palette, and reports the real `/api/test` result instead of a fake completion. An unreachable endpoint was verified to show its actual error.
+- Add a **localization foundation** with one translation table, key lookup with English fallback, named interpolation, `Intl` number/date formatting and persisted locale, used by the new palette, command and onboarding strings.
+- Improve **accessibility**: skip link, labelled modal dialogs, combobox/listbox semantics and active-descendant for the palette, accurate theme control name/pressed state, focus moved to the onboarding action, Escape handling and reduced-motion preservation. The frontend suite now checks unique ids, landmarks, design tokens and WCAG AA contrast for all six accents in both themes.
+- Expand the **design system** with spacing, type, radius, motion and the missing `--shadow-sm` token. New components use those tokens; the default accent swatch now matches the accent actually applied.
+- Fix a real duplicate `settingsMessage` id that could send Privacy feedback into a hidden panel; each settings section now reports in the visible one.
+- Add `docs/design/UX-PHASE22.md` and 11 new frontend tests (162 total). Live checks at 390, 1024 and 1440 px found no horizontal overflow; no screenshot or screen-reader certification is claimed.
+- Not covered: VS Code and Android UI parity, screen-reader/axe-core testing, visual-regression snapshots, full legacy-string translation, and customisable shortcut mappings.
+
 ## 4.10.0
 
 ### Advanced performance engineering and runtime optimization

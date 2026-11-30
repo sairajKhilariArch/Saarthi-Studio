@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 **Scope:** desktop web UI and IDE shell in `app/static/`.
-**Canonical narrative:** `docs/DESIGN-SYSTEM.md`. This file records how the system is implemented and how Phase 7 uses it.
+**Canonical narrative:** `docs/DESIGN-SYSTEM.md`. This file records how the system is implemented; Phase 22's audit, shortcuts, accessibility, onboarding and localization are in `docs/design/UX-PHASE22.md`.
 
 ## Principles
 
@@ -65,6 +65,29 @@ Syntax tokens live in `ide.css` (`--tok-key`, `--tok-str`, `--tok-num`, `--tok-c
 - ≤980 px: sidebar becomes a drawer; bottom panel and dock share the remaining width.
 - ≤480 px: dock width is `calc(100vw - var(--activity-w))`, so it never covers the activity rail.
 - User layout preferences (activity/left/right/bottom/status/center/maximize) are persisted through the existing layout menu.
+
+## Phase 22 additions
+
+The system gained explicit spacing, type, radius and motion tokens while keeping
+the existing semantic colours:
+
+- Spacing: `--space-1` 4 px through `--space-7` 28 px.
+- Type: `--font-xs` 10.5, `--font-sm` 12, `--font-base` 13.5, `--font-md` 15,
+  `--font-lg` 19, `--font-xl` 27 px.
+- Radii: `--radius-sm` 6, `--radius-md` 9, `--radius` 12, `--radius-pill`.
+- Motion: `--motion-fast` .15 s, `--motion-base` .2 s, `--ease-standard`.
+- Elevation: the missing `--shadow-sm` reference used by hover states is now
+  defined in both themes instead of falling back to nothing.
+
+New shared primitives: `.sr-only`, `.skip-link`, `.settings-search`,
+`.command-card`, `.command-list`, `.command-item`, `.shortcut-table`,
+`.onboarding-steps`. They use only the tokens above. The default accent swatch now
+matches the actual default token; the previous “Classic orange” label described a
+colour that was never applied.
+
+Every text/background pair used by the shell and all six accent choices was checked
+at WCAG AA normal-text contrast (4.5:1) in both themes by the frontend test suite.
+That is a token-level check, not a screen-reader or full-page audit.
 
 ## Phase 7 additions
 

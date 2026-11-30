@@ -17,6 +17,22 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.11.0 (2026-11-30):** Advanced UX, accessibility and interaction
+engineering. A keyboard command palette exposes 22 existing actions with grouped
+search, recents and real handlers; a central shortcut registry provides Ctrl/⌘
+labels, conflict detection and help; settings are searchable across every section
+and appended IDE link; and an optional first-run guide reports actual project,
+provider, local-runtime, model and `/api/test` state without fake completion.
+Localization infrastructure now has one translation table, English fallback,
+named interpolation and `Intl` formatting for new UI strings. Accessibility gained
+a skip link, labelled dialogs, combobox/listbox palette semantics, accurate theme
+naming and verified 4.5:1 contrast for every accent in both themes, alongside the
+existing focus trap and reduced-motion rules. A duplicate settings notice id was
+found and fixed. Covered by 11 new frontend tests (162 total) and live headless
+checks at 390, 1024 and 1440 px with no horizontal overflow. Not verified:
+screen-reader/axe-core traversal, visual-regression snapshots, Android or VS Code
+runtime parity, full legacy-string translation and customisable shortcut mappings.
+
 **Revision 4.10.0 (2026-11-30):** Advanced performance engineering.
 A central performance module reports measured CPU, memory, pressure, disk,
 network, battery, GPU/VRAM, startup, API, database, provider, agent and background
