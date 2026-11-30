@@ -1849,12 +1849,30 @@ fn policy_for(action: &Action) -> (crate::permissions::Action, String) {
     }
 }
 
+/// The security-policy capability an action needs. These names are the keys
+/// under `agentCapabilities` in the Security policy, and they are coarser than
+/// the permission rules on purpose: the policy is a stop switch, while the
+/// permission rules decide individual targets.
+fn security_capability(action: &Action) -> &'static str {
+    match action {
+        Action::Write { .. } => "writes",
+        Action::Command { .. } => "terminal",
+        Action::Mcp { .. } | Action::Extension { .. } => "tools",
+        _ => "reads",
+    }
+}
+
 /// A paused action is re-authorized immediately before it runs. A run can sit
 /// in `AWAITING_APPROVAL` for a long time: the user may add a deny rule in the
 /// meantime, or the run's own profile may make the action illegal. A stale
 /// pause must not outlive either, so approval is consent for *this* action,
 /// never a bypass of the policy.
 fn approval_denial(state: &AppState, run: &RunRow, action: &Action) -> Option<String> {
+    if let Some(reason) =
+        crate::security::agent_guard(state, &run.project_id, security_capability(action))
+    {
+        return Some(reason);
+    }
     let (policy_action, policy_target) = policy_for(action);
     let verdict = crate::permissions::check(state, policy_action, &policy_target, &run.project_id);
     if verdict.decision == crate::permissions::Decision::Deny {
@@ -3123,6 +3141,23 @@ async fn execute_action_step(
         return Ok(true);
     }
 
+    // The security policy is a second, coarser stop switch on top of the
+    // permission rules. It can only refuse, never widen, and it is checked
+    // here rather than in the prompt so a model cannot talk its way past it.
+    if let Some(reason) =
+        crate::security::agent_guard(state, &run.project_id, security_capability(action))
+    {
+        add_step(
+            state,
+            &run.id,
+            action.tag(),
+            &pending_summary(action),
+            &format!("Refused by the security policy: {reason}"),
+        )?;
+        finish(state, &run.id, FAILED, &reason)?;
+        return Ok(false);
+    }
+
     // The central policy can veto a tool this run was started with. It can
     // never grant more than the run's own flags, so the only outcome that
     // changes behaviour here is a refusal.
@@ -3325,6 +3360,10 @@ async fn execute_action_step(
             return Ok(true);
         }
     };
+    // Tool output is untrusted input, not instructions. Output carrying
+    // injection markers is wrapped with an explicit data-only notice (and the
+    // event is recorded) before the next model step can read it.
+    let output = crate::security::wrap_tool_output(state, &run.id, &output);
     add_step_with_checkpoint(state, &run.id, action.tag(), &summary, &output, &checkpoint)?;
     // The next model step sees this result in the history.
     Ok(true)

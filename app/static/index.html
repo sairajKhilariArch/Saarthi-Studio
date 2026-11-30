@@ -17,6 +17,7 @@
   <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7 9.5l3.5 3L7 15.5M13 15.5h4.5"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></symbol>
@@ -236,6 +237,7 @@
         <button id="qualityBtn" class="foot-btn" title="Software quality"><svg class="icon"><use href="#i-layers"/></svg><span>Quality</span></button>
         <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
         <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
+        <button id="securityBtn" class="foot-btn" title="Security and compliance"><svg class="icon"><use href="#i-shield"/></svg><span>Security</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
@@ -1104,6 +1106,118 @@
           <div id="collabProjectMembers" class="table-wrap"></div>
           <div id="collabProjects" class="table-wrap"></div>
           <p class="muted">Sharing never copies files. It records the project, its owner and who may read or change it; members must still hold a project role.</p>
+        </section>
+      </div>
+    </section>
+
+
+    <section id="securityView" class="view page-view hidden" role="tabpanel" aria-label="Security and compliance">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Evidence, classifications, no invented scores</p>
+          <h1>Security</h1>
+          <p class="muted">Every number below is read from this install: the latest workspace scan, the security event log, incident records and backup tests. A check that could not run is named as unavailable instead of being counted as safe. This page is not a certification.</p>
+          <p id="securityNote" class="muted" aria-live="polite"></p>
+        </header>
+
+        <section class="card form-card" aria-labelledby="securityOverviewTitle">
+          <h2 class="form-group-title" id="securityOverviewTitle">Assessment</h2>
+          <div class="row-actions">
+            <button id="securityRefresh" type="button" class="btn btn-quiet btn-small">Refresh</button>
+            <button id="securityScan" type="button" class="btn btn-accent btn-small">Scan workspace</button>
+          </div>
+          <div id="securityStats" class="eng-metrics" aria-live="polite"></div>
+          <p id="securityPosture" class="muted"></p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityFindingsTitle">
+          <h2 class="form-group-title" id="securityFindingsTitle">Findings</h2>
+          <p class="muted">Confirmed means a fact in the source. Potential matches a known risky shape. Warning and informational findings are heuristics. Unverified means the check could not run on this machine.</p>
+          <div id="securityFindingCounts" class="eng-metrics"></div>
+          <div id="securityFindings" class="table-wrap" aria-live="polite"></div>
+          <div id="securityUnavailable" class="muted"></div>
+          <div class="row-actions" style="margin-top:12px">
+            <label class="field eng-inline-field"><span>Inspect untrusted content</span><textarea id="securityInspectContent" rows="3" placeholder="Paste external text, plugin output or a tool result"></textarea></label>
+            <button id="securityInspect" type="button" class="btn btn-quiet btn-small">Check for injection markers</button>
+          </div>
+          <div id="securityInspectResult" class="eng-project" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityPolicyTitle">
+          <h2 class="form-group-title" id="securityPolicyTitle">Agent policy</h2>
+          <p class="muted">These switches are enforced in the agent loop, after the permission rules and before a tool runs. They can only refuse an action, never grant one.</p>
+          <div class="row-actions">
+            <label class="mission-role-enabled"><input id="securityAgentSuspended" type="checkbox"> suspend all agent execution</label>
+            <label class="mission-role-enabled"><input id="securityCapReads" type="checkbox"> reads</label>
+            <label class="mission-role-enabled"><input id="securityCapWrites" type="checkbox"> writes</label>
+            <label class="mission-role-enabled"><input id="securityCapTerminal" type="checkbox"> terminal</label>
+            <label class="mission-role-enabled"><input id="securityCapTools" type="checkbox"> MCP and plugin tools</label>
+            <button id="securityPolicySave" type="button" class="btn btn-quiet btn-small">Save policy</button>
+          </div>
+          <div id="securityPolicyNote" class="muted" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityGateTitle">
+          <h2 class="form-group-title" id="securityGateTitle">Release gate</h2>
+          <p class="muted">The gate reads the latest scan, the scan age and verified backups. A missing scan, stale scan, unavailable check or unverified backup blocks the stage; it never reports a pass without evidence.</p>
+          <div class="row-actions">
+            <label class="field eng-inline-field"><span>Stage</span><select id="securityGateStage"><option value="development">development</option><option value="integration">integration</option><option value="production">production</option></select></label>
+            <button id="securityGateRun" type="button" class="btn btn-quiet btn-small">Evaluate gate</button>
+          </div>
+          <div id="securityGateResult" class="table-wrap" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityPluginTitle">
+          <h2 class="form-group-title" id="securityPluginTitle">Plugins</h2>
+          <p class="muted">Manifest permissions and the wasm interpreter limits are always applied. A disabled plugin is refused before its module is loaded. “Sandboxed” here means the wasmi interpreter with fuel and memory limits — not an operating-system container.</p>
+          <div id="securityPlugins" class="table-wrap" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securitySessionsTitle">
+          <h2 class="form-group-title" id="securitySessionsTitle">Sessions and access</h2>
+          <div class="row-actions">
+            <button id="securityRevokeOthers" type="button" class="btn btn-quiet btn-small">Revoke other sessions</button>
+          </div>
+          <div id="securitySessions" class="table-wrap" aria-live="polite"></div>
+          <div id="securityAccessHistory" class="table-wrap" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityIncidentTitle">
+          <h2 class="form-group-title" id="securityIncidentTitle">Incidents</h2>
+          <div class="row-actions">
+            <label class="field eng-inline-field"><span>Title</span><input id="securityIncidentTitleInput" type="text" maxlength="200"></label>
+            <label class="field eng-inline-field"><span>Severity</span><select id="securityIncidentSeverity"><option value="critical">critical</option><option value="high">high</option><option value="medium" selected>medium</option><option value="low">low</option></select></label>
+            <button id="securityIncidentCreate" type="button" class="btn btn-quiet btn-small">Open incident</button>
+            <label class="field eng-inline-field"><span>Emergency action</span><select id="securityIncidentAction"><option value="revoke-sessions">revoke organization sessions</option><option value="stop-agents">stop live agent runs</option><option value="suspend-agents">suspend agents</option><option value="resume-agents">resume agents</option><option value="pause-deployments">pause deployments (records intent)</option><option value="close">close incident</option></select></label>
+          </div>
+          <div id="securityIncidents" class="table-wrap" aria-live="polite"></div>
+          <p class="muted">Emergency actions require a second confirmation and are written to the incident timeline and the security event log.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityComplianceTitle">
+          <h2 class="form-group-title" id="securityComplianceTitle">Compliance readiness</h2>
+          <p class="muted">Evidence-based readiness only. Satisfied means the named control has evidence in this install; it is not an audit, certification or legal opinion.</p>
+          <div id="securityCompliance" class="table-wrap" aria-live="polite"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityBackupTitle">
+          <h2 class="form-group-title" id="securityBackupTitle">Backups and recovery</h2>
+          <div class="row-actions">
+            <button id="securityBackup" type="button" class="btn btn-quiet btn-small">Create backup</button>
+          </div>
+          <div id="securityBackups" class="table-wrap" aria-live="polite"></div>
+          <p class="muted">A backup is a SQLite <code>VACUUM INTO</code> copy plus config, with SHA-256 hashes. Verify re-hashes the files; restore test opens the copy in an isolated temporary database and counts its tables. Encryption at rest is reported as unavailable.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityPrivacyTitle">
+          <h2 class="form-group-title" id="securityPrivacyTitle">Data inventory</h2>
+          <div id="securityPrivacy" class="table-wrap" aria-live="polite"></div>
+          <p id="securityPrivacyNote" class="muted"></p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="securityEventsTitle">
+          <h2 class="form-group-title" id="securityEventsTitle">Security events</h2>
+          <div id="securityEvents" class="table-wrap" aria-live="polite"></div>
         </section>
       </div>
     </section>

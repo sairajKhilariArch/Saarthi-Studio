@@ -1380,6 +1380,13 @@ pub(crate) async fn panel(
     }
 }
 
+/// Security dashboard inventory. It is the same inspected manifest view the
+/// Extensions page uses, so a plugin cannot look more trusted in one place than
+/// the other.
+pub(crate) fn security_inventory(state: &AppState) -> Vec<Value> {
+    inspect(&extensions_dir(state))
+}
+
 pub(crate) async fn install(State(state): State<AppState>, Json(input): Json<Value>) -> Response {
     let Some(path) = input
         .get("path")
@@ -1473,6 +1480,11 @@ pub(crate) async fn run(State(state): State<AppState>, AxumPath(id): AxumPath<St
     }
     let reason = entry["blockedReason"].as_str().unwrap_or("");
     if !reason.is_empty() {
+        return bad(reason);
+    }
+    // The security policy can disable a plugin outright, before its module is
+    // even loaded. Manifest permissions and the wasm sandbox still apply after.
+    if let Err(reason) = crate::security::plugin_guard(&state, &id) {
         return bad(reason);
     }
     let Some(entry_file) = entry["entry"].as_str() else {

@@ -80,6 +80,7 @@ mod router_env;
 mod router_registry;
 mod runner;
 mod schema;
+mod security;
 mod skills;
 mod terminal;
 mod thinking;
@@ -610,6 +611,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     quality::initialize(conn).map_err(|error| format!("quality tables: {error}"))?;
     devops::initialize(conn).map_err(|error| format!("devops tables: {error}"))?;
     collab::initialize(conn).map_err(|error| format!("collaboration tables: {error}"))?;
+    security::initialize(conn).map_err(|error| format!("security tables: {error}"))?;
     migrate_message_attachments(conn).map_err(|error| format!("message attachments: {error}"))?;
     migrate_message_index(conn).map_err(|error| format!("message index: {error}"))
 }
@@ -5439,6 +5441,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             workspace::LocalOriginGuard::new(port),
             workspace::guard_local_origin,
         )))
+        .merge(security::router(port))
         .merge(router_console::router(port))
         .merge(router_api)
         // One guard for the whole local UI, including the core chat, config,

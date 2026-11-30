@@ -17,7 +17,24 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
-**Revision 4.8.0 (2026-11-29):** Enterprise collaboration. Organizations, teams and
+**Revision 4.9.0 (2026-11-30):** Enterprise security, governance and compliance.
+A persisted security event log and incident timeline; session visibility, logout,
+revocation and access history; a centralized agent capability/suspension guard
+enforced before every tool step and on approval re-checks; prompt-injection
+wrapping of untrusted tool output with `suspected` events; plugin policy refusal
+before module load; bounded workspace scans with confirmed/potential/warning/info/
+unverified classification and no numeric score; verified backups with hash
+re-verification and an isolated restore test; evidence-based ISO 27001, SOC 2,
+GDPR readiness, OWASP ASVS/Top 10 and NIST CSF rows that are never certification;
+a development/integration/production release gate that blocks without evidence;
+a repository security gate in CI; and a Security dashboard. Covered by 8 new
+backend tests (13 security-named tests including the existing host-hardening
+suite) and 3 frontend tests. Not implemented: password auth/MFA/recovery, backup
+encryption at rest, automatic retention deletion, full data export, OS/container
+sandboxing. Not verified here: a display-level review of the Security page and a
+second-machine collaboration test.
+
+**Revision 4.8.0 (2026-11-29): Enterprise collaboration. Organizations, teams and
 five backend-enforced roles; single-use expiring invitations and hashed sessions;
 shared projects with project-level membership and revision conflicts; tasks with
 dependencies, comments, mentions and history; approved multi-agent assignment with

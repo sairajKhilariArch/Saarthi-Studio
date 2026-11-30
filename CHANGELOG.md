@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.9.0
+
+### Enterprise security, governance and compliance engineering
+- Add a **central security module** with a persisted security event log, incident timeline, agent and plugin emergency policy, release gates, bounded workspace scans, verified backups, a data inventory and evidence-based compliance readiness. Every reading comes from this install; no numeric security score is invented.
+- Add **session and access visibility**: active/expired collaboration sessions with timestamps, logout, revoke-other-sessions, hashed-token storage, and a per-member or organization access history including failed authentication and expiry.
+- Enforce a **zero-trust policy in the agent loop**: `agent_suspended` and per-capability switches (`reads`, `writes`, `terminal`, `tools`) are checked before every tool step and again when a paused action is re-authorized. The guard can only refuse; it can never grant a capability the run did not start with.
+- Add **prompt-injection defenses**: untrusted tool output carrying instruction-override, extraction, role-confusion, exfiltration or destructive-command markers is wrapped with an explicit data-only notice and recorded as `suspected` before the next model step. The content is not silently trusted, and the limitation is documented.
+- Add **plugin policy enforcement** before module load, a shared plugin inventory for the security view, and disable/enable controls that also feed incident response. Manifest permissions and wasmi fuel/memory limits still apply; the documentation says interpreter isolation, not an OS container.
+- Add **incident response**: severity, owner, status, affected resources, timeline, post-incident notes and confirmed emergency actions to revoke organization sessions, stop live agent runs, suspend/resume agents, disable a plugin, pause deployments (intent only) or close. No emergency action deletes user data.
+- Add **verified backup and recovery testing**: SQLite `VACUUM INTO` plus config, SHA-256 hashes, `0600` on Unix, integrity check, hash re-verification and an isolated restore test that opens a copy and counts readable tables. Encryption at rest is reported unavailable, not assumed.
+- Add **CI/CD security gates**: `POST /api/security/gate` evaluates development, integration and production thresholds over scan findings, scan age, completeness and verified backups; a missing scan blocks. A repository gate checks tracked credential files, real PEM bodies, provider key shapes, security documentation and RustSec wiring in CI.
+- Add the **Security dashboard** with posture, classification counts, findings, unavailable checks, agent policy, plugins, sessions/access history, incidents and emergency actions, release gate, compliance readiness, backups, privacy inventory and events. `docs/security/README.md` documents trust boundaries, controls, API and residual risk.
+- Password authentication, MFA, account recovery, filesystem encryption at rest, automatic retention deletion, full data export and OS/container sandboxing are reported as unavailable or not implemented rather than simulated.
+
 ## 4.8.0
 
 ### Enterprise collaboration and team engineering

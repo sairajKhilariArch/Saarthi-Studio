@@ -441,6 +441,16 @@ pub(crate) fn initialize(conn: &Connection) -> rusqlite::Result<()> {
             created_at REAL NOT NULL,
             decided_at REAL
         );
+        CREATE TABLE IF NOT EXISTS collab_access_log(
+            id TEXT PRIMARY KEY,
+            member_id TEXT NOT NULL DEFAULT '',
+            org_id TEXT NOT NULL DEFAULT '',
+            event TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS collab_access_org_time ON collab_access_log(org_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS collab_access_member_time ON collab_access_log(member_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS collab_activity_org_time ON collab_activity(org_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS collab_activity_project_time ON collab_activity(project_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS collab_notifications_member ON collab_notifications(member_id, created_at DESC);
@@ -516,14 +526,31 @@ fn session_member(conn: &Connection, token: &str) -> Result<Member, String> {
         return Err("A collaboration session is required.".to_string());
     }
     let hash = hash_token(token.trim());
-    let (member_id, expires): (String, f64) = conn
+    let found: Option<(String, f64)> = conn
         .query_row(
             "SELECT member_id, expires_at FROM collab_sessions WHERE token_hash=?1",
             params![hash],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .map_err(|_| "The collaboration session is not valid.".to_string())?;
+        .ok();
+    let Some((member_id, expires)) = found else {
+        access_log(
+            conn,
+            "",
+            "",
+            "auth-failed",
+            "unknown or revoked session token",
+        );
+        return Err("The collaboration session is not valid.".to_string());
+    };
     if expires <= now_seconds() {
+        access_log(
+            conn,
+            &member_id,
+            "",
+            "auth-expired",
+            "expired session token",
+        );
         return Err("The collaboration session has expired.".to_string());
     }
     let _ = conn.execute(
@@ -550,6 +577,40 @@ fn authenticate(
         .map_err(|error| (StatusCode::UNAUTHORIZED, error))?;
     touch_presence(&member, "");
     Ok((conn, member))
+}
+
+/// The security subsystem's view of the authenticated collaborator. It is
+/// deliberately a small value, not the member row: callers get the identity
+/// fields and must still ask this module for project access.
+#[derive(Clone, Debug)]
+pub(crate) struct Actor {
+    pub member_id: String,
+    pub org_id: String,
+    pub role: String,
+    pub handle: String,
+}
+
+pub(crate) fn actor_from_headers(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Actor, (StatusCode, String)> {
+    let (_conn, member) = authenticate(state, headers)?;
+    Ok(Actor {
+        member_id: member.id,
+        org_id: member.org_id,
+        role: member.role,
+        handle: member.handle,
+    })
+}
+
+/// Append an authentication/session event. It is intentionally best-effort:
+/// logging must never turn a valid login into a failure, and test schemas that
+/// predate Phase 20 simply have no table to write to.
+fn access_log(conn: &Connection, member_id: &str, org_id: &str, event: &str, detail: &str) {
+    let _ = conn.execute(
+        "INSERT INTO collab_access_log(id,member_id,org_id,event,detail,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
+        params![id("access"), member_id, org_id, event, clip(detail, 300), now_seconds()],
+    );
 }
 
 fn authenticate_token(state: &AppState, token: &str) -> Result<(Connection, Member), String> {
@@ -855,10 +916,24 @@ fn create_session(conn: &Connection, member_id: &str) -> Result<String, String> 
         ],
     )
     .map_err(|error| error.to_string())?;
+    let org_id: String = conn
+        .query_row(
+            "SELECT org_id FROM collab_members WHERE id=?1",
+            params![member_id],
+            |row| row.get(0),
+        )
+        .unwrap_or_default();
+    access_log(
+        conn,
+        member_id,
+        &org_id,
+        "session-created",
+        "local or invited session",
+    );
     Ok(token)
 }
 
-fn bootstrap(state: &AppState) -> Result<Value, String> {
+pub(crate) fn bootstrap(state: &AppState) -> Result<Value, String> {
     let conn = db(state)?;
     let existing: Option<(String, String, String)> = conn
         .query_row(
@@ -933,6 +1008,145 @@ async fn bootstrap_route(State(state): State<AppState>) -> Response {
         Ok(value) => Json(value).into_response(),
         Err(error) => bad(StatusCode::INTERNAL_SERVER_ERROR, error),
     }
+}
+
+async fn sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (conn, member) = match authenticate(&state, &headers) {
+        Ok(found) => found,
+        Err((status, error)) => return bad(status, error),
+    };
+    let current = hash_token(&token_from_headers(&headers));
+    let now = now_seconds();
+    let mut stmt = match conn.prepare(
+        "SELECT token_hash, created_at, expires_at, last_used FROM collab_sessions
+         WHERE member_id=?1 ORDER BY created_at DESC",
+    ) {
+        Ok(stmt) => stmt,
+        Err(error) => return bad(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
+    };
+    let rows = stmt
+        .query_map(params![member.id], |row| {
+            let hash: String = row.get(0)?;
+            Ok(json!({
+                "id": hash.chars().take(16).collect::<String>(),
+                "current": hash == current,
+                "createdAt": row.get::<_, f64>(1)?,
+                "expiresAt": row.get::<_, f64>(2)?,
+                "lastUsed": row.get::<_, f64>(3)?,
+                "active": row.get::<_, f64>(2)? > now,
+            }))
+        })
+        .map(|rows| rows.flatten().collect::<Vec<_>>())
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "memberId": member.id, "sessions": rows })).into_response()
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (conn, member) = match authenticate(&state, &headers) {
+        Ok(found) => found,
+        Err((status, error)) => return bad(status, error),
+    };
+    let hash = hash_token(&token_from_headers(&headers));
+    let _ = conn.execute(
+        "DELETE FROM collab_sessions WHERE token_hash=?1 AND member_id=?2",
+        params![hash, member.id],
+    );
+    access_log(
+        &conn,
+        &member.id,
+        &member.org_id,
+        "logout",
+        "session ended by the member",
+    );
+    Json(json!({ "ok": true, "loggedOut": true })).into_response()
+}
+
+async fn revoke_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<Value>,
+) -> Response {
+    let (conn, member) = match authenticate(&state, &headers) {
+        Ok(found) => found,
+        Err((status, error)) => return bad(status, error),
+    };
+    let revoke_all = input.get("all").and_then(Value::as_bool).unwrap_or(false);
+    let prefix = text(&input, "id", 64);
+    let current = hash_token(&token_from_headers(&headers));
+    let mut removed = 0usize;
+    if revoke_all {
+        removed = conn
+            .execute(
+                "DELETE FROM collab_sessions WHERE member_id=?1 AND token_hash<>?2",
+                params![member.id, current],
+            )
+            .unwrap_or(0);
+    } else if !prefix.is_empty() {
+        let hashes: Vec<String> = conn
+            .prepare("SELECT token_hash FROM collab_sessions WHERE member_id=?1")
+            .and_then(|mut stmt| {
+                stmt.query_map(params![member.id], |row| row.get::<_, String>(0))
+                    .map(|rows| rows.filter_map(Result::ok).collect())
+            })
+            .unwrap_or_default();
+        for hash in hashes {
+            if hash.starts_with(&prefix) && hash != current {
+                removed += conn
+                    .execute(
+                        "DELETE FROM collab_sessions WHERE token_hash=?1 AND member_id=?2",
+                        params![hash, member.id],
+                    )
+                    .unwrap_or(0);
+            }
+        }
+    } else {
+        return bad(
+            StatusCode::BAD_REQUEST,
+            "Choose a session id, or all: true.",
+        );
+    }
+    access_log(
+        &conn,
+        &member.id,
+        &member.org_id,
+        "sessions-revoked",
+        &format!("{removed} session(s) revoked"),
+    );
+    Json(json!({ "ok": true, "revoked": removed })).into_response()
+}
+
+async fn access_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (conn, member) = match authenticate(&state, &headers) {
+        Ok(found) => found,
+        Err((status, error)) => return bad(status, error),
+    };
+    let all = role_allows(&member.role, Action::AuditRead);
+    let sql = if all {
+        "SELECT l.event, l.detail, l.created_at, l.member_id, COALESCE(m.handle,'system')
+         FROM collab_access_log l LEFT JOIN collab_members m ON m.id=l.member_id
+         WHERE l.org_id=?1 ORDER BY l.created_at DESC LIMIT 100"
+    } else {
+        "SELECT l.event, l.detail, l.created_at, l.member_id, COALESCE(m.handle,'system')
+         FROM collab_access_log l LEFT JOIN collab_members m ON m.id=l.member_id
+         WHERE l.member_id=?2 ORDER BY l.created_at DESC LIMIT 100"
+    };
+    let mut stmt = match conn.prepare(sql) {
+        Ok(stmt) => stmt,
+        Err(error) => return bad(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
+    };
+    let rows = stmt
+        .query_map(params![member.org_id, member.id], |row| {
+            Ok(json!({
+                "event": row.get::<_, String>(0)?,
+                "detail": row.get::<_, String>(1)?,
+                "createdAt": row.get::<_, f64>(2)?,
+                "memberId": row.get::<_, String>(3)?,
+                "handle": row.get::<_, String>(4)?,
+            }))
+        })
+        .map(|rows| rows.flatten().collect::<Vec<_>>())
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "entries": rows, "scope": if all { "organization" } else { "member" } })).into_response()
 }
 
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -5002,6 +5216,10 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/collab/bootstrap", post(bootstrap_route))
         .route("/api/collab/me", get(me))
+        .route("/api/collab/sessions", get(sessions))
+        .route("/api/collab/logout", post(logout))
+        .route("/api/collab/sessions/revoke", post(revoke_sessions))
+        .route("/api/collab/access-history", get(access_history))
         .route("/api/collab/report", get(report))
         .route("/api/collab/organizations", get(organizations))
         .route("/api/collab/organizations", post(create_organization))

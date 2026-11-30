@@ -2348,6 +2348,7 @@ const VIEWS = [
   "quality",
   "devops",
   "collaboration",
+  "security",
 ];
 
 function setView(view) {
@@ -2384,6 +2385,7 @@ function setView(view) {
   if (view === "quality") void loadQuality();
   if (view === "devops") void loadDevOps();
   if (view === "collaboration") void loadCollab();
+  if (view === "security") void loadSecurity();
 }
 
 function activateTab(key) {
@@ -13168,7 +13170,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });
@@ -14333,6 +14335,453 @@ async function cancelAgentRun(runId) {
   if (runId === state.openRun) await loadRunDetail();
 }
 
+
+/* ------------------------------------------------------------------ */
+/* security and compliance                                              */
+/* ------------------------------------------------------------------ */
+
+function securityTime(value) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return "—";
+  return new Date(seconds * 1000).toLocaleString();
+}
+
+function securityNote(text) {
+  const note = $("securityNote");
+  if (note) note.textContent = text || "";
+}
+
+function securityLine(target, text, className) {
+  const box = $(target);
+  if (!box) return;
+  const line = document.createElement("p");
+  line.className = className || "muted";
+  line.textContent = text;
+  box.replaceChildren(line);
+}
+
+function securityTable(target, headers, rows, empty) {
+  const box = $(target);
+  if (!box) return;
+  box.replaceChildren();
+  if (!rows.length) {
+    const line = document.createElement("p");
+    line.className = "muted";
+    line.textContent = empty || "Nothing recorded yet.";
+    box.appendChild(line);
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "data-table";
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headers.forEach((label) => {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    headRow.appendChild(cell);
+  });
+  head.appendChild(headRow);
+  table.appendChild(head);
+  const body = document.createElement("tbody");
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    row.forEach((value) => {
+      const cell = document.createElement("td");
+      if (value instanceof Node) cell.appendChild(value);
+      else cell.textContent = String(value ?? "—");
+      tr.appendChild(cell);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  box.appendChild(table);
+}
+
+function securityButton(label, action, title) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-quiet btn-small";
+  button.textContent = label;
+  if (title) button.title = title;
+  button.addEventListener("click", action);
+  return button;
+}
+
+function securityStats(target, items) {
+  const box = $(target);
+  if (!box) return;
+  box.replaceChildren();
+  items.forEach(([label, value, note]) => {
+    box.appendChild(collabCard(label, value, note));
+  });
+}
+
+/** Findings are rendered with their classification spelled out. There is no
+ * numeric score and no "secure" badge: an unassessed install says so. */
+function renderSecurityReport() {
+  const report = state.securityReport || {};
+  const scan = report.scan || {};
+  const identity = report.identity || {};
+  const authorization = report.authorization || {};
+  const agents = report.agents || {};
+  const plugins = report.plugins || {};
+  const backups = report.backups || {};
+  const counts = scan.counts || {};
+  securityStats("securityStats", [
+    ["Posture", report.posture || "unassessed", report.posture === "unassessed" ? "Run a scan to collect evidence" : "classification of checks that ran"],
+    ["Confirmed findings", counts.confirmed ?? 0, "facts in the scanned source"],
+    ["Potential findings", counts.potential ?? 0, "known risky shapes"],
+    ["Active sessions", identity.sessionsActive ?? 0, "unexpired bearer sessions"],
+    ["Failed auth 24h", identity.failedAuthLast24h ?? 0, "recorded auth failures"],
+    ["Security events 24h", report.securityEventsLast24h ?? 0, "all recorded categories"],
+    ["Permission denials", authorization.permissionDenials ?? 0, "refusals in the audit log"],
+    ["Verified backups", backups.verified ?? 0, "hash checked and restore tested"],
+  ]);
+  const posture = $("securityPosture");
+  if (posture) {
+    const labels = {
+      unassessed: "No workspace scan has run. Nothing here is evidence of safety yet.",
+      "action-needed": "At least one confirmed or high-severity finding needs attention before this can be called a baseline.",
+      review: "A scan ran but some checks were unavailable, so the result is partial and needs review.",
+      "baseline-only": "The checks that ran found no confirmed or high-severity issue. This is a baseline of those checks, not a certification.",
+    };
+    posture.textContent = `${labels[report.posture] || "Unrecognised posture."} ${report.scoreNote || ""}`;
+  }
+  securityStats("securityFindingCounts", [
+    ["Confirmed", counts.confirmed ?? 0, "verified fact"],
+    ["Potential", counts.potential ?? 0, "risky shape"],
+    ["Warning", counts.warning ?? 0, "heuristic"],
+    ["Info", counts.info ?? 0, "context"],
+    ["Unverified", counts.unverified ?? 0, "check did not run"],
+  ]);
+  const findings = Array.isArray(report.findings) ? report.findings : [];
+  securityTable(
+    "securityFindings",
+    ["Classification", "Severity", "Category", "Finding", "Detail"],
+    findings.map((finding) => [
+      finding.classification,
+      finding.severity,
+      finding.category,
+      finding.title,
+      finding.detail,
+    ]),
+    "No scan results yet. Run a scan; the findings list is never filled with examples.",
+  );
+  const unavailable = Array.isArray(scan.unavailable) ? scan.unavailable : [];
+  securityLine("securityUnavailable", unavailable.length
+    ? "Unavailable checks: " + unavailable.join(" · ")
+    : (scan.status === "never" ? "No scan has run." : "Every configured check ran in the latest scan."));
+
+  // Policy controls reflect the policy the server just reported.
+  const suspended = $("securityAgentSuspended");
+  if (suspended) suspended.checked = Boolean(agents.suspended);
+  const caps = agents.capabilities || {};
+  [["securityCapReads", "reads"], ["securityCapWrites", "writes"], ["securityCapTerminal", "terminal"], ["securityCapTools", "tools"]].forEach(([id, key]) => {
+    const input = $(id);
+    if (input) input.checked = caps[key] !== false;
+  });
+
+  const inventory = Array.isArray(plugins.inventory) ? plugins.inventory : [];
+  const disabled = new Set(Array.isArray(plugins.disabled) ? plugins.disabled : []);
+  securityTable(
+    "securityPlugins",
+    ["Plugin", "Version", "State", "Declared permissions", "Policy"],
+    inventory.map((plugin) => {
+      const blocked = disabled.has(plugin.id);
+      const toggle = securityButton(blocked ? "Enable" : "Disable", async () => {
+        const result = await collabApi("/api/security/plugins/" + encodeURIComponent(plugin.id) + "/policy", {
+          method: "POST",
+          body: JSON.stringify({ disabled: !blocked }),
+        });
+        securityNote(result.ok ? `${plugin.id}: ${result.data.disabled ? "disabled" : "enabled"} by policy.` : result.data.error);
+        await loadSecurity();
+      });
+      return [
+        plugin.id,
+        plugin.version || "—",
+        !plugin.valid ? "invalid manifest" : (blocked ? "disabled by policy" : "runnable"),
+        Array.isArray(plugin.permissions) ? plugin.permissions.join(", ") : "—",
+        toggle,
+      ];
+    }),
+    "No plugins are installed in the extensions folder.",
+  );
+}
+
+function renderSecuritySessions(rows) {
+  securityTable(
+    "securitySessions",
+    ["Session", "Current", "Created", "Last used", "Expires", "State"],
+    rows.map((row) => [
+      row.id,
+      row.current ? "yes" : "no",
+      securityTime(row.createdAt),
+      securityTime(row.lastUsed),
+      securityTime(row.expiresAt),
+      row.active ? "active" : "expired",
+    ]),
+    "No collaboration session was returned.",
+  );
+}
+
+function renderSecurityAccess(entries) {
+  securityTable(
+    "securityAccessHistory",
+    ["When", "Member", "Event", "Detail"],
+    entries.map((row) => [securityTime(row.createdAt), row.handle, row.event, row.detail]),
+    "No access history recorded yet.",
+  );
+}
+
+function renderSecurityIncidents(rows) {
+  securityTable(
+    "securityIncidents",
+    ["Opened", "Severity", "Status", "Title", "Action"],
+    rows.map((row) => {
+      const action = $("securityIncidentAction");
+      const run = securityButton("Apply", async () => {
+        const chosen = action ? action.value : "close";
+        const label = action && action.selectedOptions && action.selectedOptions[0]
+          ? action.selectedOptions[0].textContent
+          : chosen;
+        if (!window.confirm(`Run “${label}” for incident “${row.title}”? This is recorded and may terminate sessions or agent runs.`)) return;
+        const result = await collabApi("/api/security/incidents/" + encodeURIComponent(row.id) + "/action", {
+          method: "POST",
+          body: JSON.stringify({ action: chosen, confirm: true }),
+        });
+        securityNote(result.ok ? result.data.detail : result.data.error);
+        await loadSecurity();
+      });
+      return [securityTime(row.createdAt), row.severity, row.status, row.title, run];
+    }),
+    "No incidents recorded for this organization.",
+  );
+}
+
+function renderSecurityCompliance(readiness) {
+  const controls = Array.isArray(readiness.controls) ? readiness.controls : [];
+  securityTable(
+    "securityCompliance",
+    ["Framework", "Control", "Status", "Evidence"],
+    controls.map((row) => [row.framework, row.control, row.status, row.evidence ? row.evidence.note : ""]),
+    "No readiness rows are available.",
+  );
+}
+
+function renderSecurityBackups(rows) {
+  securityTable(
+    "securityBackups",
+    ["Created", "Integrity", "Size", "Restored tables", "Verified", "Actions"],
+    rows.map((row) => {
+      const verify = securityButton("Verify hash", async () => {
+        const result = await collabApi("/api/security/backup/" + encodeURIComponent(row.id) + "/verify", { method: "POST", body: "{}" });
+        securityNote(result.ok ? "Backup hash and integrity verified." : result.data.error);
+        await loadSecurity();
+      });
+      const restore = securityButton("Restore test", async () => {
+        const result = await collabApi("/api/security/backup/" + encodeURIComponent(row.id) + "/restore-test", { method: "POST", body: "{}" });
+        securityNote(result.ok ? `Restore tested in isolation: ${result.data.restoreTest && result.data.restoreTest.tables} table(s) readable.` : result.data.error);
+        await loadSecurity();
+      });
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      actions.appendChild(verify);
+      actions.appendChild(restore);
+      return [securityTime(row.createdAt), row.integrity, `${Math.round((row.sizeBytes || 0) / 1024)} KiB`, row.restoredTables || 0, securityTime(row.verifiedAt), actions];
+    }),
+    "No backups recorded. A backup file alone is not a tested recovery.",
+  );
+}
+
+function renderSecurityPrivacy(privacy) {
+  const inventory = Array.isArray(privacy.inventory) ? privacy.inventory : [];
+  securityTable(
+    "securityPrivacy",
+    ["Data", "Table", "Classification", "Rows"],
+    inventory.map((row) => [row.label, row.table, row.classification, row.rows]),
+    "No data inventory was returned.",
+  );
+  const note = $("securityPrivacyNote");
+  if (note) {
+    const outbound = privacy.outbound || {};
+    note.textContent = [
+      outbound.masking || "",
+      outbound.exclusions || "",
+      outbound.externalTransmission || "",
+      privacy.note || "",
+    ].filter(Boolean).join(" ");
+  }
+}
+
+function renderSecurityEvents(rows) {
+  securityTable(
+    "securityEvents",
+    ["When", "Category", "Severity", "Action", "Outcome", "Detail"],
+    rows.map((row) => [securityTime(row.createdAt), row.category, row.severity, row.action, row.outcome, row.detail]),
+    "No security events recorded yet.",
+  );
+}
+
+async function loadSecurity() {
+  const report = await collabApi("/api/security/report");
+  if (!report.ok) {
+    securityNote(report.data.error || "The security report could not be read. Security routes require an owner or administrator session.");
+    return;
+  }
+  state.securityReport = report.data.report;
+  renderSecurityReport();
+  const [incidents, backups, compliance, privacy, events, sessions, access] = await Promise.all([
+    collabApi("/api/security/incidents"),
+    collabApi("/api/security/backups"),
+    collabApi("/api/security/compliance"),
+    collabApi("/api/security/privacy"),
+    collabApi("/api/security/events"),
+    collabApi("/api/collab/sessions"),
+    collabApi("/api/collab/access-history"),
+  ]);
+  if (incidents.ok) renderSecurityIncidents(incidents.data.incidents || []);
+  if (backups.ok) renderSecurityBackups(backups.data.backups || []);
+  if (compliance.ok) renderSecurityCompliance(compliance.data.readiness || {});
+  if (privacy.ok) renderSecurityPrivacy(privacy.data);
+  if (events.ok) renderSecurityEvents(events.data.events || []);
+  if (sessions.ok) renderSecuritySessions(sessions.data.sessions || []);
+  if (access.ok) renderSecurityAccess(access.data.entries || []);
+  const failures = [incidents, backups, compliance, privacy, events, sessions, access].filter((result) => !result.ok);
+  if (failures.length) {
+    securityNote(`${failures.length} security panel(s) could not be read: ${failures.map((result) => result.data.error || "request failed").join(" · ")}`);
+  }
+}
+
+async function runSecurityScan() {
+  securityNote("Scanning the workspace…");
+  const result = await collabApi("/api/security/scan", { method: "POST", body: "{}" });
+  if (!result.ok) {
+    securityNote(result.data.error || "The scan did not run.");
+    return;
+  }
+  const scan = result.data.scan || {};
+  const counts = scan.counts || {};
+  securityNote(`Scan ${scan.status}: ${counts.confirmed || 0} confirmed, ${counts.potential || 0} potential, ${(scan.unavailable || []).length} unavailable check(s).`);
+  await loadSecurity();
+}
+
+async function inspectUntrustedContent() {
+  const input = $("securityInspectContent");
+  const content = input ? input.value : "";
+  if (!content.trim()) {
+    securityNote("Paste the untrusted content to inspect.");
+    return;
+  }
+  const result = await collabApi("/api/security/inspect", { method: "POST", body: JSON.stringify({ content }) });
+  const box = $("securityInspectResult");
+  if (!result.ok) {
+    securityNote(result.data.error || "The content could not be inspected.");
+    return;
+  }
+  if (!box) return;
+  box.replaceChildren();
+  const line = document.createElement("p");
+  line.className = "muted";
+  line.textContent = result.data.markers.length
+    ? `Potential markers: ${result.data.markers.join(", ")}. ${result.data.note}`
+    : `No heuristic marker found. ${result.data.note}`;
+  box.appendChild(line);
+}
+
+async function saveSecurityPolicy() {
+  const capabilities = {};
+  [["securityCapReads", "reads"], ["securityCapWrites", "writes"], ["securityCapTerminal", "terminal"], ["securityCapTools", "tools"]].forEach(([id, key]) => {
+    const input = $(id);
+    capabilities[key] = input ? input.checked : true;
+  });
+  const suspended = $("securityAgentSuspended");
+  const result = await collabApi("/api/security/policy", {
+    method: "POST",
+    body: JSON.stringify({ agentSuspended: suspended ? suspended.checked : false, agentCapabilities: capabilities }),
+  });
+  const note = $("securityPolicyNote");
+  if (note) note.textContent = result.ok ? "Policy saved. The agent loop reads it before every tool step." : (result.data.error || "The policy was not saved.");
+  if (result.ok) await loadSecurity();
+}
+
+async function createSecurityIncident() {
+  const title = $("securityIncidentTitleInput");
+  const severity = $("securityIncidentSeverity");
+  if (!title || !title.value.trim()) {
+    securityNote("Give the incident a title.");
+    return;
+  }
+  const result = await collabApi("/api/security/incidents", {
+    method: "POST",
+    body: JSON.stringify({ title: title.value.trim(), severity: severity ? severity.value : "medium" }),
+  });
+  if (result.ok) {
+    title.value = "";
+    securityNote("Incident opened.");
+    await loadSecurity();
+  } else {
+    securityNote(result.data.error || "The incident could not be opened.");
+  }
+}
+
+async function createSecurityBackup() {
+  securityNote("Creating and hashing a SQLite backup…");
+  const result = await collabApi("/api/security/backup", { method: "POST", body: "{}" });
+  if (!result.ok) {
+    securityNote(result.data.error || "The backup failed.");
+    return;
+  }
+  securityNote(`Backup created (${result.data.backup.integrity}). Verify and restore-test it before treating it as recovery.`);
+  await loadSecurity();
+}
+
+function renderSecurityGate(gate) {
+  const checks = Array.isArray(gate.checks) ? gate.checks : [];
+  securityTable(
+    "securityGateResult",
+    ["Check", "Status", "Detail"],
+    checks.map((check) => [check.name, check.status, check.detail]),
+    "No gate result.",
+  );
+  securityNote(
+    gate.status === "pass"
+      ? `Gate passed for ${gate.stage}. This is a measured gate, not a release approval by itself.`
+      : `Gate blocked for ${gate.stage}: ${(gate.blockers || []).join(" ")}`,
+  );
+}
+
+async function runSecurityGate() {
+  const select = $("securityGateStage");
+  const stage = select ? select.value : "development";
+  const result = await collabApi("/api/security/gate", { method: "POST", body: JSON.stringify({ stage }) });
+  if (!result.ok) {
+    securityNote(result.data.error || "The gate could not be evaluated.");
+    return;
+  }
+  renderSecurityGate(result.data.gate || {});
+}
+
+function setupSecurityControls() {
+  const bind = (id, action) => {
+    const element = $(id);
+    if (element) element.addEventListener("click", action);
+  };
+  bind("securityRefresh", () => void loadSecurity());
+  bind("securityScan", () => void runSecurityScan());
+  bind("securityInspect", () => void inspectUntrustedContent());
+  bind("securityPolicySave", () => void saveSecurityPolicy());
+  bind("securityIncidentCreate", () => void createSecurityIncident());
+  bind("securityBackup", () => void createSecurityBackup());
+  bind("securityGateRun", () => void runSecurityGate());
+  bind("securityRevokeOthers", async () => {
+    if (!window.confirm("Revoke every other collaboration session for this member?")) return;
+    const result = await collabApi("/api/collab/sessions/revoke", { method: "POST", body: JSON.stringify({ all: true }) });
+    securityNote(result.ok ? "Other sessions revoked; this session stays active." : (result.data.error || "Sessions could not be revoked."));
+    await loadSecurity();
+  });
+}
+
+
 (async function init() {
   loadTheme();
   setupThemeToggle();
@@ -14369,6 +14818,7 @@ async function cancelAgentRun(runId) {
   }
   if (state.workspace) setSidebarMode("files");
   setupTerminal();
+  setupSecurityControls();
   if (state.panelShow.bottom) showTerminalPanel();
 })();
 
