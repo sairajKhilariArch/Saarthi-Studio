@@ -70,6 +70,7 @@ mod model_scope;
 mod multi_agent;
 mod openai;
 mod oplog;
+mod performance;
 mod permissions;
 mod privacy;
 mod providers;
@@ -612,6 +613,8 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     devops::initialize(conn).map_err(|error| format!("devops tables: {error}"))?;
     collab::initialize(conn).map_err(|error| format!("collaboration tables: {error}"))?;
     security::initialize(conn).map_err(|error| format!("security tables: {error}"))?;
+    performance::initialize(conn).map_err(|error| format!("performance tables: {error}"))?;
+    performance::mark_process_start();
     migrate_message_attachments(conn).map_err(|error| format!("message attachments: {error}"))?;
     migrate_message_index(conn).map_err(|error| format!("message index: {error}"))
 }
@@ -5151,6 +5154,7 @@ struct Boot {
 /// Bind listeners and start the local UI server plus the optional desktop
 /// host API. Runs before the GUI takes over the main thread.
 async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
+    let boot_started = std::time::Instant::now();
     let (config_path, database_path, static_dir) = paths();
     let workspace_state_path = config_path.with_file_name("workspace.json");
     let state = AppState {
@@ -5396,6 +5400,12 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             workspace::LocalOriginGuard::new(port),
             workspace::guard_local_origin,
         )))
+        .merge(
+            performance::router(port).route_layer(middleware::from_fn_with_state(
+                workspace::LocalOriginGuard::new(port),
+                workspace::guard_local_origin,
+            )),
+        )
         .merge(workspace::router(port))
         .merge(terminal::router(port))
         .merge(media::router(port))
@@ -5453,6 +5463,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             workspace::guard_local_origin,
         ))
         .layer(middleware::from_fn(local_security_headers))
+        .layer(middleware::from_fn(performance::observe_api))
         // Outermost layer: every route, including the guards inside it, runs
         // with the request's id in scope.
         .layer(middleware::from_fn(trace::assign))
@@ -5514,6 +5525,8 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         }
     });
     devops::start_scheduler(state.clone());
+    performance::start_sampler(state.clone());
+    performance::record_startup(&state, boot_started.elapsed());
     let mut server_shutdown_rx = shutdown_rx.clone();
     let server = tokio::spawn(async move {
         axum::serve(listener, app)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.10.0
+
+### Advanced performance engineering and runtime optimization
+- Add a **central performance module** (`app/src/performance.rs`) that composes the existing router, agent queue, index, hardware inventory and request log instead of duplicating them. It reports process/system CPU, memory and pressure, disk, network, battery, GPU/VRAM, startup time, API medians/p95, database size and integrity, provider latency, agent queue depth and live background work.
+- Add **platform-aware measurements with explicit nulls**: Linux reads `/proc` and `/sys/class/power_supply`; macOS uses `ps` and `sysctl`; Windows reads process RSS from `tasklist`. Missing values are listed as unavailable and are never estimated. GPU utilization and VRAM come only from `nvidia-smi`; AMD and Intel devices are inventoried without fabricated metrics.
+- Add a **resource-aware agent scheduler** that is opt-in and can only lower the configured concurrency. Balanced, performance, power-saving and custom profiles use real core and available-memory figures; critical pressure can reduce future dispatches to one. Running tasks are never cancelled by the plan.
+- Add **bounded API latency middleware** (512 samples, ids collapsed to `:id`) and a **seven-day performance telemetry store** with automatic pruning. Maintenance deletes only performance samples; conversations, projects, agent runs and files are untouched.
+- Add **repeatable benchmarks and regression detection**: five samples per metric, medians, recorded baselines, and a regression only with a baseline, at least three current samples, a 25% relative and 2 ms absolute increase. A single noisy run cannot produce a regression.
+- Optimize **large-index search**: SQLite now prefilters symbols by name or path before Rust scoring, preserving the existing exact/prefix/substring/path rules. On this repository the `fn main` search fell from **24.52 ms median / 25.34 ms p95** to **8.45 / 10.60 ms** with the same 20-request method; full index refresh stayed at ~1.53 s and idle RSS at ~109 MB.
+- Add the **Performance dashboard** with measured resource tables, API/database/provider/agent/background summaries, benchmark controls and power-profile settings. Null values render as `unavailable`, not zero.
+- Add `docs/performance/README.md` (audit method, baselines, architecture, profiles, regression rules, limitations), 6 backend tests, 2 frontend tests and `scripts/ci/performance-gate.sh`, which exercises the real binary's report, benchmark, baseline, thresholds, settings and maintenance contracts in CI.
+- Not measured here: GPU utilization on this machine (no supported driver query), macOS/Windows runtime behavior on this host, multi-hour session growth, and profiler hotspots beyond the measured index search. The SQL prefilter remains a substring scan, not an inverted index.
+
 ## 4.9.0
 
 ### Enterprise security, governance and compliance engineering

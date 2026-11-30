@@ -1118,7 +1118,11 @@ pub(crate) async fn dispatch(state: &AppState) -> Vec<String> {
         .root()
         .map(|root| crate::git::is_repository_root(&root))
         .unwrap_or(false);
-    let limit = if isolated { configured } else { 1 };
+    let limit = if isolated {
+        crate::performance::effective_concurrency(state, configured as usize) as i64
+    } else {
+        1
+    };
     let mut started = Vec::new();
     while let Ok(active) = count_live_slots(state) {
         let mut slots = limit - active;

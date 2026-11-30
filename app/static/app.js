@@ -2349,6 +2349,7 @@ const VIEWS = [
   "devops",
   "collaboration",
   "security",
+  "performance",
 ];
 
 function setView(view) {
@@ -2386,6 +2387,7 @@ function setView(view) {
   if (view === "devops") void loadDevOps();
   if (view === "collaboration") void loadCollab();
   if (view === "security") void loadSecurity();
+  if (view === "performance") void loadPerformance();
 }
 
 function activateTab(key) {
@@ -7974,6 +7976,170 @@ async function saveQualityPolicy() {
 }
 
 
+
+/* ---- performance: measured resources, benchmarks and profiles ---- */
+function perfNumber(value, digits = 1, suffix = "") {
+  return Number.isFinite(value) ? `${value.toFixed(digits)}${suffix}` : "unavailable";
+}
+
+function perfBytes(value) {
+  return Number.isFinite(value) ? formatBytes(value) : "unavailable";
+}
+
+function perfTable(target, headers, rows, empty) {
+  const box = $(target);
+  if (!box) return;
+  box.replaceChildren();
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headers.forEach((label) => {
+    const th = document.createElement("th");
+    th.textContent = label;
+    headRow.appendChild(th);
+  });
+  head.appendChild(headRow);
+  table.appendChild(head);
+  const body = document.createElement("tbody");
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = headers.length;
+    cell.className = "muted";
+    cell.textContent = empty;
+    row.appendChild(cell);
+    body.appendChild(row);
+  } else {
+    rows.forEach((cells) => {
+      const row = document.createElement("tr");
+      cells.forEach((value) => {
+        const td = document.createElement("td");
+        td.textContent = value == null || value === "" ? "unavailable" : String(value);
+        row.appendChild(td);
+      });
+      body.appendChild(row);
+    });
+  }
+  table.appendChild(body);
+  box.appendChild(table);
+}
+
+async function loadPerformance() {
+  const result = await api("/api/performance");
+  if (!result.ok) {
+    $("perfPlan").textContent = result.data.error || "The performance report could not be read.";
+    return;
+  }
+  state.performance = result.data.report;
+  renderPerformance();
+  const settings = await api("/api/performance/settings");
+  if (settings.ok) {
+    const value = settings.data.settings || {};
+    $("perfProfile").value = value.powerProfile || "balanced";
+    $("perfSampling").value = value.samplingSeconds || 30;
+    $("perfCustom").value = value.customConcurrency || 2;
+    $("perfResourceAware").checked = Boolean(value.resourceAware);
+  }
+}
+
+function renderPerformance() {
+  const report = state.performance;
+  if (!report || report.unavailable) {
+    $("perfPlan").textContent = (report && report.unavailable) || "No performance report yet.";
+    return;
+  }
+  const cpu = report.cpu || {};
+  const memory = report.memory || {};
+  $("perfCpu").textContent = perfNumber(cpu.processPercent, 1, "%");
+  $("perfRss").textContent = perfBytes(memory.processRssBytes);
+  $("perfPressure").textContent = memory.pressure || "unavailable";
+  $("perfStartup").textContent = perfNumber((report.startup || {}).lastMs, 0, " ms");
+  const plan = report.resourcePlan || {};
+  $("perfEffective").textContent = `${plan.effectiveConcurrency ?? "—"} / ${plan.configuredConcurrency ?? "—"}`;
+  const unavailable = (report.unavailable || []).slice();
+  const gpu = report.gpu || {};
+  const disk = report.disk || {};
+  const battery = report.battery || {};
+  const rows = [
+    ["System CPU", perfNumber(cpu.systemPercent, 1, "%"), cpu.source || "unavailable"],
+    ["Load (1 min)", cpu.load1 ?? "unavailable", cpu.source || "unavailable"],
+    ["Available memory", perfBytes(memory.systemAvailableBytes), memory.source || "unavailable"],
+    ["Disk free", perfBytes(disk.availableBytes), disk.source || disk.note || "unavailable"],
+    ["GPU", (gpu.devices || []).map((device) => `${device.name}: ${perfNumber(device.utilizationPercent, 0, "%")}`).join(" · ") || "none detected", gpu.note || "unavailable"],
+    ["Battery", battery.present ? `${battery.percent ?? "?"}% ${battery.state || ""}` : "not present", battery.source || battery.note || "unavailable"],
+    ["Network", report.network && report.network.rxBytesDelta != null ? `rx ${perfBytes(report.network.rxBytesDelta)} · tx ${perfBytes(report.network.txBytesDelta)}` : "unavailable", (report.network || {}).source || "unavailable"],
+  ];
+  perfTable("perfResources", ["Metric", "Value", "Source"], rows, "No resource readings.");
+  $("perfPlan").textContent = `Plan: ${plan.powerProfile || "balanced"} · ${plan.recommendedConcurrency ?? "?"} recommended slot(s), ${plan.effectiveConcurrency ?? "?"} effective. ${(plan.reasons || []).join(" ")}`;
+  $("perfUnavailable").textContent = unavailable.length ? `Unavailable on this platform: ${unavailable.join(", ")}.` : "All requested platform metrics were readable.";
+  const apiData = report.api || {};
+  const apiRows = (apiData.routes || []).map((route) => [route.route, route.samples, perfNumber(route.medianMs, 2, " ms"), perfNumber(route.p95Ms, 2, " ms")]);
+  apiRows.unshift(["all requests", apiData.samples ?? 0, perfNumber(apiData.medianMs, 2, " ms"), perfNumber(apiData.p95Ms, 2, " ms")]);
+  perfTable("perfApi", ["API route", "Requests", "Median", "p95"], apiRows, apiData.note || "No completed API request yet.");
+  const db = report.database || {};
+  perfTable("perfDatabase", ["Database", "Value", "Source"], [
+    ["Size", perfBytes(db.sizeBytes), db.source || "database file"],
+    ["Schema version", db.schemaVersion ?? "unavailable", "PRAGMA user_version"],
+    ["Conversations", db.conversations ?? "unavailable", "SELECT COUNT(*)"],
+    ["Messages", db.messages ?? "unavailable", "SELECT COUNT(*)"],
+    ["Quick check", db.integrity || "unavailable", "PRAGMA quick_check"],
+  ], "Database report unavailable.");
+  const providers = report.providers || {};
+  perfTable("perfProviders", ["Provider", "Samples", "Latency", "Failures"], (providers.rows || []).map((row) => [row.provider, row.samples, perfNumber(row.medianMs, 1, " ms"), row.failures]), providers.note || "No provider requests recorded.");
+  const agents = report.agents || {};
+  perfTable("perfAgents", ["Agent state", "Runs"], [
+    ["Queued", agents.queued ?? "unavailable"], ["Running", agents.running ?? "unavailable"], ["Awaiting approval", agents.awaitingApproval ?? "unavailable"],
+    ["Configured concurrency", agents.configuredConcurrency ?? "unavailable"], ["Effective concurrency", agents.effectiveConcurrency ?? "unavailable"],
+  ], agents.note || "Agent report unavailable.");
+  perfTable("perfBackground", ["Background work", "Live", "Cleanup"], (report.background || []).map((row) => [row.name, row.live, row.cleanup]), "No background report.");
+}
+
+async function runPerformanceBenchmark() {
+  $("perfBenchNote").textContent = "Running repeated measurements in this process…";
+  const result = await api("/api/performance/benchmark", { method: "POST", body: "{}" });
+  if (!result.ok) {
+    $("perfBenchNote").textContent = result.data.error || "The benchmark did not run.";
+    return;
+  }
+  const suite = result.data.suite || {};
+  const comparison = result.data.comparison || {};
+  const rows = Object.entries(suite.metrics || {}).map(([name, metric]) => [name, metric.samples, perfNumber(metric.median, 3, ` ${metric.unit || ""}`), metric.p95 == null ? "unavailable" : perfNumber(metric.p95, 3, ` ${metric.unit || ""}`)]);
+  perfTable("perfBench", ["Benchmark", "Samples", "Median", "p95"], rows, "No benchmark metrics.");
+  $("perfBenchNote").textContent = comparison.status ? `Comparison: ${comparison.status}. ${comparison.note || ""}` : (comparison.regressions != null ? `${comparison.regressions} regression(s) against baseline ${comparison.baselineVersion || ""}.` : suite.note || "Benchmark recorded.");
+  await loadPerformance();
+}
+
+async function recordPerformanceBaseline() {
+  const result = await api("/api/performance/baseline", { method: "POST", body: "{}" });
+  $("perfBenchNote").textContent = result.ok ? `Baseline recorded for ${result.data.suite?.version || "this build"}.` : (result.data.error || "The baseline was not recorded.");
+}
+
+async function checkPerformanceRegressions() {
+  const result = await api("/api/performance/regressions");
+  if (!result.ok) {
+    $("perfBenchNote").textContent = result.data.error || "Regressions could not be read.";
+    return;
+  }
+  const comparison = result.data.comparison || {};
+  const rows = (comparison.rows || []).map((row) => [row.metric, row.status, perfNumber(row.baselineMedian, 3), perfNumber(row.currentMedian, 3), perfNumber(row.deltaPercent, 1, "%")]);
+  perfTable("perfBench", ["Metric", "Status", "Baseline", "Current", "Delta"], rows, comparison.note || "No comparison available.");
+  $("perfBenchNote").textContent = comparison.status ? `${comparison.status}. ${comparison.note || ""}` : `${comparison.regressions || 0} confirmed regression(s); tolerance ${(comparison.tolerance?.relative || 0) * 100}% and ${comparison.tolerance?.absoluteMs || 0} ms.`;
+}
+
+async function savePerformanceSettings() {
+  const result = await api("/api/performance/settings", {
+    method: "POST",
+    body: JSON.stringify({
+      powerProfile: $("perfProfile").value,
+      resourceAware: $("perfResourceAware").checked,
+      samplingSeconds: Number($("perfSampling").value) || 30,
+      customConcurrency: Number($("perfCustom").value) || 2,
+    }),
+  });
+  $("perfSettingsNote").textContent = result.ok ? `Saved: ${(result.data.changed || []).join(", ")}.` : (result.data.error || "Settings were not saved.");
+  await loadPerformance();
+}
+
 /* ---- devops: pipelines, deployments, environments and operations ---- */
 
 function devopsClear(id) {
@@ -13170,10 +13336,17 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });
+  $("perfRefresh").addEventListener("click", () => void loadPerformance());
+  $("perfSample").addEventListener("click", async () => { await api("/api/performance/sample", { method: "POST", body: "{}" }); await loadPerformance(); });
+  $("perfBenchmark").addEventListener("click", () => void runPerformanceBenchmark());
+  $("perfBaseline").addEventListener("click", () => void recordPerformanceBaseline());
+  $("perfRegressions").addEventListener("click", () => void checkPerformanceRegressions());
+  $("perfMaintenance").addEventListener("click", async () => { const r = await api("/api/performance/maintenance", { method: "POST", body: "{}" }); $("perfBenchNote").textContent = r.ok ? `Telemetry pruned: ${r.data.deleted ?? 0} row(s).` : (r.data.error || "Maintenance failed."); });
+  $("perfSettingsSave").addEventListener("click", () => void savePerformanceSettings());
   $("consoleRefresh").addEventListener("click", loadConsoleStatus);
   $("routerListRefresh").addEventListener("click", loadRouterList);
   $("consoleDashboard").addEventListener("click", openProviderDashboard);

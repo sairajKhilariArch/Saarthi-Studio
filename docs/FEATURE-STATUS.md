@@ -17,6 +17,25 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.10.0 (2026-11-30):** Advanced performance engineering.
+A central performance module reports measured CPU, memory, pressure, disk,
+network, battery, GPU/VRAM, startup, API, database, provider, agent and background
+figures; unsupported platform values stay null with a named source or an
+unavailable list. Resource-aware scheduling is opt-in and can only lower agent
+concurrency, with balanced/performance/power-saving/custom profiles and memory
+pressure degradation that never cancels a running task. API latency uses a bounded
+in-process ring, performance telemetry is retained for seven days and is pruned
+without touching user data, and repeated benchmarks compare against a recorded
+baseline using a 25% relative plus 2 ms absolute threshold with at least three
+samples. Index search now prefilters symbols in SQLite before Rust scoring:
+measured `fn main` search on this repository fell from 24.52 ms median / 25.34 ms
+p95 to 8.45 / 10.60 ms, while full index refresh (~1.53 s) and idle RSS (~109 MB)
+were unchanged. Covered by 6 backend tests, 2 frontend tests and a CI performance
+gate that exercises the real binary. Not implemented/verified: GPU metrics without
+a supported driver, macOS/Windows runtime execution on this host, multi-hour memory
+profiling, and an inverted index; startup differences were not claimed because the
+sample spread exceeded the difference.
+
 **Revision 4.9.0 (2026-11-30):** Enterprise security, governance and compliance.
 A persisted security event log and incident timeline; session visibility, logout,
 revocation and access history; a centralized agent capability/suspension guard

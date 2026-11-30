@@ -238,6 +238,7 @@
         <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
         <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
         <button id="securityBtn" class="foot-btn" title="Security and compliance"><svg class="icon"><use href="#i-shield"/></svg><span>Security</span></button>
+        <button id="performanceBtn" class="foot-btn" title="Performance and resources"><svg class="icon"><use href="#i-chart"/></svg><span>Performance</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
@@ -2346,6 +2347,82 @@
               </table>
             </div>
           </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="performanceView" class="view page-view hidden" role="tabpanel" aria-label="Performance and resources">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Measured, not estimated</p>
+          <h1>Performance</h1>
+          <p>CPU, memory, disk, GPU, API and database figures below are read from the named platform source or from this app's own completed requests. A driver or platform that exposes no value shows “unavailable”, never a guess. Performance history is telemetry and is kept for seven days; conversations and projects are never pruned here.</p>
+        </header>
+
+        <div class="stats-grid">
+          <div class="stat-card"><span>CPU (process)</span><strong id="perfCpu">—</strong></div>
+          <div class="stat-card"><span>Process memory</span><strong id="perfRss">—</strong></div>
+          <div class="stat-card"><span>Memory pressure</span><strong id="perfPressure">—</strong></div>
+          <div class="stat-card"><span>Startup</span><strong id="perfStartup">—</strong></div>
+          <div class="stat-card"><span>Agent slots</span><strong id="perfEffective">—</strong></div>
+        </div>
+
+        <section class="card form-card" aria-labelledby="perfResourceTitle">
+          <div class="table-head">
+            <h2 class="form-group-title" id="perfResourceTitle">Resources</h2>
+            <div class="eng-control-row">
+              <button id="perfRefresh" class="btn btn-quiet btn-small" type="button">Refresh</button>
+              <button id="perfSample" class="btn btn-quiet btn-small" type="button">Record sample</button>
+            </div>
+          </div>
+          <div id="perfResources" class="table-wrap"></div>
+          <p id="perfPlan" class="muted"></p>
+          <p id="perfUnavailable" class="muted"></p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="perfApiTitle">
+          <h2 class="form-group-title" id="perfApiTitle">API, database and providers</h2>
+          <div id="perfApi" class="table-wrap"></div>
+          <div id="perfDatabase" class="table-wrap"></div>
+          <div id="perfProviders" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="perfAgentsTitle">
+          <h2 class="form-group-title" id="perfAgentsTitle">Agents and background work</h2>
+          <div id="perfAgents" class="table-wrap"></div>
+          <div id="perfBackground" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="perfBenchTitle">
+          <h2 class="form-group-title" id="perfBenchTitle">Benchmarks and regression gate</h2>
+          <p class="muted">A benchmark runs five repeated in-process measurements and records them. A metric is only called a regression with a recorded baseline, at least three current samples, a 25% relative change and a 2 ms absolute change. The first run has no baseline.</p>
+          <div class="eng-control-row">
+            <button id="perfBenchmark" class="btn btn-accent btn-small" type="button">Run benchmark</button>
+            <button id="perfBaseline" class="btn btn-quiet btn-small" type="button">Record baseline</button>
+            <button id="perfRegressions" class="btn btn-quiet btn-small" type="button">Check regressions</button>
+            <button id="perfMaintenance" class="btn btn-quiet btn-small" type="button">Prune telemetry</button>
+          </div>
+          <p id="perfBenchNote" class="muted"></p>
+          <div id="perfBench" class="table-wrap"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="perfSettingsTitle">
+          <h2 class="form-group-title" id="perfSettingsTitle">Power and scheduling profile</h2>
+          <div class="eng-control-row">
+            <label class="field eng-inline-field"><span>Profile</span>
+              <select id="perfProfile">
+                <option value="balanced">Balanced</option>
+                <option value="performance">Performance</option>
+                <option value="power-saver">Power-saving</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            <label class="field eng-inline-field"><span>Sampling seconds</span><input id="perfSampling" type="number" min="5" max="3600" step="1"></label>
+            <label class="field eng-inline-field"><span>Custom slots</span><input id="perfCustom" type="number" min="1" max="4" step="1"></label>
+            <label class="check-row"><input id="perfResourceAware" type="checkbox"> Resource-aware agent scheduling</label>
+            <button id="perfSettingsSave" class="btn btn-accent btn-small" type="button">Save</button>
+          </div>
+          <p id="perfSettingsNote" class="muted">Resource-aware scheduling is opt-in and can only lower the configured concurrency; it never cancels a running task. Power-saving mode halves eligible agent slots and sampling remains read-only.</p>
         </section>
       </div>
     </section>

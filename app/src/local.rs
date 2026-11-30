@@ -623,7 +623,7 @@ pub(crate) struct HardwareReport {
     pub(crate) gpus: Vec<String>,
 }
 
-fn hardware_report() -> HardwareReport {
+pub(crate) fn hardware_report() -> HardwareReport {
     HardwareReport {
         logical_cores: std::thread::available_parallelism()
             .map(|n| n.get())

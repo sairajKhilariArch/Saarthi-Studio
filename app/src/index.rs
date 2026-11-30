@@ -659,7 +659,7 @@ fn report_json(report: &Report) -> Value {
 
 /// Index state as it stands: counts, languages, the newest indexed file, and
 /// which folder the index belongs to.
-fn status_json(db: &FsPath, root: Option<&FsPath>) -> Value {
+pub(crate) fn status_json(db: &FsPath, root: Option<&FsPath>) -> Value {
     let conn = match open_db(db) {
         Ok(conn) => conn,
         Err(error) => return json!({"ok": false, "error": error.to_string()}),
@@ -726,14 +726,26 @@ pub(crate) fn search(db: &FsPath, query: &str) -> Result<Vec<Value>, String> {
         );
     }
     let conn = open_db(db).map_err(|e| e.to_string())?;
-    let mut stmt = conn
-        .prepare(
-            "SELECT s.path, s.line, s.kind, s.name, f.language
-             FROM code_index_symbols s JOIN code_index_files f ON f.path = s.path",
-        )
-        .map_err(|e| e.to_string())?;
+    // A query with no matching name or path cannot score: filter in SQLite
+    // before materialising and lowercasing every symbol. This is still a scan
+    // (the words are substrings), but the work happens in C and far fewer rows
+    // cross into Rust on a large index.
+    let mut clauses = Vec::new();
+    let mut parameters: Vec<String> = Vec::new();
+    for word in &wanted {
+        clauses.push("(s.name LIKE ? OR s.path LIKE ?)".to_string());
+        parameters.push(format!("%{word}%"));
+        parameters.push(format!("%{word}%"));
+    }
+    let sql = format!(
+        "SELECT s.path, s.line, s.kind, s.name, f.language
+         FROM code_index_symbols s JOIN code_index_files f ON f.path = s.path
+         WHERE {}",
+        clauses.join(" OR ")
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,
