@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.13.0 (2026-12-01):** Advanced testing, validation and release certification. A single `scripts/ci/test-all.sh` orchestrator records real evidence from the existing Rust, frontend, VS Code, process, security, release and packaging suites. The process suite now has 98 checks, including 22 loopback integration checks, and `scripts/ci/release-readiness.sh` evaluates Gates 1–7 while refusing to treat missing platform, signing or baseline evidence as a pass. Local result: 862 Rust tests (861 passed, 1 ignored), 3 CLI, 167 frontend, 45 VS Code and 98 process checks pass; Gate 1, Gate 2, Gate 5 and Gate 7 pass. The release remains blocked by missing Colibri integration, unverified Windows/macOS/Android runtime, unsigned artifacts, no performance-baseline comparison and unavailable browser/coverage tooling. Full evidence and limitations are in `docs/release/CERTIFICATION.md`.
+
 **Revision 4.12.0 (2026-11-30):** Universal integration and interoperability.
 One inventory now projects the existing named providers, local runtime, MCP
 health, extensions and open Git worktree instead of creating a second manager,

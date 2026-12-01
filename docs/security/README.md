@@ -264,6 +264,26 @@ is reported as unavailable.
 installed and is reported unavailable otherwise. Dependency upgrades are never
 applied automatically.
 
+### Dependency advisory review at 4.13.0
+
+`cargo audit --file app/Cargo.lock` loaded the live RustSec database, scanned 523
+locked crates and reported **0 vulnerabilities**. It reported five warnings, none
+of which has a fixed upgrade available at this version:
+
+| Advisory | Crate | Reachability | Disposition |
+|---|---|---|---|
+| RUSTSEC-2026-0543 | `chrono` 0.4.45 | Not in the default-feature dependency tree shown by `cargo tree` | Reviewed; unmaintained, no fixed upgrade; owner sign-off not recorded |
+| RUSTSEC-2024-0436 | `paste` 1.0.15 | `wasmi_core` → `wasmi`, the pinned extension sandbox | Reviewed; proc-macro only, no fixed upgrade; owner sign-off not recorded |
+| RUSTSEC-2024-0370 | `proc-macro-error` 1.0.4 | `glib-macros`/`gtk3-macros` in the Linux GUI tree | Reviewed; proc-macro only, no fixed upgrade; owner sign-off not recorded |
+| RUSTSEC-2025-0134 | `rustls-pemfile` 2.2.0 | `axum-server` and `reqwest` (TLS PEM parsing) | Reviewed; unmaintained, no fixed upgrade; owner sign-off not recorded |
+| RUSTSEC-2024-0429 | `glib` 0.18.5 | GTK/WebKit tree used by the Tauri window on Linux | Reviewed; the patched line is 0.20 and would require the GTK stack to move with it; owner sign-off not recorded |
+
+These are warnings, not fixes. The table is engineering triage, **not formal
+owner acceptance**. The glib unsoundness is in iterator helper implementations in
+a GUI stack; no path in this application passes attacker-controlled
+`VariantStrIter` values. A future Tauri/GTK upgrade should remove the warning.
+This review is not a claim that the warnings are harmless on every platform.
+
 ## 13. Secure development lifecycle
 
 - **Pull request / CI:** format, build, full test suite, clippy, RustSec audit,

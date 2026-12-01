@@ -1,3 +1,14 @@
+## 4.13.0
+
+### Advanced testing, validation and release certification
+- Add a single local validation entry point, `scripts/ci/test-all.sh`, which orchestrates the existing Rust, frontend, VS Code, end-to-end, security, release-contract, packaging and performance suites and records each real exit status and duration in `target/validation/evidence.json`. No second test framework or duplicate fixture server was introduced.
+- Extend the process-level end-to-end suite from 76 to 98 checks. The new block registers REST and webhook connectors, proves a saved `integration_call` ask rule refuses an unapproved GET and accepts the approved one, proves a non-GET call still requires its own approval, verifies a delivered webhook's HMAC-SHA256 signature over the wire bytes, publishes a real event to a subscribed webhook, rejects a bad incoming signature and a replayed delivery id, and exercises a read-only SQLite connector against a disposable database (schema, SELECT, DELETE refusal, `database_query` ask and approval).
+- Add `scripts/ci/release-readiness.sh`, which evaluates Gates 1–7 from recorded evidence. It reports `UNVERIFIED` rather than passing when platform, signing or baseline-threshold evidence is absent, and exits non-zero while any mandatory gate is blocked. `scripts/ci/test-release-readiness.sh` proves complete evidence passes and failed, missing and partial evidence block the correct gate (5 checks).
+- Add the readiness evaluator's fixtures and the 45-case VS Code extension suite to Desktop CI, so the VSIX contract no longer depends on a developer running its tests manually.
+- Rewrite `docs/TESTING-STRATEGY.md` around the suites and commands that exist at this version, and add `docs/release/CERTIFICATION.md` with the actual local run evidence and every unresolved blocker.
+- Local evidence: 862 Rust tests (861 passed, 1 ignored), 3 CLI tests, 167 frontend tests, 45 VS Code tests, 98 end-to-end checks, the security gate, the version matrix, the release contract, release metadata/checksum fixtures, artifact-gate fixtures, Linux metadata, installer dependency checks and `.deb` asset coverage all pass. Clippy `-D warnings` and `cargo fmt --check` pass.
+- Not verified: Windows, macOS and Android runtime behavior on this Linux host; real third-party Git, database or webhook accounts; signed or notarized release artifacts; line/branch coverage (no llvm-cov/tarpaulin installed); automated browser layout and axe/WCAG scans (no browser driver installed); and a true full-disk ENOSPC injection. The readiness evaluator therefore reports the release as blocked rather than certifying it.
+
 ## 4.12.0
 
 ### Universal integration and interoperability engineering

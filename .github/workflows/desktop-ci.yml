@@ -103,10 +103,23 @@ jobs:
       - name: Test release metadata and checksum verification
         run: bash scripts/ci/test-release-metadata.sh
 
+      # The seven readiness gates must fail on a failed stage or missing
+      # platform evidence; these fixtures prove that without a release run.
+      - name: Test the release-readiness evaluator
+        run: bash scripts/ci/test-release-readiness.sh
+
       # The static UI has no build step, so nothing else catches a broken pure
       # helper: these run the real app.js in a browser-free harness.
       - name: Run frontend tests
         run: bash scripts/ci/test-frontend.sh
+
+      # The VSIX is a published artifact; its Node suite must not depend on a
+      # developer remembering to run it after changing the extension.
+      - name: Run VS Code extension tests
+        working-directory: vscode-extension
+        run: |
+          npm ci
+          npm test
 
       # Repository-level security gate: committed credentials, private key
       # material, provider key patterns, required policy docs and the RustSec
@@ -151,7 +164,7 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
 
       # 0 vulnerabilities are required; the five known unmaintained/unsound
-      # warnings are reviewed in PLATFORM_SECURITY_REPORT.md.
+      # warnings are reviewed in docs/security/README.md.
       - name: Audit Rust dependencies
         uses: rustsec/audit-check@v2.0.0
         with:

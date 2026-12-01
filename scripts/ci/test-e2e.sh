@@ -56,10 +56,12 @@ work="$(mktemp -d)"
 studio_pid=""
 router_pid=""
 term_stream=""
+receiver_pid=""
 
 cleanup() {
   stop_studio
   if [ -n "$router_pid" ]; then kill "$router_pid" 2>/dev/null || true; fi
+  if [ -n "$receiver_pid" ]; then kill "$receiver_pid" 2>/dev/null || true; fi
   if [ -n "$term_stream" ]; then kill "$term_stream" 2>/dev/null || true; fi
   if [ "${E2E_KEEP:-0}" = "1" ]; then
     printf '\nkept %s\n' "$work"
@@ -155,6 +157,9 @@ log="$work/studio.log"
 # log. `FREE_AI_STUDIO_HOME` is the documented sandbox root, so a bug here can
 # never reach the developer's real install.
 export FREE_AI_STUDIO_HOME="$work/home"
+# Never touch the machine's real credential store from a test. The mock store is
+# process-local, which is why integrations are tested before the restart below.
+export FREE_AI_STUDIO_KEYCHAIN=mock
 mkdir -p "$FREE_AI_STUDIO_HOME/.config/free-ai-studio"
 
 cat >"$FREE_AI_STUDIO_HOME/.config/free-ai-studio/config.json" <<EOF
@@ -240,7 +245,27 @@ step_actions() { # comma-joined action tags of the run in $work/body
   "$py" -c 'import json,sys;print(",".join(str(s.get("action","")) for s in json.load(open(sys.argv[1],encoding="utf-8")).get("stepList") or []))' "$work/body"
 }
 
+# The mock credential store is process-local, so a key migrated on the first
+# boot is gone after a restart. Put the fixture key back before every launch; it
+# is a test credential for the mock router, never a real secret.
+ensure_api_key() {
+  "$py" - "$FREE_AI_STUDIO_HOME/.config/free-ai-studio/config.json" "$mock_port" <<'PY'
+import json, sys
+path, port = sys.argv[1:3]
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except Exception:
+    data = {}
+data["base_url"] = f"http://127.0.0.1:{port}/v1"
+data["model"] = "mock-model"
+data["api_key"] = "e2e-not-a-real-key"
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+PY
+}
+
 start_studio() {
+  ensure_api_key
   ( cd "${FREE_AI_STUDIO_HOME}" && exec "$binary" --headless ) \
     >>"$log" 2>&1 &
   studio_pid=$!
@@ -964,6 +989,302 @@ if [ "$(http GET "$base/api/runs/$run_id")" = "200" ] && [ "$(field status)" = "
   fi
 else
   die "the agent run did not survive the restart"
+fi
+
+# -- integrations -----------------------------------------------------------
+# Phase 23 composed providers, MCP, Git and extensions with REST, SQLite and
+# webhook connectors. The backend unit tests prove validation and signing; this
+# block proves the routes, permission gates and real HTTP delivery together,
+# against the running binary and a loopback receiver. It never contacts a real
+# third-party service.
+
+receiver_port="$(free_port)"
+"$py" "$root/scripts/mock-integration-endpoint.py" --port "$receiver_port" \
+  >>"$work/receiver.log" 2>&1 &
+receiver_pid=$!
+receiver_ready="no"
+for _ in $(seq 1 40); do
+  if [ "$(http GET "http://127.0.0.1:$receiver_port/health")" = "200" ]; then
+    receiver_ready="yes"
+    break
+  fi
+  sleep 0.1
+done
+if [ "$receiver_ready" = "yes" ]; then
+  pass "the loopback webhook receiver answers"
+else
+  die "the loopback webhook receiver did not start (see $work/receiver.log)"
+fi
+
+# A REST connector points at the loopback receiver; its test path is the
+# receiver's health route, so the connection test is a real GET.
+code="$(http POST "$base/api/integrations" \
+  "{\"name\":\"E2E REST\",\"kind\":\"rest\",\"config\":{\"base_url\":\"http://127.0.0.1:$receiver_port\",\"test_path\":\"health\",\"auth\":\"none\",\"timeout_seconds\":\"5\",\"retries\":\"0\"}}")"
+rest_id="$(field integration.id)"
+if [ "$code" = "200" ] && [ -n "$rest_id" ]; then
+  pass "a REST connector can be registered ($rest_id)"
+else
+  die "could not register the REST connector (HTTP $code: $(cat "$work/body"))"
+fi
+
+webhook_secret="e2e-signing-secret"
+code="$(http POST "$base/api/integrations" \
+  "{\"name\":\"E2E Signed Webhook\",\"kind\":\"webhook\",\"config\":{\"url\":\"http://127.0.0.1:$receiver_port/hook\"},\"webhook_secret\":\"$webhook_secret\",\"events\":[\"*\"]}")"
+webhook_id="$(field integration.id)"
+if [ "$code" = "200" ] && [ -n "$webhook_id" ]; then
+  pass "a signed webhook connector can be registered ($webhook_id)"
+else
+  die "could not register the webhook connector (HTTP $code: $(cat "$work/body"))"
+fi
+
+if [ "$(http GET "$base/api/integrations")" = "200" ]; then
+  if "$py" - "$work/body" "$rest_id" "$webhook_id" "$webhook_secret" <<'PY'
+import json, sys
+raw = open(sys.argv[1], encoding="utf-8").read()
+payload = json.loads(raw)
+ids = {row.get("id") for row in payload.get("integrations") or []}
+assert set(sys.argv[2:4]) <= ids, ids
+assert sys.argv[4] not in raw, "the webhook secret was returned"
+PY
+  then
+    pass "the inventory lists both connectors without exposing secrets"
+  else
+    die "the inventory is missing a connector or exposed a secret"
+  fi
+else
+  die "the integration inventory did not answer"
+fi
+
+if [ "$(http POST "$base/api/integrations/$rest_id/test" '{}')" = "200" ] && [ "$(field status)" = "connected" ]; then
+  pass "the REST connector's real connection test succeeds"
+else
+  die "the REST connector's connection test failed ($(cat "$work/body"))"
+fi
+
+# A saved ask must stop an unapproved GET in the backend; the second request
+# carries the explicit approval and must actually reach the endpoint. A non-GET
+# has its own mandatory approval before the permission guard is consulted.
+code="$(http POST "$base/api/permissions/grant" \
+  "{\"action\":\"integration_call\",\"target\":\"$rest_id:GET\",\"decision\":\"ask\",\"scope\":\"session\"}")"
+if [ "$code" != "200" ]; then
+  die "could not save the integration_call ask rule (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$rest_id/request" '{"method":"GET","path":"health"}')"
+if [ "$code" = "409" ] && [ "$(field needs_approval)" = "True" ]; then
+  pass "an unapproved integration GET is refused by the backend"
+else
+  die "an unapproved integration GET was not refused (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$rest_id/request" \
+  '{"method":"GET","path":"health","approve":true}')"
+if [ "$code" = "200" ] && [ "$(field status)" = "200" ]; then
+  pass "an approved integration GET reaches the endpoint"
+else
+  die "the approved GET failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$rest_id/request" \
+  '{"method":"POST","path":"hook","body":{"source":"e2e-rest"}}')"
+if [ "$code" = "409" ]; then
+  pass "an unapproved non-GET integration call is refused"
+else
+  die "an unapproved non-GET call was not refused (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$rest_id/request" \
+  '{"method":"POST","path":"hook","body":{"source":"e2e-rest"},"approve":true}')"
+if [ "$code" = "200" ] && [ "$(field status)" = "200" ]; then
+  pass "an approved non-GET integration call reaches the endpoint"
+else
+  die "the approved REST call failed (HTTP $code: $(cat "$work/body"))"
+fi
+
+# The manual signed delivery proves the HMAC, not merely that a row was written.
+code="$(http POST "$base/api/integrations/$webhook_id/webhook/test" '{}')"
+if [ "$code" = "200" ] && [ "$(field ok)" = "True" ]; then
+  pass "the signed webhook test delivery succeeds"
+else
+  die "the signed webhook test failed (HTTP $code: $(cat "$work/body"))"
+fi
+if [ "$(http GET "http://127.0.0.1:$receiver_port/last")" = "200" ]; then
+  if "$py" - "$webhook_secret" "$work/body" <<'PY'
+import hashlib, hmac, json, sys
+secret, path = sys.argv[1:3]
+last = json.load(open(path, encoding="utf-8"))
+headers = last.get("headers") or {}
+raw = (last.get("raw") or "").encode()
+expected = "sha256=" + hmac.new(
+    secret.encode(),
+    f'{headers.get("x-sarthi-timestamp", "")}.{headers.get("x-sarthi-delivery", "")}.'.encode() + raw,
+    hashlib.sha256,
+).hexdigest()
+assert last.get("received") is True, last
+assert headers.get("x-sarthi-signature") == expected, (headers, expected)
+assert (last.get("body") or {}).get("event") == "integration.test", last
+PY
+  then
+    pass "the delivered webhook carries a valid HMAC-SHA256 signature"
+  else
+    die "the delivered webhook signature did not verify"
+  fi
+else
+  die "the receiver did not record the signed webhook"
+fi
+
+# Publishing an event exercises subscription matching and the asynchronous
+# delivery queue, not only the manual test route.
+code="$(http POST "$base/api/integrations/$webhook_id/events" \
+  '{"event":"project.created","data":{"project":"e2e-project"}}')"
+if [ "$code" = "200" ]; then
+  delivered="no"
+  for _ in $(seq 1 60); do
+    http GET "http://127.0.0.1:$receiver_port/last" >/dev/null
+    if "$py" - "$webhook_secret" "$work/body" <<'PY'
+import hashlib, hmac, json, sys
+secret, path = sys.argv[1:3]
+try:
+    last = json.load(open(path, encoding="utf-8"))
+except Exception:
+    raise SystemExit(1)
+headers = last.get("headers") or {}
+if (last.get("body") or {}).get("event") != "project.created":
+    raise SystemExit(1)
+raw = (last.get("raw") or "").encode()
+expected = "sha256=" + hmac.new(
+    secret.encode(),
+    f'{headers.get("x-sarthi-timestamp", "")}.{headers.get("x-sarthi-delivery", "")}.'.encode() + raw,
+    hashlib.sha256,
+).hexdigest()
+assert headers.get("x-sarthi-signature") == expected
+PY
+    then
+      delivered="yes"
+      break
+    fi
+    sleep 0.1
+  done
+  if [ "$delivered" = "yes" ]; then
+    pass "a published event reaches the subscribed webhook with a valid signature"
+  else
+    die "the published event was not delivered with a valid signature"
+  fi
+else
+  die "publishing an integration event failed (HTTP $code: $(cat "$work/body"))"
+fi
+
+if [ "$(http GET "$base/api/integrations/$webhook_id/deliveries")" = "200" ]; then
+  if "$py" - "$work/body" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8")).get("deliveries") or []
+assert any(row.get("ok") and row.get("kind") == "project.created" for row in rows), rows
+PY
+  then
+    pass "the event delivery is recorded as successful"
+  else
+    die "no successful project.created delivery was recorded"
+  fi
+else
+  die "the delivery history route failed"
+fi
+
+# Incoming webhooks: a bad signature, a valid delivery and a replay. The HMAC is
+# computed here from the same wire bytes the server receives.
+incoming="$work/incoming.json"
+printf '{"source":"e2e-incoming","value":7}' >"$incoming"
+ts="$(date +%s)"
+delivery="e2e-incoming-1"
+sig="$("$py" - "$webhook_secret" "$ts" "$delivery" "$incoming" <<'PY'
+import hashlib, hmac, sys
+secret, ts, delivery, path = sys.argv[1:5]
+body = open(path, "rb").read()
+print("sha256=" + hmac.new(secret.encode(), f"{ts}.{delivery}.".encode() + body, hashlib.sha256).hexdigest())
+PY
+)"
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST \
+  -H 'content-type: application/json' \
+  -H "x-sarthi-timestamp: $ts" \
+  -H "x-sarthi-delivery: $delivery" \
+  -H 'x-sarthi-signature: sha256=bad' \
+  --data-binary @"$incoming" "$base/api/webhooks/$webhook_id" 2>/dev/null)"
+if [ "$code" = "401" ]; then
+  pass "an incoming webhook with a bad signature is rejected"
+else
+  die "a bad incoming signature was not rejected (HTTP $code)"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST \
+  -H 'content-type: application/json' \
+  -H "x-sarthi-timestamp: $ts" \
+  -H "x-sarthi-delivery: $delivery" \
+  -H "x-sarthi-signature: $sig" \
+  --data-binary @"$incoming" "$base/api/webhooks/$webhook_id" 2>/dev/null)"
+if [ "$code" = "200" ] || [ "$code" = "202" ]; then
+  pass "a correctly signed incoming webhook is accepted"
+else
+  die "a valid incoming webhook was refused (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST \
+  -H 'content-type: application/json' \
+  -H "x-sarthi-timestamp: $ts" \
+  -H "x-sarthi-delivery: $delivery" \
+  -H "x-sarthi-signature: $sig" \
+  --data-binary @"$incoming" "$base/api/webhooks/$webhook_id" 2>/dev/null)"
+if [ "$code" = "409" ]; then
+  pass "a replayed incoming delivery id is rejected"
+else
+  die "a replayed delivery was not rejected (HTTP $code)"
+fi
+
+# Read-only SQLite against a disposable database in the scratch home, never the
+# installed database.
+db_path="$work/integration-target.sqlite3"
+"$py" - "$db_path" <<'PY'
+import sqlite3, sys
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+conn.execute("INSERT INTO items(name) VALUES('alpha')")
+conn.commit()
+conn.close()
+PY
+connector_path="$(cygpath -m "$db_path" 2>/dev/null || printf '%s' "$db_path")"
+code="$(http POST "$base/api/integrations" \
+  "{\"name\":\"E2E SQLite\",\"kind\":\"sqlite\",\"config\":{\"path\":\"$connector_path\"}}")"
+sqlite_id="$(field integration.id)"
+if [ "$code" = "200" ] && [ -n "$sqlite_id" ]; then
+  pass "a read-only SQLite connector can be registered"
+else
+  die "could not register the SQLite connector (HTTP $code: $(cat "$work/body"))"
+fi
+if [ "$(http GET "$base/api/integrations/$sqlite_id/sqlite/schema")" = "200" ] && grep -q 'items' "$work/body"; then
+  pass "the SQLite connector reads a real schema"
+else
+  die "the SQLite schema read failed ($(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$sqlite_id/sqlite/query" '{"query":"SELECT name FROM items"}')"
+if [ "$code" = "200" ] && grep -q 'alpha' "$work/body"; then
+  pass "the SQLite connector runs a read-only query"
+else
+  die "the SQLite SELECT failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$sqlite_id/sqlite/query" '{"query":"DELETE FROM items"}')"
+if [ "$code" = "400" ]; then
+  pass "the SQLite connector refuses a write statement"
+else
+  die "a DELETE was not refused (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/permissions/grant" \
+  "{\"action\":\"database_query\",\"target\":\"$sqlite_id\",\"decision\":\"ask\",\"scope\":\"session\"}")"
+if [ "$code" != "200" ]; then
+  die "could not save the database_query ask rule (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$sqlite_id/sqlite/query" '{"query":"SELECT name FROM items"}')"
+if [ "$code" = "409" ] && [ "$(field needs_approval)" = "True" ]; then
+  pass "an unapproved database query is refused by the backend"
+else
+  die "an unapproved database query was not refused (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/integrations/$sqlite_id/sqlite/query" '{"query":"SELECT name FROM items","approve":true}')"
+if [ "$code" = "200" ] && grep -q 'alpha' "$work/body"; then
+  pass "an approved database query runs"
+else
+  die "the approved database query failed (HTTP $code: $(cat "$work/body"))"
 fi
 
 # -- failure injection ------------------------------------------------------
