@@ -312,6 +312,7 @@ fi
 
 export FREE_AI_STUDIO_PORT="$port"
 export FREE_AI_STUDIO_SKIP_ROUTER=1
+export FREE_AI_STUDIO_MARKETPLACE_ADMIN="e2e-market-admin"
 start_studio
 
 if wait_ready; then
@@ -1285,6 +1286,150 @@ if [ "$code" = "200" ] && grep -q 'alpha' "$work/body"; then
   pass "an approved database query runs"
 else
   die "the approved database query failed (HTTP $code: $(cat "$work/body"))"
+fi
+
+# -- marketplace ------------------------------------------------------------
+# A real local registry over the same SQLite database. The run installs the
+# resources it lists, checks that a review needs an installation, publishes a
+# theme through the local publisher/admin path, and verifies rollback and
+# suspension. No marketplace number below is a fixture.
+http POST "$base/api/workspace/open" "{\"path\":\"$FREE_AI_STUDIO_HOME\"}" >/dev/null
+code="$(http GET "$base/api/marketplace")"
+if [ "$code" = "200" ] && [ "$(field offline)" = "True" ] && [ "$(field stats.published)" = "16" ] && [ "$(field stats.installed)" = "0" ]; then
+  pass "marketplace lists 16 real built-in resources offline, with zero installs"
+else
+  die "marketplace did not report its seeded local registry (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http GET "$base/api/marketplace/resources?q=rust&kind=template")"
+if [ "$code" = "200" ] && [ "$(field total)" = "1" ] && grep -q 'template-rust-cli' "$work/body"; then
+  pass "marketplace search filters by text and kind"
+else
+  die "marketplace search returned the wrong set (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/marketplace/resources/theme-ember/install" '{}')"
+if [ "$code" = "200" ] && [ "$(field resource.installed)" = "True" ]; then
+  pass "a built-in theme installs through the marketplace"
+else
+  die "theme install failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/marketplace/themes/theme-ember/activate" '{}')"
+if [ "$code" = "200" ] && [ "$(field theme.id)" = "theme-ember" ]; then
+  pass "an installed theme activates from persisted tokens"
+else
+  die "theme activation failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/marketplace/resources/template-rust-cli/install" '{"projectName":"e2e-rust"}')"
+if [ "$code" = "200" ] && [ -f "$FREE_AI_STUDIO_HOME/e2e-rust/Cargo.toml" ] && [ -f "$FREE_AI_STUDIO_HOME/e2e-rust/src/lib.rs" ]; then
+  pass "a template generates real Rust files in the open workspace"
+else
+  die "template generation did not produce usable files (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/marketplace/resources/template-rust-cli/install" '{"projectName":"e2e-rust"}')"
+if [ "$code" = "409" ]; then
+  pass "template generation refuses to overwrite an existing project"
+else
+  die "a duplicate template generation was not refused (HTTP $code)"
+fi
+code="$(http POST "$base/api/marketplace/resources/template-python-cli/reviews" '{"rating":5,"body":"not installed"}')"
+if [ "$code" = "403" ]; then
+  pass "a review is refused without a successful installation"
+else
+  die "an uninstalled resource accepted a review (HTTP $code)"
+fi
+code="$(http POST "$base/api/marketplace/resources/theme-ember/reviews" '{"rating":5,"body":"Applied cleanly."}')"
+review_one="$(field review.id)"
+code_two="$(http POST "$base/api/marketplace/resources/theme-ember/reviews" '{"rating":4,"body":"Edited after use."}')"
+review_two="$(field review.id)"
+if [ "$code" = "200" ] && [ "$code_two" = "200" ] && [ -n "$review_one" ] && [ "$review_one" = "$review_two" ]; then
+  pass "one local profile edits its review instead of creating duplicates"
+else
+  die "review editing did not keep one row (HTTP $code/$code_two)"
+fi
+code="$(http POST "$base/api/marketplace/publisher/register" '{"name":"e2e-publisher","displayName":"E2E Publisher"}')"
+publisher_token="$(field token)"
+if [ "$code" = "200" ] && [ -n "$publisher_token" ]; then
+  pass "a local publisher registers and receives a one-time token"
+else
+  die "publisher registration failed (HTTP $code: $(cat "$work/body"))"
+fi
+cat >"$work/theme-submit.json" <<'EOF'
+{"id":"e2e-theme","kind":"theme","name":"E2E Theme","summary":"Published by the end-to-end run.","description":"A real theme used to verify the lifecycle.","documentation":"Install, then activate.","version":"1.0.0","category":"Themes","license":"MIT","manifest":{"format":"sarthi.theme","name":"E2E Theme","mode":"dark","tokens":{"--accent":"#11aa88"}}}
+EOF
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -H "x-saarthi-publisher-token: $publisher_token" --data-binary @"$work/theme-submit.json" "$base/api/marketplace/submissions" 2>/dev/null)"
+submission_id="$(field submission.id)"
+if [ "$code" = "200" ] && [ -n "$submission_id" ]; then
+  pass "a publisher saves a validated theme draft"
+else
+  die "theme submission failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -H "x-saarthi-publisher-token: $publisher_token" -d '{}' "$base/api/marketplace/submissions/$submission_id/submit" 2>/dev/null)"
+if [ "$code" = "200" ] && [ "$(field status)" = "pending_review" ]; then
+  pass "a complete draft moves to pending review"
+else
+  die "submission review request failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -H "x-saarthi-publisher-token: $publisher_token" -d '{}' "$base/api/marketplace/submissions/$submission_id/approve" 2>/dev/null)"
+if [ "$code" = "403" ]; then
+  pass "a publisher token cannot approve its own submission"
+else
+  die "publisher approval was not refused (HTTP $code)"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'x-saarthi-marketplace-admin: e2e-market-admin' -d '{}' "$base/api/marketplace/submissions/$submission_id/approve" 2>/dev/null)"
+if [ "$code" = "200" ] && [ "$(field status)" = "published" ]; then
+  pass "the configured administrator approves and publishes the resource"
+else
+  die "administrator approval failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/marketplace/resources/e2e-theme/install" '{}')"
+if [ "$code" = "200" ] && [ -f "$FREE_AI_STUDIO_HOME/.config/free-ai-studio/marketplace-themes/e2e-theme.json" ]; then
+  pass "a published local theme installs its validated file"
+else
+  die "published theme install failed (HTTP $code: $(cat "$work/body"))"
+fi
+cat >"$work/theme-submit-2.json" <<'EOF'
+{"id":"e2e-theme","kind":"theme","name":"E2E Theme","summary":"Published by the end-to-end run.","description":"Version two changes the accent.","documentation":"Install, then activate.","version":"1.1.0","category":"Themes","license":"MIT","releaseNotes":"Accent change for rollback.","manifest":{"format":"sarthi.theme","name":"E2E Theme","mode":"dark","tokens":{"--accent":"#aa1188"}}}
+EOF
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -H "x-saarthi-publisher-token: $publisher_token" --data-binary @"$work/theme-submit-2.json" "$base/api/marketplace/submissions" 2>/dev/null)"
+second="$(field submission.id)"
+curl -sS -o /dev/null -X POST -H 'content-type: application/json' -H "x-saarthi-publisher-token: $publisher_token" -d '{}' "$base/api/marketplace/submissions/$second/submit" 2>/dev/null
+curl -sS -o /dev/null -X POST -H 'content-type: application/json' -H 'x-saarthi-marketplace-admin: e2e-market-admin' -d '{}' "$base/api/marketplace/submissions/$second/approve" 2>/dev/null
+code="$(http POST "$base/api/marketplace/resources/e2e-theme/update" '{"version":"1.1.0"}')"
+if [ "$code" = "200" ] && grep -q '#aa1188' "$FREE_AI_STUDIO_HOME/.config/free-ai-studio/marketplace-themes/e2e-theme.json"; then
+  pass "a newer approved version updates in place"
+else
+  die "theme update failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/marketplace/resources/e2e-theme/rollback" '{"version":"1.0.0"}')"
+if [ "$code" = "200" ] && grep -q '#11aa88' "$FREE_AI_STUDIO_HOME/.config/free-ai-studio/marketplace-themes/e2e-theme.json"; then
+  pass "rollback restores the older installed theme"
+else
+  die "theme rollback failed (HTTP $code: $(cat "$work/body"))"
+fi
+curl -sS -o /dev/null -X POST -H 'content-type: application/json' -H 'x-saarthi-marketplace-admin: e2e-market-admin' -d '{"suspended":true,"reason":"e2e"}' "$base/api/marketplace/admin/resources/e2e-theme/suspend" 2>/dev/null
+code="$(http GET "$base/api/marketplace/resources/e2e-theme")"
+if [ "$code" = "404" ]; then
+  pass "a suspended resource disappears from the public catalog"
+else
+  die "a suspended resource was still public (HTTP $code)"
+fi
+curl -sS -o /dev/null -X POST -H 'content-type: application/json' -H 'x-saarthi-marketplace-admin: e2e-market-admin' -d '{"suspended":false}' "$base/api/marketplace/admin/resources/e2e-theme/suspend" 2>/dev/null
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"id":"e2e-bad","kind":"template","name":"Bad","summary":"Bad","version":"1.0.0","manifest":{"files":{"../escape":"no"}}}' "$base/api/marketplace/submissions" 2>/dev/null)"
+if [ "$code" = "403" ]; then
+  pass "a submission without a publisher token is refused"
+else
+  die "an unauthenticated submission was not refused (HTTP $code)"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' -H "x-saarthi-publisher-token: $publisher_token" -d '{"id":"e2e-bad","kind":"template","name":"Bad","summary":"Bad","version":"1.0.0","manifest":{"files":{"../escape":"no"}}}' "$base/api/marketplace/submissions" 2>/dev/null)"
+if [ "$code" = "422" ] && grep -q 'safe relative path' "$work/body"; then
+  pass "a template with a traversal path is rejected before writing"
+else
+  die "a traversing template was not rejected (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -H 'x-saarthi-marketplace-admin: wrong' "$base/api/marketplace/admin/reports" 2>/dev/null)"
+if [ "$code" = "403" ]; then
+  pass "the admin API refuses a wrong administrator token"
+else
+  die "a wrong administrator token was accepted (HTTP $code)"
 fi
 
 # -- failure injection ------------------------------------------------------

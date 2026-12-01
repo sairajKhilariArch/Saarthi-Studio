@@ -1,0 +1,17 @@
+{
+  "id": "hello-panel",
+  "name": "Hello Panel",
+  "version": "1.0.0",
+  "description": "A read-only example panel, and the smallest complete extension package.",
+  "author": "Sarthi Studio",
+  "apiVersion": 1,
+  "requiresStudio": "4.14.0",
+  "permissions": [],
+  "panels": [
+    {
+      "id": "hello",
+      "title": "Hello",
+      "entry": "panel.html"
+    }
+  ]
+}

@@ -961,6 +961,60 @@ fn remove_extension(root: &Path, id: &str) -> Result<(), String> {
     fs::rename(&canonical, removed.join(format!("{id}-{stamp}"))).map_err(|error| error.to_string())
 }
 
+/// Marketplace bridge: validate a folder without installing it. Returns the
+/// same manifest facts the install path will check, so a listing can never
+/// promise a package the installer would reject.
+pub(crate) fn marketplace_validate(source: &Path) -> Result<Value, String> {
+    let folder = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if !valid_id(folder) {
+        return Err("The folder name must be the extension id.".to_string());
+    }
+    let manifest = read_manifest(source, folder)?;
+    Ok(json!({
+        "id": manifest.id,
+        "name": manifest.name,
+        "version": manifest.version,
+        "description": manifest.description,
+        "author": manifest.author,
+        "permissions": manifest.permissions,
+        "requiresStudio": manifest.requires_studio,
+        "runtime": manifest.runtime,
+        "panels": manifest.panels.len(),
+        "tools": manifest.tools.len(),
+        "providers": manifest.providers.len(),
+    }))
+}
+
+/// Marketplace bridge: install a validated folder and require the manifest id
+/// to match the resource that was published.
+pub(crate) fn marketplace_install(
+    state: &AppState,
+    source: &Path,
+    expected_id: &str,
+) -> Result<String, String> {
+    let installed = install_into(source, &extensions_dir(state))?;
+    if installed != expected_id {
+        let _ = remove_extension(&extensions_dir(state), &installed);
+        return Err(format!(
+            "The package declares id \"{installed}\" but the marketplace resource is \"{expected_id}\"."
+        ));
+    }
+    Ok(installed)
+}
+
+pub(crate) fn marketplace_remove(state: &AppState, id: &str) -> Result<(), String> {
+    remove_extension(&extensions_dir(state), id)
+}
+
+/// The folder marketplace backups and restore code reads, without exposing the
+/// install path to the frontend.
+pub(crate) fn marketplace_dir(state: &AppState) -> PathBuf {
+    extensions_dir(state)
+}
+
 fn bad(message: impl std::fmt::Display) -> Response {
     (
         StatusCode::BAD_REQUEST,

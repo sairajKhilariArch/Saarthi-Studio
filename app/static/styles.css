@@ -2051,3 +2051,14 @@ kbd {
   .integration-row { flex-direction: column; }
   .integration-actions { max-width: none; justify-content: flex-start; }
 }
+
+/* Phase 25: marketplace. Reuses the card/list system; only the error tone and
+ * the resource row's second line need a rule of their own. */
+.market-error { color: var(--danger); }
+.market-card .project-menu-main small + small { margin-top: 2px; }
+.market-permissions { color: var(--warn); }
+.market-reason { color: var(--dim); font-style: italic; }
+@media (max-width: 720px) {
+  .market-card { align-items: flex-start; flex-wrap: wrap; }
+  .market-card .project-menu-actions-row { width: 100%; justify-content: flex-start; }
+}

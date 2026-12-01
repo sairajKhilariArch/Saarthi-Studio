@@ -41,7 +41,8 @@ The UI is static files from `app/static/` (`index.html`, `app.js`,
 | `router.rs` | 545 | FreeLLMAPI lifecycle: compose dir/port discovery, ownership file, start/stop/status, stop-only-if-owned on exit |
 | `router_console.rs` | 505 | Admin proxy to the router console with session-token handling and path allowlist |
 | `media.rs` | 461 | Attachment validation/storage/serving, `/api/embeddings` proxy |
-| `skills.rs` | 2429 | `SKILL.md` discovery across 5 roots, frontmatter parse (including `requires`), enable/disable, instruction caps |
+| `skills.rs` | 2588 | `SKILL.md` discovery across 5 roots, frontmatter parse (including `requires`), enable/disable, instruction caps, marketplace validation and the writable user root |
+| `marketplace.rs` | 4100 | Local-first ecosystem registry over SQLite: extension/skill/theme/template/workflow discovery, install/update/rollback with integrity and permission checks, project generation, declarative themes, publisher submissions, admin approval/suspension, reviews/reports and audit. Reuses the existing extension, skill and workflow installers; no second plugin manager |
 | `host_security.rs` | 366 | Transport guardrails: origin checks, body caps, timeouts |
 | `privacy.rs` | 341 | Outbound credential-shape detection and workspace exclusion rules |
 | `terminal.rs` | 318 | Real PTYs (`portable-pty`) — ConPTY on Windows, unix pty elsewhere; SSE streams; resize; close |
@@ -80,6 +81,7 @@ Mounted sub-routers:
 - Media: `POST /api/attachments`, `POST /api/embeddings`, `GET /attachments/:file`
 - Router console: `GET /api/router/console/status`, `POST /login`, `ANY /api/router/console/*path`
 - Agent: run/step routes implemented in `agent.rs` (runs, approve, cancel, steps, diff)
+- Marketplace: `/api/marketplace` catalog/search/recommendations, resource detail and versions, install/uninstall/update/rollback, reviews/reports, installed/history, theme activation, publisher registration/submissions, and token-gated admin approval/moderation (`docs/ECOSYSTEM-MARKETPLACE.md`)
 
 Host API (`host_api.rs`, version `1`): `GET /api/host/v1/health`, `/capabilities`,
 `/models`, `POST /api/host/v1/chat`, plus conversation/message reads. Body cap
@@ -97,6 +99,12 @@ Tables created by `main.rs`/`agent.rs`:
 - `agent_runs(id, conversation_id, status, …)` with statuses
   `running|awaiting_approval|succeeded|failed|cancelled|interrupted`
 - `agent_steps(run_id, seq, action, summary, output, at, checkpoint)`
+- `marketplace_resources`, `marketplace_versions`, `marketplace_publishers`,
+  `marketplace_submissions`, `marketplace_reviews`, `marketplace_reports`,
+  `marketplace_installs`, `marketplace_install_history`, `marketplace_audit`
+  (created by `marketplace::initialize`; ratings/install counts are real rows)
+- Extension, skill and workflow installs still use their existing folders and
+  documents; the marketplace stores only registry, lifecycle and audit metadata
 
 Config lives in `~/.config/free-ai-studio/config.json` (never moved — brand
 string is "Sarthi Studio", internal `free-ai-studio` paths stay).

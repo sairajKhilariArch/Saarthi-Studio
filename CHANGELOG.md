@@ -1,3 +1,14 @@
+## 4.15.0
+
+Local-first ecosystem marketplace over the existing extension, skill, workflow,
+theme and project mechanisms. Discovery, filters, search, recommendations,
+install/uninstall/update/rollback with integrity and compatibility checks,
+permission approval, nine real project templates, declarative themes, local
+publisher submissions with hashed one-time tokens, administrator-token approval
+and moderation, installation-verified reviews, reports and audit history. No
+remote registry, cloud account or invented rating/download data. Tests: 876 Rust
+(875 pass, 1 ignored), 3 CLI, 168 frontend, 45 VS Code, 118 process checks.
+
 ## 4.14.0
 
 ### Colibri local-runtime interoperability

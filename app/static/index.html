@@ -239,6 +239,7 @@
         <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
         <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
         <button id="securityBtn" class="foot-btn" title="Security and compliance"><svg class="icon"><use href="#i-shield"/></svg><span>Security</span></button>
+        <button id="marketplaceBtn" class="foot-btn" title="Ecosystem marketplace"><svg class="icon"><use href="#i-cube"/></svg><span>Market</span></button>
         <button id="performanceBtn" class="foot-btn" title="Performance and resources"><svg class="icon"><use href="#i-chart"/></svg><span>Performance</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
@@ -2519,6 +2520,162 @@
             </div>
           </div>
         </section>
+      </div>
+    </section>
+
+    <section id="marketplaceView" class="view page-view hidden" role="tabpanel" aria-label="Marketplace">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Local-first ecosystem</p>
+          <h1>Marketplace</h1>
+          <p>Discover and install extensions, skills, themes, project templates and workflows from this Studio's real local registry. Nothing here is fetched from a remote service, and every count below is a row in your own database.</p>
+        </header>
+        <div class="stats-grid">
+          <div class="stat-card"><span>Published resources</span><strong id="marketStatPublished">—</strong></div>
+          <div class="stat-card"><span>Installed</span><strong id="marketStatInstalled">—</strong></div>
+          <div class="stat-card"><span>Updates available</span><strong id="marketStatUpdates">—</strong></div>
+          <div class="stat-card"><span>Registry</span><strong id="marketStatRegistry">Local</strong></div>
+        </div>
+        <section class="card form-card" aria-labelledby="marketDiscoverTitle">
+          <h2 class="form-group-title" id="marketDiscoverTitle">Discover</h2>
+          <div class="form-row">
+            <label class="field"><span>Search</span><input id="marketSearch" type="search" placeholder="name, tag, author or description" autocomplete="off"></label>
+            <label class="field"><span>Kind</span>
+              <select id="marketKind">
+                <option value="">Everything</option>
+                <option value="extension">Extensions</option>
+                <option value="skill">Skills</option>
+                <option value="theme">Themes</option>
+                <option value="template">Templates</option>
+                <option value="workflow">Workflows</option>
+                <option value="agent">Agents</option>
+                <option value="mcp">MCP</option>
+                <option value="tool">Tools</option>
+              </select>
+            </label>
+            <label class="field"><span>Sort</span>
+              <select id="marketSort">
+                <option value="recent">Recently updated</option>
+                <option value="popular">Most installed</option>
+                <option value="rating">Highest rated</option>
+                <option value="name">Name</option>
+              </select>
+            </label>
+          </div>
+          <label class="check-row"><input id="marketCompatible" type="checkbox"> Only resources compatible with this build and platform</label>
+          <div class="form-actions">
+            <button id="marketRefresh" class="btn btn-accent btn-small" type="button">Search registry</button>
+            <button id="marketClear" class="btn btn-quiet btn-small" type="button">Clear filters</button>
+          </div>
+          <p id="marketNote" class="muted">Local registry. Search works offline.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="marketFeaturedTitle" id="marketFeaturedSection">
+          <h2 class="form-group-title" id="marketFeaturedTitle">Featured and recommended</h2>
+          <div id="marketFeatured" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="marketResultsTitle">
+          <div class="table-head">
+            <h2 class="form-group-title" id="marketResultsTitle">Resources</h2>
+            <span id="marketCount" class="muted"></span>
+          </div>
+          <div id="marketList" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="marketInstalledTitle">
+          <div class="table-head">
+            <h2 class="form-group-title" id="marketInstalledTitle">Installed in this Studio</h2>
+            <div class="form-actions">
+              <button id="marketInstalledRefresh" class="btn btn-quiet btn-small" type="button">Refresh</button>
+              <button id="marketThemeReset" class="btn btn-quiet btn-small" type="button">Reset community theme</button>
+            </div>
+          </div>
+          <div id="marketInstalledList" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="marketPublishTitle">
+          <h2 class="form-group-title" id="marketPublishTitle">Publish a resource</h2>
+          <p>Publishing is local. A publisher profile receives a token once; submissions require that token, and approval requires the administrator token configured on the server. A manifest passing validation is not a safety review.</p>
+          <p id="marketPublisherState" class="muted"></p>
+          <div class="form-row">
+            <label class="field"><span>Publisher name</span><input id="marketPubName" type="text" placeholder="your-name" autocomplete="off"></label>
+            <label class="field"><span>Display name</span><input id="marketPubDisplay" type="text" placeholder="Your Name" autocomplete="off"></label>
+          </div>
+          <label class="field"><span>Bio</span><input id="marketPubBio" type="text" placeholder="What you build" autocomplete="off"></label>
+          <label class="field"><span>Website (https)</span><input id="marketPubWebsite" type="url" placeholder="https://example.com" autocomplete="off"></label>
+          <div class="form-actions"><button id="marketPubRegister" class="btn btn-quiet btn-small" type="button">Register publisher</button></div>
+
+          <h3 class="section-title">New submission</h3>
+          <div class="form-row">
+            <label class="field"><span>Resource id</span><input id="marketSubmitId" type="text" placeholder="my-theme" autocomplete="off"></label>
+            <label class="field"><span>Kind</span>
+              <select id="marketSubmitKind">
+                <option value="theme">Theme</option>
+                <option value="template">Project template</option>
+                <option value="workflow">Workflow</option>
+                <option value="skill">Skill</option>
+                <option value="extension">Extension</option>
+              </select>
+            </label>
+            <label class="field"><span>Version</span><input id="marketSubmitVersion" type="text" placeholder="1.0.0" autocomplete="off"></label>
+          </div>
+          <div class="form-row">
+            <label class="field"><span>Name</span><input id="marketSubmitName" type="text" placeholder="My resource" autocomplete="off"></label>
+            <label class="field"><span>Category</span><input id="marketSubmitCategory" type="text" placeholder="Themes" autocomplete="off"></label>
+            <label class="field"><span>License</span><input id="marketSubmitLicense" type="text" placeholder="MIT" autocomplete="off"></label>
+          </div>
+          <label class="field"><span>Summary</span><input id="marketSubmitSummary" type="text" placeholder="One line shown in results" autocomplete="off"></label>
+          <label class="field"><span>Description</span><textarea id="marketSubmitDescription" rows="3" placeholder="What it does and when to use it"></textarea></label>
+          <label class="field"><span>Documentation</span><textarea id="marketSubmitDocumentation" rows="3" placeholder="Setup, configuration and usage"></textarea></label>
+          <div class="form-row">
+            <label class="field"><span>Tags (comma separated)</span><input id="marketSubmitTags" type="text" placeholder="review, rust" autocomplete="off"></label>
+            <label class="field"><span>Permissions (comma separated)</span><input id="marketSubmitPermissions" type="text" placeholder="filesystem.read" autocomplete="off"></label>
+          </div>
+          <div class="form-row">
+            <label class="field"><span>Minimum Studio</span><input id="marketSubmitMin" type="text" placeholder="4.15.0" autocomplete="off"></label>
+            <label class="field"><span>Platforms</span><input id="marketSubmitPlatforms" type="text" placeholder="linux,windows,macos" autocomplete="off"></label>
+            <label class="field"><span>Repository (https)</span><input id="marketSubmitRepository" type="url" placeholder="https://github.com/..." autocomplete="off"></label>
+          </div>
+          <label class="field"><span>Source folder (skill or extension only)</span><input id="marketSubmitSource" type="text" placeholder="/absolute/path/to/package" autocomplete="off"></label>
+          <label class="field"><span>Package manifest JSON</span><textarea id="marketSubmitManifest" rows="5" placeholder='{"format":"sarthi.theme","tokens":{"--accent":"#6b7fff"}}'></textarea><small>Theme: tokens. Template: files object. Workflow: workflow object. Skill/extension: optional; the folder manifest is validated and used.</small></label>
+          <label class="field"><span>Release notes</span><textarea id="marketSubmitNotes" rows="2" placeholder="What changed in this version"></textarea></label>
+          <div class="form-actions"><button id="marketSubmit" class="btn btn-accent btn-small" type="button">Save draft</button></div>
+          <p id="marketSubmitNote" class="muted"></p>
+          <h3 class="section-title">Your submissions</h3>
+          <div id="marketSubmissions" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="marketAdminTitle">
+          <h2 class="form-group-title" id="marketAdminTitle">Local administration</h2>
+          <p>These actions are authorized by the server, not by whether this section is visible. Start Studio with <code>FREE_AI_STUDIO_MARKETPLACE_ADMIN</code> set to a private token, then enter it here.</p>
+          <label class="field"><span>Administrator token</span><input id="marketAdminToken" type="password" autocomplete="off"><small>Kept in this browser tab's session only. The server compares it with its environment variable.</small></label>
+          <div class="form-actions">
+            <button id="marketAdminLoad" class="btn btn-accent btn-small" type="button">Load review queue</button>
+            <button id="marketAdminClear" class="btn btn-quiet btn-small" type="button">Forget token</button>
+          </div>
+          <p id="marketAdminNote" class="muted"></p>
+          <h3 class="section-title">Review queue</h3>
+          <div id="marketAdminSubmissions" class="list-block"></div>
+          <h3 class="section-title">Reports</h3>
+          <div id="marketAdminReports" class="list-block"></div>
+          <h3 class="section-title">Audit</h3>
+          <div id="marketAdminAudit" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="marketHistoryTitle">
+          <h2 class="form-group-title" id="marketHistoryTitle">Installation history</h2>
+          <div id="marketHistory" class="list-block"></div>
+        </section>
+      </div>
+      <div id="marketDetailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="marketDetailTitle">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="marketDetailTitle">Resource</h2>
+            <button id="marketDetailClose" class="icon-btn" aria-label="Close resource"><svg class="icon"><use href="#i-close"/></svg></button>
+          </header>
+          <div id="marketDetailBody"></div>
+        </div>
       </div>
     </section>
 

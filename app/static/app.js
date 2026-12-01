@@ -2366,6 +2366,7 @@ const VIEWS = [
   "devops",
   "collaboration",
   "security",
+  "marketplace",
   "performance",
 ];
 
@@ -2404,6 +2405,7 @@ function setView(view) {
   if (view === "devops") void loadDevOps();
   if (view === "collaboration") void loadCollab();
   if (view === "security") void loadSecurity();
+  if (view === "marketplace") void loadMarketplace();
   if (view === "performance") void loadPerformance();
 }
 
@@ -13399,7 +13401,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });
@@ -16285,3 +16287,663 @@ function setupTerminal() {
     }).observe(host);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Phase 25: local-first marketplace                                   */
+/* ------------------------------------------------------------------ */
+
+const MARKET_THEME_TOKENS = [
+  "--bg", "--bg-soft", "--panel", "--surface", "--surface-2", "--surface-3",
+  "--line", "--line-soft", "--line-strong", "--text", "--text-strong", "--dim",
+  "--mute", "--faint", "--accent", "--accent-hover", "--accent-soft",
+  "--accent-border", "--accent-ring", "--accent-shadow", "--accent-ink",
+  "--brand-grad", "--ok", "--ok-soft", "--ok-border", "--ok-ink", "--danger",
+  "--danger-soft", "--danger-border", "--danger-ink", "--warn", "--info",
+  "--code-bg", "--code-ink",
+];
+
+const marketState = {
+  items: [],
+  detail: null,
+  query: "",
+  kind: "",
+  sort: "recent",
+  compatible: false,
+  publisherToken: localStorage.getItem("sarthi-publisher-token") || "",
+  adminToken: typeof sessionStorage === "undefined" ? "" : (sessionStorage.getItem("sarthi-marketplace-admin") || ""),
+};
+
+function marketText(value) {
+  return document.createTextNode(value == null ? "" : String(value));
+}
+
+function marketEl(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.appendChild(marketText(text));
+  return node;
+}
+
+function marketKindLabel(kind) {
+  return ({ extension: "Extension", skill: "Skill", theme: "Theme", template: "Template", workflow: "Workflow", agent: "Agent", mcp: "MCP", tool: "Tool" })[kind] || kind;
+}
+
+function marketRating(item) {
+  const rating = item.rating || {};
+  return rating.count ? `${Number(rating.average).toFixed(2)} (${rating.count})` : "No ratings";
+}
+
+function marketIsCompatible(item) {
+  return item.compatibility && item.compatibility.compatible === true;
+}
+
+function marketNote(message, tone) {
+  const host = $("marketNote");
+  if (!host) return;
+  host.textContent = message || "";
+  host.className = tone === "error" ? "market-error" : "muted";
+}
+
+function applyCommunityTheme(theme) {
+  const root = document.documentElement;
+  MARKET_THEME_TOKENS.forEach((token) => root.style.removeProperty(token));
+  delete root.dataset.communityTheme;
+  if (!theme || !theme.tokens) return;
+  Object.entries(theme.tokens).forEach(([token, value]) => {
+    if (MARKET_THEME_TOKENS.includes(token) && typeof value === "string") {
+      root.style.setProperty(token, value);
+    }
+  });
+  root.dataset.communityTheme = theme.id || "community";
+}
+
+async function loadCommunityTheme() {
+  const result = await api("/api/marketplace/themes/active");
+  if (result.ok) applyCommunityTheme(result.data.theme);
+}
+
+function marketCard(item) {
+  const row = marketEl("div", "project-menu-item market-card");
+  const main = marketEl("span", "project-menu-main");
+  const title = marketEl("strong", "", `${item.name} ${item.version || ""}`.trim());
+  main.appendChild(title);
+  main.appendChild(marketEl("small", "", [item.summary, marketKindLabel(item.kind), marketRating(item), `${item.installs || 0} install(s)`].filter(Boolean).join(" · ")));
+  if (item.permissions && item.permissions.length) {
+    main.appendChild(marketEl("small", "market-permissions", `Can request: ${item.permissions.join(", ")}`));
+  }
+  if (item.reason) main.appendChild(marketEl("small", "market-reason", item.reason));
+  row.appendChild(main);
+
+  const badges = marketEl("span", "project-menu-actions-row");
+  const kind = marketEl("span", `badge ${marketIsCompatible(item) ? "on" : "compat"}`, marketKindLabel(item.kind));
+  kind.title = marketIsCompatible(item) ? "Compatible with this build and platform" : (item.compatibility && item.compatibility.reasons || []).join(" ");
+  badges.appendChild(kind);
+  if (item.builtin) badges.appendChild(marketEl("span", "badge", "built-in"));
+  if (item.installed) badges.appendChild(marketEl("span", "badge", `installed ${item.installedVersion || ""}`));
+  if (item.updateAvailable) badges.appendChild(marketEl("span", "badge compat", "update"));
+  row.appendChild(badges);
+
+  const actions = marketEl("span", "project-menu-actions-row");
+  actions.appendChild(rowButton("Details", () => void openMarketDetail(item.id)));
+  if (!item.installed && marketIsCompatible(item)) {
+    actions.appendChild(rowButton(item.kind === "template" ? "Generate" : "Install", () => void installMarketResource(item)));
+  } else if (item.installed) {
+    actions.appendChild(rowButton("Manage", () => void openMarketDetail(item.id)));
+  }
+  row.appendChild(actions);
+  return row;
+}
+
+function renderMarketCards(host, items, empty) {
+  if (!host) return;
+  host.replaceChildren();
+  if (!items.length) {
+    host.appendChild(pageNote(empty));
+    return;
+  }
+  items.forEach((item) => host.appendChild(marketCard(item)));
+}
+
+async function loadMarketplace() {
+  const query = new URLSearchParams({
+    q: marketState.query,
+    kind: marketState.kind,
+    sort: marketState.sort,
+    compatible: marketState.compatible ? "true" : "false",
+    perPage: "48",
+  });
+  const [home, list, installed, recommendations, history] = await Promise.all([
+    api("/api/marketplace"),
+    api(`/api/marketplace/resources?${query}`),
+    api("/api/marketplace/installed"),
+    api("/api/marketplace/recommendations"),
+    api("/api/marketplace/history"),
+  ]);
+  if (!home.ok) {
+    marketNote(home.data.error || "Could not read the local marketplace.", "error");
+    return;
+  }
+  $("marketStatPublished").textContent = String(home.data.stats?.published ?? 0);
+  $("marketStatInstalled").textContent = String(home.data.stats?.installed ?? 0);
+  $("marketStatUpdates").textContent = String(home.data.stats?.updates ?? 0);
+  $("marketStatRegistry").textContent = home.data.offline ? "Local" : "Remote";
+  const featured = (home.data.featured || []).length ? home.data.featured : (home.data.recent || []);
+  const recommended = recommendations.ok ? (recommendations.data.items || []) : [];
+  const combined = [...featured, ...recommended].filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index).slice(0, 8);
+  renderMarketCards($("marketFeatured"), combined, "No published resources yet.");
+  if (!list.ok) {
+    marketNote(list.data.error || "Search failed.", "error");
+    return;
+  }
+  marketState.items = list.data.items || [];
+  $("marketCount").textContent = `${list.data.total || 0} result(s)`;
+  renderMarketCards($("marketList"), marketState.items, "No resource matches these filters.");
+  renderMarketInstalled(installed.ok ? installed.data.items || [] : []);
+  renderMarketHistory(history.ok ? history.data.items || [] : []);
+  marketNote(home.data.offline ? "Local registry. Search works offline; no account or cloud connection is required." : "Registry loaded.");
+  if (marketState.publisherToken) void loadMarketSubmissions();
+}
+
+function renderMarketInstalled(items) {
+  const host = $("marketInstalledList");
+  if (!host) return;
+  host.replaceChildren();
+  if (!items.length) {
+    host.appendChild(pageNote("Nothing installed from the marketplace yet."));
+    return;
+  }
+  items.forEach((item) => {
+    const row = marketEl("div", "project-menu-item");
+    const main = marketEl("span", "project-menu-main");
+    main.appendChild(marketEl("strong", "", `${item.name || item.id} ${item.installedVersion || ""}`.trim()));
+    main.appendChild(marketEl("small", "", [marketKindLabel(item.kind), item.installPath || "", item.status === "missing-registry-entry" ? "registry entry missing" : ""].filter(Boolean).join(" · ")));
+    row.appendChild(main);
+    const actions = marketEl("span", "project-menu-actions-row");
+    if (item.kind === "theme") actions.appendChild(rowButton("Activate", () => void activateMarketTheme(item.id)));
+    if (item.id) actions.appendChild(rowButton("Details", () => void openMarketDetail(item.id)));
+    row.appendChild(actions);
+    host.appendChild(row);
+  });
+}
+
+function renderMarketHistory(items) {
+  const host = $("marketHistory");
+  if (!host) return;
+  host.replaceChildren();
+  if (!items.length) {
+    host.appendChild(pageNote("No installation history yet."));
+    return;
+  }
+  items.slice(0, 50).forEach((entry) => {
+    const row = marketEl("div", "project-menu-item");
+    const main = marketEl("span", "project-menu-main");
+    main.appendChild(marketEl("strong", "", `${entry.action} ${entry.resourceId || ""} ${entry.version || ""}`.trim()));
+    main.appendChild(marketEl("small", "", `${entry.outcome}${entry.detail ? ` · ${entry.detail}` : ""}`));
+    row.appendChild(main);
+    host.appendChild(row);
+  });
+}
+
+async function installMarketResource(item) {
+  const body = {};
+  if (item.kind === "template") {
+    const name = window.prompt("Folder name for the generated project", item.installId || "my-project");
+    if (!name || !name.trim()) return;
+    body.projectName = name.trim();
+  }
+  marketNote(`Installing ${item.name} from the local registry…`);
+  let result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/install`, { method: "POST", body: JSON.stringify(body) });
+  if (result.status === 409 && result.data.requiresApproval) {
+    const permissions = (result.data.permissions || []).join(", ") || "none listed";
+    if (!window.confirm(`${item.name} requests these permissions:\n\n${permissions}\n\nInstall only if you understand what they allow.`)) return;
+    result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/install`, { method: "POST", body: JSON.stringify({ ...body, approve: true }) });
+  }
+  if (!result.ok) {
+    marketNote(result.data.error || "Install failed.", "error");
+    await loadMarketplace();
+    return;
+  }
+  marketNote(`${item.name} installed.`);
+  if (item.kind === "theme" && window.confirm("Activate this theme now?")) {
+    await activateMarketTheme(item.id, false);
+  }
+  await loadMarketplace();
+  if (marketState.detail && marketState.detail.id === item.id) void openMarketDetail(item.id);
+}
+
+async function activateMarketTheme(id, announce = true) {
+  const result = await api(`/api/marketplace/themes/${encodeURIComponent(id)}/activate`, { method: "POST", body: "{}" });
+  if (!result.ok) {
+    marketNote(result.data.error || "Could not activate the theme.", "error");
+    return;
+  }
+  applyCommunityTheme(result.data.theme);
+  if (announce) marketNote(`Theme ${result.data.theme?.name || id} activated.`);
+}
+
+async function resetMarketTheme() {
+  const result = await api("/api/marketplace/themes/reset", { method: "POST", body: "{}" });
+  if (!result.ok) {
+    marketNote(result.data.error || "Could not reset the theme.", "error");
+    return;
+  }
+  applyCommunityTheme(null);
+  marketNote("Community theme removed. Studio's saved theme is unchanged.");
+}
+
+function marketDetailButton(label, handler) {
+  const button = marketEl("button", "btn btn-quiet btn-small", label);
+  button.type = "button";
+  button.addEventListener("click", handler);
+  return button;
+}
+
+async function openMarketDetail(id) {
+  const result = await api(`/api/marketplace/resources/${encodeURIComponent(id)}`);
+  if (!result.ok) {
+    marketNote(result.data.error || "Could not read that resource.", "error");
+    return;
+  }
+  const item = result.data.resource;
+  marketState.detail = item;
+  const body = $("marketDetailBody");
+  body.replaceChildren();
+  $("marketDetailTitle").textContent = `${item.name} ${item.version || ""}`.trim();
+
+  const facts = marketEl("p");
+  facts.className = "muted";
+  facts.textContent = [
+    `${marketKindLabel(item.kind)} · ${item.publisher}${item.publisherVerified ? " (verified locally)" : ""}`,
+    item.category,
+    `${item.installs || 0} install(s)`,
+    marketRating(item),
+    `security: ${item.securityStatus || "unreviewed"}`,
+  ].filter(Boolean).join(" · ");
+  body.appendChild(facts);
+  if (item.summary) body.appendChild(marketEl("p", "", item.summary));
+  if (item.description) body.appendChild(marketEl("p", "", item.description));
+  if (item.documentation) {
+    body.appendChild(marketEl("h3", "section-title", "Documentation"));
+    body.appendChild(marketEl("p", "", item.documentation));
+  }
+  body.appendChild(marketEl("h3", "section-title", "Compatibility"));
+  const compatibility = item.compatibility || {};
+  body.appendChild(marketEl("p", marketIsCompatible(item) ? "" : "market-error", marketIsCompatible(item) ? `Compatible with Studio ${compatibility.studioVersion || ""} on ${compatibility.platform || "this platform"}.` : (compatibility.reasons || []).join(" ")));
+  body.appendChild(marketEl("h3", "section-title", "Permissions"));
+  body.appendChild(marketEl("p", "", item.permissions && item.permissions.length ? item.permissions.join(", ") : "No permissions declared."));
+  if (item.dependencies && item.dependencies.length) {
+    body.appendChild(marketEl("h3", "section-title", "Dependencies"));
+    body.appendChild(marketEl("p", "", item.dependencies.join(", ")));
+  }
+  if (item.license) body.appendChild(marketEl("p", "muted", `License: ${item.license}`));
+
+  const actions = marketEl("div", "form-actions");
+  if (item.installed) {
+    actions.appendChild(marketDetailButton("Uninstall", async () => {
+      if (!window.confirm(`Remove ${item.name}? Generated project files are never deleted automatically.`)) return;
+      const result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/uninstall`, { method: "POST", body: "{}" });
+      if (!result.ok) return marketNote(result.data.error || "Uninstall failed.", "error");
+      marketNote(`${item.name} removed.`);
+      await loadMarketplace();
+      $("marketDetailModal").classList.add("hidden");
+    }));
+    if (item.kind === "theme") actions.appendChild(marketDetailButton("Activate theme", () => void activateMarketTheme(item.id)));
+  } else if (marketIsCompatible(item)) {
+    actions.appendChild(marketDetailButton(item.kind === "template" ? "Generate project" : "Install", () => void installMarketResource(item)));
+  } else {
+    actions.appendChild(marketEl("span", "market-error", "This resource cannot be installed on this build."));
+  }
+  if (marketState.adminToken) {
+    actions.appendChild(marketDetailButton(item.status === "suspended" ? "Resume" : "Suspend", async () => {
+      const suspended = item.status !== "suspended";
+      const reason = suspended ? window.prompt("Reason for suspension", "Local administrator action") : "";
+      if (suspended && reason === null) return;
+      const result = await api(`/api/marketplace/admin/resources/${encodeURIComponent(item.id)}/suspend`, { method: "POST", headers: { "x-saarthi-marketplace-admin": marketState.adminToken }, body: JSON.stringify({ suspended, reason: reason || "" }) });
+      if (!result.ok) return marketNote(result.data.error || "Moderation failed.", "error");
+      marketNote(suspended ? "Resource suspended." : "Resource resumed.");
+      await loadMarketplace();
+      void openMarketDetail(item.id);
+    }));
+  }
+  body.appendChild(actions);
+
+  const versions = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/versions`);
+  if (versions.ok && versions.data.items?.length) {
+    body.appendChild(marketEl("h3", "section-title", "Versions"));
+    const select = marketEl("select");
+    versions.data.items.forEach((version) => {
+      const option = marketEl("option", "", `${version.version} ${version.status === "published" ? "" : `(${version.status})`} ${version.notes || ""}`.trim());
+      option.value = version.version;
+      select.appendChild(option);
+    });
+    const row = marketEl("div", "form-row");
+    row.appendChild(select);
+    const controls = marketEl("div", "form-actions");
+    if (item.installed) {
+      controls.appendChild(marketDetailButton("Update to selected", () => void moveMarketVersion(item, select.value, false)));
+      controls.appendChild(marketDetailButton("Rollback to selected", () => void moveMarketVersion(item, select.value, true)));
+    }
+    row.appendChild(controls);
+    body.appendChild(row);
+  }
+
+  if (item.installed) {
+    body.appendChild(marketEl("h3", "section-title", "Review this resource"));
+    if (item.myReview) {
+      body.appendChild(marketEl("p", "muted", "You already reviewed this resource. Saving again edits that review."));
+    }
+    const rating = marketEl("select");
+    [5, 4, 3, 2, 1].forEach((value) => {
+      const option = marketEl("option", "", `${value} star${value === 1 ? "" : "s"}`);
+      option.value = String(value);
+      if (item.myReview && Number(item.myReview.rating) === value) option.selected = true;
+      rating.appendChild(option);
+    });
+    const title = marketEl("input");
+    title.type = "text";
+    title.placeholder = "Short title (optional)";
+    title.value = item.myReview?.title || "";
+    const text = marketEl("textarea");
+    text.rows = 3;
+    text.placeholder = "What worked, what did not, and what you verified.";
+    text.value = item.myReview?.body || "";
+    const reviewRow = marketEl("div", "form-row");
+    reviewRow.append(rating, title);
+    body.append(reviewRow, text);
+    const reviewActions = marketEl("div", "form-actions");
+    reviewActions.appendChild(marketDetailButton("Save review", async () => {
+      const result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/reviews`, { method: "POST", body: JSON.stringify({ rating: Number(rating.value), title: title.value, body: text.value }) });
+      if (!result.ok) return marketNote(result.data.error || "Review was not saved.", "error");
+      marketNote("Review saved locally.");
+      void openMarketDetail(item.id);
+    }));
+    reviewActions.appendChild(marketDetailButton("Report resource", async () => {
+      const reason = window.prompt("Reason (for example: malicious, broken, misleading)", "broken");
+      if (!reason) return;
+      const details = window.prompt("Details for the administrator", "") || "";
+      const result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/reports`, { method: "POST", body: JSON.stringify({ reason, details }) });
+      if (!result.ok) return marketNote(result.data.error || "Report failed.", "error");
+      marketNote("Report recorded for local administrator review.");
+    }));
+    body.appendChild(reviewActions);
+  }
+
+  if (item.reviews && item.reviews.length) {
+    body.appendChild(marketEl("h3", "section-title", "Reviews"));
+    item.reviews.forEach((review) => {
+      const row = marketEl("div", "project-menu-item");
+      const main = marketEl("span", "project-menu-main");
+      main.appendChild(marketEl("strong", "", `${review.rating}/5 ${review.title || ""}`.trim()));
+      main.appendChild(marketEl("small", "", `${review.verified ? "verified installation" : "unverified"} · ${review.body}`));
+      if (review.publisherResponse) main.appendChild(marketEl("small", "muted", `Publisher: ${review.publisherResponse}`));
+      row.appendChild(main);
+      body.appendChild(row);
+    });
+  }
+  $("marketDetailModal").classList.remove("hidden");
+}
+
+async function moveMarketVersion(item, version, rollback) {
+  if (!version || !window.confirm(`${rollback ? "Roll back" : "Update"} ${item.name} to ${version}? The previous installed files are backed up first.`)) return;
+  const path = rollback ? "rollback" : "update";
+  let result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/${path}`, { method: "POST", body: JSON.stringify({ version }) });
+  if (result.status === 409 && result.data.requiresApproval) {
+    if (!window.confirm(`Permissions requested: ${(result.data.permissions || []).join(", ")}`)) return;
+    result = await api(`/api/marketplace/resources/${encodeURIComponent(item.id)}/${path}`, { method: "POST", body: JSON.stringify({ version, approve: true }) });
+  }
+  if (!result.ok) {
+    marketNote(result.data.error || "Version change failed.", "error");
+    await loadMarketplace();
+    return;
+  }
+  marketNote(`${item.name} is now ${version}.`);
+  await loadMarketplace();
+  void openMarketDetail(item.id);
+}
+
+function marketPublisherNote(text, tone) {
+  const host = $("marketPublisherState");
+  if (!host) return;
+  host.textContent = text;
+  host.className = tone === "error" ? "market-error" : "muted";
+}
+
+async function registerMarketPublisher() {
+  const result = await api("/api/marketplace/publisher/register", { method: "POST", body: JSON.stringify({
+    name: $("marketPubName").value,
+    displayName: $("marketPubDisplay").value,
+    bio: $("marketPubBio").value,
+    website: $("marketPubWebsite").value,
+  }) });
+  if (!result.ok) return marketPublisherNote(result.data.error || "Registration failed.", "error");
+  marketState.publisherToken = result.data.token || "";
+  localStorage.setItem("sarthi-publisher-token", marketState.publisherToken);
+  marketPublisherNote(`Publisher ${result.data.publisher.name} registered. This token is shown once and kept in this browser: ${result.data.token}`);
+  await loadMarketSubmissions();
+}
+
+async function loadMarketSubmissions() {
+  const host = $("marketSubmissions");
+  if (!host || !marketState.publisherToken) return;
+  const result = await api("/api/marketplace/publisher/submissions", { headers: { "x-saarthi-publisher-token": marketState.publisherToken } });
+  host.replaceChildren();
+  if (!result.ok) {
+    host.appendChild(pageNote(result.data.error || "Could not read submissions."));
+    return;
+  }
+  if (!result.data.items?.length) {
+    host.appendChild(pageNote("No submissions yet."));
+    return;
+  }
+  result.data.items.forEach((submission) => {
+    const row = marketEl("div", "project-menu-item");
+    const main = marketEl("span", "project-menu-main");
+    const title = `${submission.name || submission.resourceId} ${submission.version}`;
+    main.appendChild(marketEl("strong", "", title));
+    main.appendChild(marketEl("small", "", `${submission.status}${submission.reviewNote ? ` · ${submission.reviewNote}` : ""}`));
+    const warnings = submission.validation?.warnings || [];
+    if (warnings.length) main.appendChild(marketEl("small", "muted", warnings.join(" ")));
+    row.appendChild(main);
+    const actions = marketEl("span", "project-menu-actions-row");
+    actions.appendChild(marketEl("span", `badge ${submission.status === "approved" ? "on" : "compat"}`, submission.status));
+    if (submission.status === "draft" || submission.status === "rejected") {
+      actions.appendChild(rowButton("Submit for review", async () => {
+        const response = await api(`/api/marketplace/submissions/${encodeURIComponent(submission.id)}/submit`, { method: "POST", headers: { "x-saarthi-publisher-token": marketState.publisherToken }, body: "{}" });
+        marketSubmitNote(response.ok ? "Submitted for local administrator review." : (response.data.error || "Could not submit."), !response.ok);
+        await loadMarketSubmissions();
+        await loadMarketplace();
+      }));
+    }
+    row.appendChild(actions);
+    host.appendChild(row);
+  });
+}
+
+function marketSubmitNote(text, isError) {
+  const host = $("marketSubmitNote");
+  if (!host) return;
+  host.textContent = text || "";
+  host.className = isError ? "market-error" : "muted";
+}
+
+async function submitMarketResource() {
+  if (!marketState.publisherToken) return marketSubmitNote("Register a publisher first; submission requires its token.", true);
+  let manifest = {};
+  const raw = $("marketSubmitManifest").value.trim();
+  if (raw) {
+    try {
+      manifest = JSON.parse(raw);
+    } catch (error) {
+      return marketSubmitNote(`Manifest is not valid JSON: ${error.message}`, true);
+    }
+  }
+  const split = (value) => value.split(",").map((item) => item.trim()).filter(Boolean);
+  const body = {
+    id: $("marketSubmitId").value.trim(),
+    kind: $("marketSubmitKind").value,
+    name: $("marketSubmitName").value.trim(),
+    summary: $("marketSubmitSummary").value.trim(),
+    description: $("marketSubmitDescription").value.trim(),
+    documentation: $("marketSubmitDocumentation").value.trim(),
+    version: $("marketSubmitVersion").value.trim(),
+    category: $("marketSubmitCategory").value.trim(),
+    license: $("marketSubmitLicense").value.trim(),
+    tags: split($("marketSubmitTags").value),
+    permissions: split($("marketSubmitPermissions").value),
+    minStudio: $("marketSubmitMin").value.trim(),
+    platforms: split($("marketSubmitPlatforms").value),
+    repository: $("marketSubmitRepository").value.trim(),
+    source: $("marketSubmitSource").value.trim(),
+    manifest,
+    releaseNotes: $("marketSubmitNotes").value.trim(),
+  };
+  const result = await api("/api/marketplace/submissions", { method: "POST", headers: { "x-saarthi-publisher-token": marketState.publisherToken }, body: JSON.stringify(body) });
+  if (!result.ok) {
+    const errors = result.data.errors ? ` ${result.data.errors.join(" ")}` : "";
+    return marketSubmitNote(`${result.data.error || "Submission failed."}${errors}`, true);
+  }
+  marketSubmitNote(`Draft ${result.data.submission.version} saved. Use Submit for review when it is ready. Warnings: ${(result.data.submission.validation.warnings || []).join(" ") || "none"}.`);
+  await loadMarketSubmissions();
+}
+
+function marketAdminHeaders() {
+  return { "x-saarthi-marketplace-admin": marketState.adminToken };
+}
+
+async function loadMarketAdmin() {
+  if (!marketState.adminToken) {
+    $("marketAdminNote").textContent = "Enter the administrator token configured on the server.";
+    return;
+  }
+  const [queue, reports, audit] = await Promise.all([
+    api("/api/marketplace/publisher/submissions", { headers: marketAdminHeaders() }),
+    api("/api/marketplace/admin/reports", { headers: marketAdminHeaders() }),
+    api("/api/marketplace/admin/audit", { headers: marketAdminHeaders() }),
+  ]);
+  if (!queue.ok) {
+    $("marketAdminNote").textContent = queue.data.error || "Administrator request refused.";
+    $("marketAdminNote").className = "market-error";
+    return;
+  }
+  $("marketAdminNote").textContent = "Administrator token accepted for this tab.";
+  $("marketAdminNote").className = "muted";
+  renderMarketAdminQueue(queue.data.items || []);
+  renderMarketAdminReports(reports.ok ? reports.data.items || [] : []);
+  renderMarketAdminAudit(audit.ok ? audit.data.items || [] : []);
+}
+
+function renderMarketAdminQueue(items) {
+  const host = $("marketAdminSubmissions");
+  host.replaceChildren();
+  if (!items.length) return host.appendChild(pageNote("No submissions."));
+  items.forEach((submission) => {
+    const row = marketEl("div", "project-menu-item");
+    const main = marketEl("span", "project-menu-main");
+    main.appendChild(marketEl("strong", "", `${submission.name || submission.resourceId} ${submission.version}`));
+    main.appendChild(marketEl("small", "", `${submission.publisher} · ${submission.status}${submission.reviewNote ? ` · ${submission.reviewNote}` : ""}`));
+    row.appendChild(main);
+    const actions = marketEl("span", "project-menu-actions-row");
+    if (submission.status === "pending_review") {
+      actions.appendChild(rowButton("Approve", async () => {
+        const note = window.prompt("Approval note (optional)", "") || "";
+        const result = await api(`/api/marketplace/submissions/${encodeURIComponent(submission.id)}/approve`, { method: "POST", headers: marketAdminHeaders(), body: JSON.stringify({ note }) });
+        $("marketAdminNote").textContent = result.ok ? "Approved and published." : (result.data.error || "Approval failed.");
+        $("marketAdminNote").className = result.ok ? "muted" : "market-error";
+        await loadMarketAdmin();
+        await loadMarketplace();
+      }));
+      actions.appendChild(rowButton("Reject", async () => {
+        const note = window.prompt("Reason for rejection (required)", "");
+        if (!note) return;
+        const result = await api(`/api/marketplace/submissions/${encodeURIComponent(submission.id)}/reject`, { method: "POST", headers: marketAdminHeaders(), body: JSON.stringify({ note }) });
+        $("marketAdminNote").textContent = result.ok ? "Rejected with a note." : (result.data.error || "Rejection failed.");
+        $("marketAdminNote").className = result.ok ? "muted" : "market-error";
+        await loadMarketAdmin();
+      }));
+    }
+    row.appendChild(actions);
+    host.appendChild(row);
+  });
+}
+
+function renderMarketAdminReports(items) {
+  const host = $("marketAdminReports");
+  host.replaceChildren();
+  if (!items.length) return host.appendChild(pageNote("No reports."));
+  items.forEach((report) => {
+    const row = marketEl("div", "project-menu-item");
+    const main = marketEl("span", "project-menu-main");
+    main.appendChild(marketEl("strong", "", `${report.reason} · ${report.resourceName || report.resourceId}`));
+    main.appendChild(marketEl("small", "", `${report.status} · ${report.details || "no details"}`));
+    row.appendChild(main);
+    const actions = marketEl("span", "project-menu-actions-row");
+    if (report.status === "open") actions.appendChild(rowButton("Resolve", async () => {
+      const result = await api(`/api/marketplace/admin/reports/${encodeURIComponent(report.id)}/resolve`, { method: "POST", headers: marketAdminHeaders(), body: "{}" });
+      $("marketAdminNote").textContent = result.ok ? "Report resolved." : (result.data.error || "Could not resolve.");
+      await loadMarketAdmin();
+    }));
+    row.appendChild(actions);
+    host.appendChild(row);
+  });
+}
+
+function renderMarketAdminAudit(items) {
+  const host = $("marketAdminAudit");
+  host.replaceChildren();
+  if (!items.length) return host.appendChild(pageNote("No audit entries."));
+  items.slice(0, 60).forEach((entry) => {
+    const row = marketEl("div", "project-menu-item");
+    const main = marketEl("span", "project-menu-main");
+    main.appendChild(marketEl("strong", "", `${entry.action} · ${entry.actor}`));
+    main.appendChild(marketEl("small", "", `${entry.resourceId || ""} ${entry.detail || ""}`.trim()));
+    row.appendChild(main);
+    host.appendChild(row);
+  });
+}
+
+function setupMarketplace() {
+  if (!$("marketplaceView")) return;
+  $("marketRefresh").addEventListener("click", () => {
+    marketState.query = $("marketSearch").value.trim();
+    marketState.kind = $("marketKind").value;
+    marketState.sort = $("marketSort").value;
+    marketState.compatible = $("marketCompatible").checked;
+    void loadMarketplace();
+  });
+  $("marketClear").addEventListener("click", () => {
+    $("marketSearch").value = "";
+    $("marketKind").value = "";
+    $("marketSort").value = "recent";
+    $("marketCompatible").checked = false;
+    marketState.query = "";
+    marketState.kind = "";
+    marketState.sort = "recent";
+    marketState.compatible = false;
+    void loadMarketplace();
+  });
+  $("marketSearch").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") $("marketRefresh").click();
+  });
+  $("marketInstalledRefresh").addEventListener("click", () => void loadMarketplace());
+  $("marketDetailClose").addEventListener("click", () => $("marketDetailModal").classList.add("hidden"));
+  $("marketPubRegister").addEventListener("click", () => void registerMarketPublisher());
+  $("marketSubmit").addEventListener("click", () => void submitMarketResource());
+  $("marketAdminToken").value = marketState.adminToken;
+  $("marketAdminToken").addEventListener("change", () => {
+    marketState.adminToken = $("marketAdminToken").value.trim();
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem("sarthi-marketplace-admin", marketState.adminToken);
+  });
+  $("marketAdminLoad").addEventListener("click", () => void loadMarketAdmin());
+  $("marketAdminClear").addEventListener("click", () => {
+    marketState.adminToken = "";
+    $("marketAdminToken").value = "";
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("sarthi-marketplace-admin");
+    $("marketAdminNote").textContent = "Administrator token forgotten.";
+  });
+  $("marketThemeReset")?.addEventListener("click", () => void resetMarketTheme());
+  marketPublisherNote(marketState.publisherToken ? "A publisher token is saved in this browser. Submissions are authorized by that token." : "No publisher token yet. Register a profile to publish.");
+  void loadMarketplace();
+  void loadCommunityTheme();
+}
+
+setupMarketplace();

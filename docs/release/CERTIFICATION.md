@@ -1,4 +1,4 @@
-# Release certification — Sarthi Studio 4.14.0
+# Release certification — Sarthi Studio 4.15.0
 
 **Status: BLOCKED — not certified for public release.**
 This report records what was executed on the development machine. It is not a
@@ -8,8 +8,8 @@ third-party certification and it does not approve a release.
 
 | Field | Value |
 |---|---|
-| Application version | 4.14.0 |
-| Source revision | Phase 23/24 plus Colibri commit on top of `1d2b1a1` |
+| Application version | 4.15.0 |
+| Source revision | Phase 25 marketplace and tests on top of `798c93d` |
 | Report date | 2026-12-01 (UTC) |
 | Operating system | Linux 7.3.5-arch1-1, x86_64 |
 | Rust | `rustc 1.102.0-nightly (59cbdee2e 2026-11-17)` |
@@ -31,7 +31,7 @@ exists.
 
 | Subsystem | Classification | Evidence / limitation |
 |---|---|---|
-| AI chat and conversations | Implemented and verified | Rust route/persistence tests and 98-check process run: create, chat, stream, stop, stored reply, delete, restart and reopen |
+| AI chat and conversations | Implemented and verified | Rust route/persistence tests and 118-check process run: create, chat, stream, stop, stored reply, delete, restart and reopen |
 | AI providers and model routing | Implemented and verified against mocks | Provider, fallback, breaker, context, usage and router tests; the process run uses a deterministic OpenAI-compatible mock. Real external providers were not contacted |
 | Local runtime — Ollama | Implemented and verified against a loopback fixture | Native `/api/version`, `/api/tags`, `/api/show`, `/api/chat` and embedding paths are covered by unit fixtures. No real Ollama installation was queried in this run |
 | Local runtime — Colibri | Implemented and verified against a loopback fixture | `/v1/models` detection, `/v1/chat/completions` blocking chat, SSE streaming and usage frames are covered by 5 new Rust tests. A real Colibri model (hundreds of GB) was not downloaded on this host, so real-runtime behavior remains unverified |
@@ -48,7 +48,8 @@ exists.
 | DevOps and deployment | Implemented and verified locally | Pipeline DAG, stages, artifacts, environments, rollback, health and release-preparation tests pass. Cloud/remote deployment is explicitly unsupported |
 | Release and installer tooling | Partially verified | Version matrix, 14-asset contract, SBOM/manifest/checksums, release gate fixtures, Linux metadata, `.deb` asset list and macOS bundle packager pass. Windows MSI was skipped (no WiX/msiexec); no real install/upgrade/uninstall was run |
 | Integration connectors (REST, webhook, SQLite, Git platforms) | Implemented and verified against loopback | 22 process checks cover registration, status, approval, real HTTP, HMAC signing, event delivery, replay rejection and read-only SQLite. Real GitHub/GitLab/Bitbucket accounts remain unverified |
-| Mobile/VS Code clients | Implemented; build and unit evidence only | VS Code suite passes 45 tests; Android JVM/instrumentation suites are in CI. No APK, emulator or VS Code extension was installed on this host |
+| Marketplace and ecosystem | Implemented and verified as a local registry | 9 Rust tests and 20 process checks cover seeded discovery, search/filter, installs for extension/skill/theme/template/workflow, generated Rust files that separately pass `cargo check`, update/rollback restoration, integrity digests, compatibility, permission approval, installation-gated reviews, publisher token ownership, administrator-token approval/suspension, report resolution and traversal rejection. Agents/MCP/tools are catalog-only; no remote registry, signature or cross-platform runtime was verified |
+| Mobile/VS Code clients | Implemented; build and unit evidence only | VS Code suite passes 45 tests; Android JVM/instrumentation suites are in CI. No APK, emulator or VS Code extension was installed on this host. Neither client renders the Phase 25 marketplace UI |
 
 No subsystem was observed to be **Broken** or **Missing** in the executed suites.
 Items marked unverified are release blockers only where named in Gate 4, Gate 6 or
@@ -56,6 +57,11 @@ the security review.
 
 ## Tests added and modified
 
+- `app/src/marketplace.rs` — 9 tests for schema/seed integrity, version and
+  platform compatibility, theme-token safety, real template generation,
+  traversal rejection, permission approval, package digests and safe ids.
+- `scripts/ci/test-e2e.sh` — 20 marketplace checks against the real headless
+  binary and scratch home, including publisher and administrator authorization.
 - `app/src/local.rs` — 5 new tests for Colibri detection, non-streaming fallback,
   streaming SSE fallback, frame translation and endpoint normalization.
 - `app/static/tests/app.test.js` — 1 new test for the Colibri provider preset.
@@ -93,14 +99,14 @@ proof and Gate 6 names it as missing evidence.
 |---|---|
 | `cargo fmt --check` | Pass |
 | `cargo clippy --locked --all-targets -- -D warnings` | Pass |
-| Rust tests | 867 tests: 866 passed, 1 ignored; 3 CLI tests passed |
+| Rust tests | 876 tests: 875 passed, 1 ignored; 3 CLI tests passed |
 | Frontend Node tests | 168 passed |
 | VS Code extension | 45 passed |
-| Process end-to-end | 98 passed, 0 failed |
+| Process end-to-end | 118 passed, 0 failed |
 | Security repository gate | Pass |
 | RustSec audit | 0 vulnerabilities; 5 warnings reviewed |
-| Version matrix | Consistent: desktop 4.14.0, Android 1.52.0/62, VSIX 2.6.1, website 0.5.2 |
-| Release contract | Pass for 4.14.0: 14 assets |
+| Version matrix | Desktop version is 4.15.0; Android, VSIX and website retain their independent lines |
+| Release contract | Not re-run against a published 4.15.0 release; no release was created |
 | Release metadata/checksums | 8 checks passed |
 | Release/audit/contract fixtures | 27 checks passed |
 | Artifact-gate fixtures | 12 checks passed |
@@ -117,8 +123,8 @@ proof and Gate 6 names it as missing evidence.
 No line or branch coverage percentage is reported. `cargo-llvm-cov`, `llvm-cov`,
 `cargo-tarpaulin` and equivalent instrumentation are not installed, and the suite
 was not run under an instrumented build. What is measured is test inventory and
-executed path evidence: 867 Rust tests, 3 CLI tests, 168 frontend tests, 45 VS Code
-tests and 98 process checks. File-level test mapping in the quality module is not
+executed path evidence: 876 Rust tests, 3 CLI tests, 168 frontend tests, 45 VS Code
+tests and 118 process checks. File-level test mapping in the quality module is not
 line coverage and is not substituted for it.
 
 ## AI, agent and integration results
@@ -174,7 +180,7 @@ under its original conditions.
 
 | Target | Build | Runtime |
 |---|---|---|
-| Linux x86_64 | Debug binary built and used; release package not built here | **Verified**: 98-check process run on this host |
+| Linux x86_64 | Debug binary built and used; release package not built here | **Verified**: 118-check process run on this host |
 | Windows x86_64 | CI workflow exists; no Windows build observed in this run | **Unverified** |
 | macOS universal | Packager regression passes on Linux; no macOS binary built/run here | **Unverified** |
 | Android | CI workflow exists; no Gradle/emulator run here | **Unverified** |
@@ -208,7 +214,7 @@ No workflow was weakened, and no release was published.
 
 | Gate | Status | Reason |
 |---|---|---|
-| Gate 1 — Functional correctness | **PASS** | Rust, frontend, VS Code and 98 process checks pass |
+| Gate 1 — Functional correctness | **PASS** | Rust, frontend, VS Code and 118 process checks pass |
 | Gate 2 — Security | **PASS** | Repository gate, clippy and RustSec pass with 0 vulnerabilities; five warnings documented, owner sign-off pending |
 | Gate 3 — Performance | **PASS** | Recorded baseline, second benchmark, non-empty comparison and 0 regressions; same-host evidence only |
 | Gate 4 — Compatibility | **UNVERIFIED** | Linux runtime verified; Windows/macOS/Android runtime and release builds absent |
@@ -237,7 +243,7 @@ Overall: **BLOCKED**. The evaluator exits non-zero for this evidence.
 
 ## Recommendation
 
-Do not publish 4.14.0 as a certified release. The functional, security,
+Do not publish 4.15.0 as a certified release. The functional, security,
 data-integrity and measured performance gates pass, and Colibri is now implemented
 rather than missing. The platform-runtime, signing, MSI and formal warning-acceptance
 blockers are real. Complete the platform CI matrix, sign the artifacts, obtain owner

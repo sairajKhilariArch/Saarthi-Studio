@@ -63,6 +63,7 @@ mod intel;
 mod keychain;
 mod local;
 mod lsp;
+mod marketplace;
 mod mcp;
 mod mcp_oauth;
 mod media;
@@ -616,6 +617,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     security::initialize(conn).map_err(|error| format!("security tables: {error}"))?;
     performance::initialize(conn).map_err(|error| format!("performance tables: {error}"))?;
     integrations::initialize(conn).map_err(|error| format!("integration tables: {error}"))?;
+    marketplace::initialize(conn).map_err(|error| format!("marketplace tables: {error}"))?;
     performance::mark_process_start();
     migrate_message_attachments(conn).map_err(|error| format!("message attachments: {error}"))?;
     migrate_message_index(conn).map_err(|error| format!("message index: {error}"))
@@ -5382,6 +5384,12 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         .route(
             "/api/crew-templates/:name/delete",
             post(delete_crew_template),
+        )
+        .merge(
+            marketplace::router().route_layer(middleware::from_fn_with_state(
+                workspace::LocalOriginGuard::new(port),
+                workspace::guard_local_origin,
+            )),
         )
         .merge(skills::router().route_layer(middleware::from_fn_with_state(
             workspace::LocalOriginGuard::new(port),

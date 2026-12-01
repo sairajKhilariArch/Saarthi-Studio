@@ -1084,6 +1084,38 @@ fn writable_root(state: &AppState) -> Option<PathBuf> {
         .map(|(_, path)| path)
 }
 
+/// Marketplace bridge: validate a skill folder before copying it. The same
+/// parser that discovers installed skills is used, so a marketplace listing
+/// cannot describe a malformed `SKILL.md` as installable.
+pub(crate) fn marketplace_validate(source: &FsPath) -> Result<Value, String> {
+    let folder = source
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if folder.trim().is_empty() {
+        return Err("The skill folder has no name.".to_string());
+    }
+    let text = fs::read_to_string(source.join(MANIFEST))
+        .map_err(|_| "The folder has no readable SKILL.md.".to_string())?;
+    let skill = parse_text(&folder, &text, "user");
+    if let Some(error) = skill.error {
+        return Err(error);
+    }
+    Ok(json!({
+        "id": skill.id,
+        "name": skill.name,
+        "version": skill.version,
+        "description": skill.description,
+        "permissions": skill.permissions,
+        "requiresStudio": skill.requires,
+    }))
+}
+
+/// The only skill root Studio may write to.
+pub(crate) fn marketplace_user_root(state: &AppState) -> Option<PathBuf> {
+    writable_root(state)
+}
+
 fn folder_of(skill: &Skill) -> Option<PathBuf> {
     PathBuf::from(&skill.path).parent().map(FsPath::to_path_buf)
 }

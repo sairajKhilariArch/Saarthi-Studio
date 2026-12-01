@@ -1301,16 +1301,11 @@ pub(crate) async fn export(
         .into_response()
 }
 
-pub(crate) async fn import_graph(
-    State(state): State<AppState>,
-    Json(input): Json<Value>,
-) -> Response {
-    let document = input.get("workflow").cloned().unwrap_or(input);
-    let parsed = match parse_import(&document) {
-        Ok(parsed) => parsed,
-        Err(error) => return bad(error),
-    };
-    let mut workflows = load(&state);
+/// Marketplace bridge: the same validation and storage path as the import
+/// route, so a packaged workflow cannot bypass the graph rules.
+pub(crate) fn import_value(state: &AppState, document: &Value) -> Result<Value, String> {
+    let parsed = parse_import(document)?;
+    let mut workflows = load(state);
     let workflow = Workflow {
         id: uuid::Uuid::new_v4().to_string(),
         name: unique_name(&parsed.name, &workflows),
@@ -1323,10 +1318,45 @@ pub(crate) async fn import_graph(
     };
     workflows.push(workflow.clone());
     workflows.sort_by_key(|workflow| workflow.name.to_lowercase());
-    if let Err(error) = store(&state, &workflows) {
-        return server_error(error);
+    store(state, &workflows)?;
+    Ok(workflow_json(state, &workflow))
+}
+
+/// Marketplace bridge: export one workflow in the same shape the export route
+/// writes, so an update can restore the exact previous document on failure.
+pub(crate) fn export_value(state: &AppState, id: &str) -> Option<Value> {
+    load(state)
+        .iter()
+        .find(|workflow| workflow.id == id)
+        .map(export_document)
+}
+
+pub(crate) fn remove_value(state: &AppState, id: &str) -> Result<(), String> {
+    let mut workflows = load(state);
+    let before = workflows.len();
+    workflows.retain(|workflow| workflow.id != id);
+    if workflows.len() == before {
+        return Err("No such workflow.".to_string());
     }
-    ok(json!({ "ok": true, "workflow": workflow_json(&state, &workflow) }))
+    store(state, &workflows)?;
+    if let Ok(conn) = crate::open_db(&state.database_path) {
+        let _ = conn.execute(
+            "DELETE FROM workflow_schedule_claims WHERE workflow_id=?1",
+            [id],
+        );
+    }
+    Ok(())
+}
+
+pub(crate) async fn import_graph(
+    State(state): State<AppState>,
+    Json(input): Json<Value>,
+) -> Response {
+    let document = input.get("workflow").cloned().unwrap_or(input);
+    match import_value(&state, &document) {
+        Ok(workflow) => ok(json!({ "ok": true, "workflow": workflow })),
+        Err(error) => bad(error),
+    }
 }
 
 fn clipped(value: Option<&str>, max: usize) -> String {

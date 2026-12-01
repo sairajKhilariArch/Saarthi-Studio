@@ -1,6 +1,6 @@
 [package]
 name = "free-ai-studio"
-version = "4.14.0"
+version = "4.15.0"
 edition = "2021"
 rust-version = "1.80"
 description = "Sarthi Studio — local-first AI chat and coding workspace for FreeLLMAPI"
@@ -108,6 +108,8 @@ assets = [
     ["static/skills/code-review/SKILL.md", "usr/share/sarthi-studio/static/skills/code-review/SKILL.md", "644"],
     ["static/skills/debug/SKILL.md", "usr/share/sarthi-studio/static/skills/debug/SKILL.md", "644"],
     ["static/skills/tests/SKILL.md", "usr/share/sarthi-studio/static/skills/tests/SKILL.md", "644"],
+    ["static/marketplace/hello-panel/manifest.json", "usr/share/sarthi-studio/static/marketplace/hello-panel/manifest.json", "644"],
+    ["static/marketplace/hello-panel/panel.html", "usr/share/sarthi-studio/static/marketplace/hello-panel/panel.html", "644"],
     # The desktop entry and its AppStream metadata carry the reverse-DNS name:
     # appstreamcli rejects a non-RDNS component ID, and the two file names must
     # match that ID or validate-tree reports a mismatch.

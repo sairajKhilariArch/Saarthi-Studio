@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hello Panel</title>
+  <style>
+    :root { color-scheme: dark; --bg: #061111; --surface: #0c1b1a; --line: #1d3230; --text: #efede4; --dim: #b4bdb6; --accent: #6b7fff; }
+    body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, sans-serif; }
+    main { max-width: 460px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 0; color: var(--dim); }
+    code { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hello from an extension panel</h1>
+    <p>This document is static. It is served from the installed extension folder through <code>GET /api/extensions/:id/panels/:panel</code>.</p>
+  </main>
+</body>
+</html>

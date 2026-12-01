@@ -1,6 +1,6 @@
 # Testing and validation strategy
 
-This document describes the executable test architecture at 4.14.0. It replaces
+This document describes the executable test architecture at 4.15.0. It replaces
 the older 3.56-era inventory; the product's quality assessment layer is separate
 and is documented in [`docs/quality/`](quality/), because that module reports
 measurements and does not run tests.
@@ -28,19 +28,42 @@ with the reason, never as a pass.
 
 | Suite | Command | Current measured size | What it proves |
 |---|---|---:|---|
-| Rust unit and integration | `cargo test --manifest-path app/Cargo.toml --locked` | 867 tests: 866 passed, 1 ignored; plus 3 CLI tests | Business logic, persistence, providers, agents, permissions, security, integrations, Git, workspace, workflows, MCP, extensions, implementation and update paths |
+| Rust unit and integration | `cargo test --manifest-path app/Cargo.toml --locked` | 876 tests: 875 passed, 1 ignored; plus 3 CLI tests | Business logic, persistence, providers, agents, permissions, security, integrations, Git, workspace, workflows, MCP, extensions, marketplace registry/lifecycle/templates, implementation and update paths |
 | Frontend helpers | `bash scripts/ci/test-frontend.sh` | 168 passed | Pure UI logic in the real `app.js` through a browser-free `node:vm` harness, including layout rules, syntax highlighting, accessibility tokens and rendered-markup helpers |
 | VS Code extension | `npm --prefix vscode-extension test` | 45 passed | Extension activation, embedded server, agent runs, permissions, MCP transports and OAuth, privacy, updates |
-| Process end-to-end | `bash scripts/ci/test-e2e.sh` | 98 passed on this Linux host | Real headless binary, scratch home, SQLite, mock provider, chat and streaming, workspace/editor/terminal, agent approvals, workflows, restart persistence, integrations, failure injection and recovery |
+| Process end-to-end | `bash scripts/ci/test-e2e.sh` | 118 passed on this Linux host | Real headless binary, scratch home, SQLite, mock provider, chat and streaming, workspace/editor/terminal, agent approvals, workflows, restart persistence, integrations, marketplace discovery/install/update/rollback/review/publish/moderation, failure injection and recovery |
 | Release/version contracts | `test-version.sh`, `verify-release-contract.sh`, `test-release-metadata.sh`, `test-release.sh`, `test-artifacts.sh` | 23 version checks, 8 metadata checks, 27 release-gate checks, 12 artifact-gate checks, plus the contract join | Version parsing, artifact names, the 14-asset contract, release gate, SBOM/manifest/checksums, published-asset audit |
 | Packaging | `test-bundle.sh`, `test-installer.sh`, `test-linux-metadata.sh`, `test-deb-assets.sh`, `test-install-deps.sh` | Passes; Windows MSI cases skip without WiX/msiexec | macOS bundle layout, MSI payload when the toolchain exists, AppStream/desktop consistency, packaged UI completeness, source-installer preflight |
 | Security repository gate | `bash scripts/ci/security-gate.sh` | Pass | No tracked credential-shaped files, no private key bodies, no provider key patterns, required policy docs, RustSec wiring |
 | Performance contract | `bash scripts/ci/performance-gate.sh` | Pass | Real binary report, benchmark samples, regression rules, settings and maintenance; it does not assert machine-independent timing thresholds |
 | Release-readiness evaluator | `bash scripts/ci/release-readiness.sh` | 5 fixture checks | Gates 1–7 consume evidence, block failed/missing stages, require per-platform runtime evidence and never turn an unverified gate into a pass |
 
-Current totals are **867 Rust tests (866 pass, 1 ignored), 3 CLI tests, 168
-frontend tests, 45 VS Code tests and 98 process checks**. These are counts from
+Current totals are **876 Rust tests (875 pass, 1 ignored), 3 CLI tests, 168
+frontend tests, 45 VS Code tests and 118 process checks**. These are counts from
 this run, not coverage percentages.
+
+The marketplace block inside `test-e2e.sh` is deliberate: the registry is real
+SQLite, and only a running process proves that seeded discovery, the loopback
+guard, installers, theme activation, publisher tokens, administrator approval,
+update/rollback backups and suspension all agree. It also generates a Rust
+project and checks the generated `Cargo.toml`/`src/lib.rs` exist; the generated
+project itself was compiled separately with `cargo check` during implementation.
+
+### Marketplace test coverage
+
+- `app/src/marketplace.rs` unit tests: schema/seed counts with zero fabricated
+  installs or reviews, version parsing, platform compatibility, executable CSS
+  rejection, all nine built-in templates generating real files, traversal
+  rejection, permission-gated approval, digest change detection and safe ids.
+- Process checks: offline catalog size, search+filters, theme install/activate,
+  real template files, overwrite refusal, uninstalled-review refusal, one review
+  row per profile, publisher registration, draft validation, review request,
+  publisher-cannot-approve, administrator approval, local theme install,
+  update/rollback file restoration, suspension hiding, missing publisher token,
+  traversal rejection and wrong administrator token.
+- Not covered: browser interaction/layout, Windows/macOS/Android execution, a
+  second machine, remote registry sync, package signatures, and agent/MCP/tool
+  installers (not implemented in this build).
 
 The integration block inside `test-e2e.sh` is deliberate: Phase 23's backend unit
 tests already cover URL validation and HMAC vectors, but only a running process can

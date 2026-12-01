@@ -44,6 +44,7 @@ const FEATURES: &[&str] = &[
     "code_index",
     "workflows",
     "extensions",
+    "marketplace",
     "thinking",
     "openai_platform",
     "permissions",
