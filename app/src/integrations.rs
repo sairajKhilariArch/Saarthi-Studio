@@ -703,7 +703,7 @@ fn builtin_rows(state: &AppState, health: &BTreeMap<String, Health>) -> Vec<Valu
 
     rows.push(json!({
         "id": "local-runtime",
-        "name": "Local runtime (Ollama)",
+        "name": "Local runtime (Ollama or Colibri)",
         "kind": "local_model",
         "kind_label": "Local runtime",
         "category": "AI & models",
@@ -711,7 +711,7 @@ fn builtin_rows(state: &AppState, health: &BTreeMap<String, Health>) -> Vec<Valu
         "editable": false,
         "enabled": true,
         "status": "configured",
-        "status_detail": "Configured local endpoint. Open Local AI to check whether the runtime is installed and running.",
+        "status_detail": "Configured local endpoint. Open Local AI to check whether Ollama or Colibri is installed and running.",
         "auth": { "type": "none", "configured": true },
         "config": { "base_url": cfg.local_base_url, "selected_model": cfg.local_model, "chat_through_local": cfg.local_chat },
         "events": [],

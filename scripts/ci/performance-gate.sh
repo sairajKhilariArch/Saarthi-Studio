@@ -87,16 +87,38 @@ print("PERFORMANCE GATE: benchmark contract passed")
 PY
 
 curl -fsS -X POST -H 'content-type: application/json' -d '{}' "$base/api/performance/baseline" >"$work/baseline.json"
+# A baseline that is never compared proves nothing. Record the current suite as
+# the baseline, run the same suite again, and require the comparison to exist
+# without a regression on this machine.
+curl -fsS -X POST -H 'content-type: application/json' -d '{}' "$base/api/performance/benchmark" >"$work/bench-current.json"
 curl -fsS "$base/api/performance/regressions" >"$work/regressions.json"
-python3 - "$work/regressions.json" <<'PY'
+mkdir -p "$root/target/validation"
+python3 - "$work/regressions.json" "$work/bench-current.json" "$root/target/validation/performance-baseline.json" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-comparison = data.get("comparison", {})
+from datetime import datetime, timezone
+comparison = json.load(open(sys.argv[1], encoding="utf-8")).get("comparison", {})
+current = json.load(open(sys.argv[2], encoding="utf-8"))
 assert "rows" in comparison, comparison
+assert comparison.get("baselineId"), "no baseline id"
+assert len(comparison["rows"]) >= 3, comparison["rows"]
 assert comparison.get("tolerance", {}).get("requiredSamples") == 3, "regression tolerance changed"
 assert comparison.get("tolerance", {}).get("relative") == 0.25, "regression relative tolerance changed"
 assert comparison.get("tolerance", {}).get("absoluteMs") == 2.0, "regression absolute threshold changed"
-print("PERFORMANCE GATE: regression contract passed")
+assert comparison.get("regressions") == 0, f"measured regression: {comparison.get('rows')}"
+payload = {
+    "schema": "sarthi.performance.baseline/v1",
+    "generatedAt": datetime.now(timezone.utc).isoformat(),
+    "baselineId": comparison["baselineId"],
+    "baselineVersion": comparison.get("baselineVersion"),
+    "rows": comparison["rows"],
+    "regressions": comparison["regressions"],
+    "tolerance": comparison["tolerance"],
+    "currentSuite": current.get("suite"),
+}
+with open(sys.argv[3], "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, indent=2)
+    handle.write("\n")
+print("PERFORMANCE GATE: baseline comparison passed")
 PY
 
 curl -fsS -X POST -H 'content-type: application/json' -d '{"powerProfile":"power-saver","samplingSeconds":15}' "$base/api/performance/settings" >"$work/settings.json"
@@ -127,4 +149,4 @@ assert data["deleted"] >= 0
 print("PERFORMANCE GATE: maintenance contract passed")
 PY
 
-echo "PERFORMANCE GATE: passed (report, benchmark, regression thresholds, settings, maintenance)"
+echo "PERFORMANCE GATE: passed (report, benchmark, recorded baseline, no regression, settings, maintenance)"

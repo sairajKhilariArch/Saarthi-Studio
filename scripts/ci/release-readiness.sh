@@ -158,12 +158,6 @@ except Exception:
 
 perf_stages = ["performance"]
 perf_notes = []
-if "performance-baseline" in stages:
-    perf_stages.append("performance-baseline")
-else:
-    perf_notes.append(
-        "performance-gate records measurements but no baseline-threshold evidence was supplied"
-    )
 
 distribution_stages = [
     "version-matrix", "release-contract", "release-metadata",

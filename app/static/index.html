@@ -534,7 +534,7 @@
         <header class="page-head">
           <p class="eyebrow">On this computer</p>
           <h1>Local AI</h1>
-          <p>Run models on your own machine with Ollama — no API key, no cloud. Chat and agent runs in Local AI mode talk only to this computer and never fall back to a remote provider.</p>
+          <p>Run models on your own machine with Ollama or Colibri — no cloud. Chat and agent runs in Local AI mode talk only to this computer and never fall back to a remote provider.</p>
         </header>
 
         <!-- Runtime connection + status (never fabricated: it reflects live probes) -->
@@ -543,7 +543,7 @@
             <span id="localStatusDot" class="status-dot" role="img" aria-label="Runtime status"></span>
             <div class="local-status-title">
               <h2 id="localStatusTitle">Checking local runtime…</h2>
-              <p id="localStatusDetail" class="muted">Scanning for the Ollama endpoint.</p>
+              <p id="localStatusDetail" class="muted">Scanning for a local runtime.</p>
             </div>
             <button id="localRefreshBtn" class="btn btn-quiet btn-small" type="button">Refresh</button>
           </div>
@@ -554,10 +554,10 @@
         <div id="localSetupCard" class="card form-card local-setup-card hidden">
           <h2 class="form-group-title">Set up local inference</h2>
           <ol class="local-steps">
-            <li>Install Ollama from <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com/download</a> (free, runs offline).</li>
-            <li>Start it: <code>ollama serve</code> (or launch the desktop app on Windows/macOS).</li>
-            <li>Pull a small coding model, e.g. <code>ollama pull qwen2.5-coder:3b</code>.</li>
-            <li>Come back and hit <strong>Refresh</strong> above — models are discovered from the runtime itself, never assumed.</li>
+            <li>Install Ollama from <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com/download</a> (free, runs offline), or set up <a href="https://github.com/JustVugg/colibri" target="_blank" rel="noopener noreferrer">Colibri</a> for large MoE models.</li>
+            <li>Start it: <code>ollama serve</code> on port 11434, or <code>coli serve --port 8000</code> for Colibri.</li>
+            <li>Make a model available: <code>ollama pull qwen2.5-coder:3b</code>, or use Colibri's own setup/download step.</li>
+            <li>Point the endpoint below at <code>http://127.0.0.1:11434</code> or <code>http://127.0.0.1:8000</code>, then hit <strong>Refresh</strong> — models are discovered from the runtime itself, never assumed.</li>
           </ol>
         </div>
 
@@ -568,7 +568,7 @@
             <label class="field">
               <span>Local endpoint (localhost only)</span>
               <input id="localBaseUrl" type="url" placeholder="http://127.0.0.1:11434">
-              <small>Remote URLs are refused — local runs never leave this machine.</small>
+              <small>Remote URLs are refused — local runs never leave this machine. Ollama defaults to port 11434; Colibri to 8000.</small>
             </label>
             <label class="field">
               <span>Selected model</span>

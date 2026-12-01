@@ -5183,6 +5183,14 @@ const BACKEND_PRESETS = [
     keyUrl: "https://github.com/cheaper-inference/OmniRoute",
   },
   {
+    id: "colibri",
+    name: "Colibri",
+    baseUrl: "http://127.0.0.1:8000/v1",
+    model: "glm-5.2-colibri",
+    note: "Local Colibri engine — free and offline; `coli serve` exposes an OpenAI-compatible API on port 8000.",
+    keyUrl: "https://github.com/JustVugg/colibri",
+  },
+  {
     id: "groq",
     name: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
@@ -13575,14 +13583,17 @@ function renderLocalStatus() {
   }
   const runtime = status.runtime || {};
   const pulling = status.pulling;
+  const runtimeName = runtime.name || "Local runtime";
+  const pullForm = $("localPullForm");
+  if (pullForm) pullForm.classList.toggle("hidden", runtime.installed && runtime.pull_supported === false);
   if (pulling) {
     dot.className = "status-dot status-busy";
-    title.textContent = "Ollama — pulling " + pulling;
+    title.textContent = `${runtimeName} — pulling ${pulling}`;
     detail.textContent = "Downloading in the background; this panel refreshes as progress lands.";
   } else if (runtime.installed) {
     const selectedOk = status.selected_model_is_installed;
     dot.className = "status-dot status-ok";
-    title.textContent = `Ollama ${runtime.version || ""} — detected and reachable`.trim();
+    title.textContent = `${runtimeName} ${runtime.version && runtime.version !== "unknown" ? runtime.version : ""} — detected and reachable`.trim();
     detail.textContent = status.model_count === 1
       ? "1 installed model on this computer."
       : `${status.model_count} installed models on this computer.`;

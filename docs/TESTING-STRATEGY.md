@@ -1,6 +1,6 @@
 # Testing and validation strategy
 
-This document describes the executable test architecture at 4.13.0. It replaces
+This document describes the executable test architecture at 4.14.0. It replaces
 the older 3.56-era inventory; the product's quality assessment layer is separate
 and is documented in [`docs/quality/`](quality/), because that module reports
 measurements and does not run tests.
@@ -28,8 +28,8 @@ with the reason, never as a pass.
 
 | Suite | Command | Current measured size | What it proves |
 |---|---|---:|---|
-| Rust unit and integration | `cargo test --manifest-path app/Cargo.toml --locked` | 862 tests: 861 passed, 1 ignored; plus 3 CLI tests | Business logic, persistence, providers, agents, permissions, security, integrations, Git, workspace, workflows, MCP, extensions, implementation and update paths |
-| Frontend helpers | `bash scripts/ci/test-frontend.sh` | 167 passed | Pure UI logic in the real `app.js` through a browser-free `node:vm` harness, including layout rules, syntax highlighting, accessibility tokens and rendered-markup helpers |
+| Rust unit and integration | `cargo test --manifest-path app/Cargo.toml --locked` | 867 tests: 866 passed, 1 ignored; plus 3 CLI tests | Business logic, persistence, providers, agents, permissions, security, integrations, Git, workspace, workflows, MCP, extensions, implementation and update paths |
+| Frontend helpers | `bash scripts/ci/test-frontend.sh` | 168 passed | Pure UI logic in the real `app.js` through a browser-free `node:vm` harness, including layout rules, syntax highlighting, accessibility tokens and rendered-markup helpers |
 | VS Code extension | `npm --prefix vscode-extension test` | 45 passed | Extension activation, embedded server, agent runs, permissions, MCP transports and OAuth, privacy, updates |
 | Process end-to-end | `bash scripts/ci/test-e2e.sh` | 98 passed on this Linux host | Real headless binary, scratch home, SQLite, mock provider, chat and streaming, workspace/editor/terminal, agent approvals, workflows, restart persistence, integrations, failure injection and recovery |
 | Release/version contracts | `test-version.sh`, `verify-release-contract.sh`, `test-release-metadata.sh`, `test-release.sh`, `test-artifacts.sh` | 23 version checks, 8 metadata checks, 27 release-gate checks, 12 artifact-gate checks, plus the contract join | Version parsing, artifact names, the 14-asset contract, release gate, SBOM/manifest/checksums, published-asset audit |
@@ -38,7 +38,7 @@ with the reason, never as a pass.
 | Performance contract | `bash scripts/ci/performance-gate.sh` | Pass | Real binary report, benchmark samples, regression rules, settings and maintenance; it does not assert machine-independent timing thresholds |
 | Release-readiness evaluator | `bash scripts/ci/release-readiness.sh` | 5 fixture checks | Gates 1–7 consume evidence, block failed/missing stages, require per-platform runtime evidence and never turn an unverified gate into a pass |
 
-Current totals are **862 Rust tests (861 pass, 1 ignored), 3 CLI tests, 167
+Current totals are **867 Rust tests (866 pass, 1 ignored), 3 CLI tests, 168
 frontend tests, 45 VS Code tests and 98 process checks**. These are counts from
 this run, not coverage percentages.
 
@@ -84,10 +84,10 @@ The evaluator distinguishes:
 
 `UNVERIFIED` blocks a release. There is no flag that converts it to a pass.
 
-At this version the local result is intentionally **BLOCKED**: Gate 1, Gate 2,
-Gate 5 and Gate 7 pass; Gate 3 has no baseline-threshold evidence; Gate 4 has no
-Windows/macOS/Android runtime evidence; Gate 6 has no signed release bundle. The
-current evidence is summarised in
+At this version the local result is intentionally **BLOCKED**: Gates 1, 2, 3, 5
+and 7 pass; Gate 3 uses a measured same-host baseline, not a cross-version
+speedup. Gate 4 has no Windows/macOS/Android runtime evidence; Gate 6 has no
+signed release bundle and no Windows MSI. The current evidence is summarised in
 [`docs/release/CERTIFICATION.md`](release/CERTIFICATION.md).
 
 ## CI coverage

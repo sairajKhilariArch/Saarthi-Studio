@@ -25,6 +25,14 @@ test("the UI script evaluates outside a browser", () => {
   assert.equal(call("typeof renderMarkdown"), "function");
 });
 
+test("the backend presets include Colibri on its documented local endpoint", () => {
+  const presets = call("BACKEND_PRESETS");
+  const colibri = presets.find((preset) => preset.id === "colibri");
+  assert.ok(colibri, "Colibri preset exists");
+  assert.equal(colibri.baseUrl, "http://127.0.0.1:8000/v1");
+  assert.match(colibri.note, /offline|local/i);
+});
+
 test("escapeHtml neutralises all five characters and stringifies empties", () => {
   assert.equal(
     call(`escapeHtml('<a href="x">&\\'y\\'</a>')`),

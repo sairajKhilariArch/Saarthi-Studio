@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.14.0 (2026-12-01):** Colibri local-runtime interoperability. Local AI now detects Colibri through its OpenAI-compatible `/v1/models` endpoint when Ollama is absent, uses `/v1/chat/completions` for both blocking and streaming chat, names the detected runtime, and refuses pull commands Colibri does not implement. A Colibri backend preset points at `http://127.0.0.1:8000/v1`. Loopback fixtures cover detection, both chat paths and the preset; a real Colibri model was not downloaded on this host.
+
 **Revision 4.13.0 (2026-12-01):** Advanced testing, validation and release certification. A single `scripts/ci/test-all.sh` orchestrator records real evidence from the existing Rust, frontend, VS Code, process, security, release and packaging suites. The process suite now has 98 checks, including 22 loopback integration checks, and `scripts/ci/release-readiness.sh` evaluates Gates 1–7 while refusing to treat missing platform, signing or baseline evidence as a pass. Local result: 862 Rust tests (861 passed, 1 ignored), 3 CLI, 167 frontend, 45 VS Code and 98 process checks pass; Gate 1, Gate 2, Gate 5 and Gate 7 pass. The release remains blocked by missing Colibri integration, unverified Windows/macOS/Android runtime, unsigned artifacts, no performance-baseline comparison and unavailable browser/coverage tooling. Full evidence and limitations are in `docs/release/CERTIFICATION.md`.
 
 **Revision 4.12.0 (2026-11-30):** Universal integration and interoperability.
@@ -1092,7 +1094,7 @@ Issue F (macOS cancellation) was diagnosed as runner acquisition, not code.
 |---|---|---|
 | Provider presets | Working | `app.js` / `index.html` |
 | Model discovery with cache | Working | `/models`, 1-minute cache keyed by base + key |
-| Local Ollama models | Working | `local.rs` (status, tags, hardware, pull with progress) |
+| Local runtime models | Working | `local.rs` (Ollama: status/tags/pull; Colibri: `/v1/models` detection and `/v1/chat/completions` chat/streaming) |
 | Context window where a provider reports it | Partial | `main.rs:1181` reads `context_window`; `app.js:2704` displays it — nothing is inferred when absent |
 | Capability table (modalities, tools, reasoning, structured output) | Working (1.28.0) | `capabilities.rs` from `/models` rows and Ollama `/api/show`; unknown stays `null` |
 | Price table | Partial (1.28.0) | carried when the provider publishes `pricing.prompt`/`completion`; never inferred |

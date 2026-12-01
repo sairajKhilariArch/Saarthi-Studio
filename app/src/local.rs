@@ -1,12 +1,14 @@
-//! Local inference: detect, inspect and use an Ollama runtime on this machine.
+//! Local inference: detect, inspect and use an Ollama or Colibri runtime on
+//! this machine.
 //!
 //! The adapter keeps local inference separate from the remote router: a chat
 //! or agent run that selected a local model talks ONLY to the configured
 //! local endpoint and never silently falls back to a remote provider — an
 //! unreachable runtime is a visible error with setup guidance. Model data
-//! always comes from the runtime itself (`/api/tags`, `/api/version`);
-//! nothing here invents models. `pull` is an explicit user action with live
-//! progress published on the SSE event bus.
+//! always comes from the runtime itself (`/api/tags`/`/api/version` for Ollama,
+//! `/v1/models` for Colibri and other OpenAI-compatible servers); nothing here
+//! invents models. `pull` is an explicit user action for Ollama; Colibri owns
+//! its model downloads and is told so instead of pretending it can pull.
 //!
 //! Hardware diagnostics are best-effort and platform-aware: anything that
 //! cannot be determined is reported as missing/Unknown rather than guessed.
@@ -81,7 +83,7 @@ pub(crate) async fn fetch_version(base_url: &str) -> Result<String, String> {
 }
 
 /// GET /api/tags → {"models":[{name,size,digest,details:{...}}]}
-pub(crate) async fn fetch_models(base_url: &str) -> Result<Vec<Value>, String> {
+async fn fetch_ollama_models(base_url: &str) -> Result<Vec<Value>, String> {
     let url = format!("{base_url}/api/tags");
     let response = client()
         .get(&url)
@@ -105,6 +107,128 @@ pub(crate) async fn fetch_models(base_url: &str) -> Result<Vec<Value>, String> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default())
+}
+
+/// Colibri (and other local OpenAI-compatible servers) expose `/v1/models`.
+/// `/v1` is appended unless the configured endpoint already ends in it, so both
+/// `http://127.0.0.1:8000` and `http://127.0.0.1:8000/v1` work.
+fn openai_base(base_url: &str) -> String {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.ends_with("/v1") {
+        base.to_string()
+    } else {
+        format!("{base}/v1")
+    }
+}
+
+async fn fetch_openai_models(base_url: &str) -> Result<Vec<Value>, String> {
+    let url = format!("{}/models", openai_base(base_url));
+    let response = client()
+        .get(&url)
+        .timeout(DETECT_TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| format!("Cannot list models from {url}: {e}"))?;
+    let status = response.status();
+    let body: Value = response.json().await.map_err(|e| {
+        format!("OpenAI-compatible model listing (HTTP {status}) was unreadable: {e}")
+    })?;
+    if !status.is_success() {
+        return Err(format!(
+            "OpenAI-compatible model listing failed with HTTP {}.",
+            status.as_u16()
+        ));
+    }
+    let rows = body
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "The runtime's /v1/models response had no data array.".to_string())?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| {
+            let id = row.get("id").and_then(Value::as_str)?.trim();
+            if id.is_empty() {
+                return None;
+            }
+            Some(json!({
+                "name": id,
+                "id": id,
+                "size": Value::Null,
+                "digest": "",
+                "details": {
+                    "family": row.get("owned_by").and_then(Value::as_str).unwrap_or("unknown"),
+                    "parameter_size": "unknown",
+                    "quantization_level": "unknown",
+                },
+            }))
+        })
+        .collect())
+}
+
+/// What answered on the endpoint. Ollama and Colibri are both local, but they
+/// speak different protocols; callers must not guess from the URL alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RuntimeFlavor {
+    Ollama,
+    OpenAiCompatible,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RuntimeDetection {
+    pub(crate) flavor: RuntimeFlavor,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) models: Vec<Value>,
+}
+
+/// Probe Ollama first, then the OpenAI-compatible surface. Nothing is invented:
+/// a detected runtime is one whose own model list answered successfully.
+pub(crate) async fn detect_runtime(base_url: &str) -> Result<RuntimeDetection, String> {
+    let ollama_error = match fetch_version(base_url).await {
+        Ok(version) => {
+            return Ok(RuntimeDetection {
+                flavor: RuntimeFlavor::Ollama,
+                name: "Ollama".to_string(),
+                version,
+                models: fetch_ollama_models(base_url).await.unwrap_or_default(),
+            });
+        }
+        Err(error) => error,
+    };
+    match fetch_openai_models(base_url).await {
+        Ok(models) => {
+            let colibri = models.iter().any(|model| {
+                model
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(|name| name.to_ascii_lowercase().contains("colibri"))
+                    .unwrap_or(false)
+            });
+            Ok(RuntimeDetection {
+                flavor: RuntimeFlavor::OpenAiCompatible,
+                name: if colibri {
+                    "Colibri".to_string()
+                } else {
+                    "OpenAI-compatible local runtime".to_string()
+                },
+                version: "unknown".to_string(),
+                models,
+            })
+        }
+        Err(_) => Err(ollama_error),
+    }
+}
+
+/// The runtime's installed models. Ollama's native listing is preferred; a
+/// Colibri/OpenAI-compatible `/v1/models` list is the fallback.
+pub(crate) async fn fetch_models(base_url: &str) -> Result<Vec<Value>, String> {
+    match fetch_ollama_models(base_url).await {
+        Ok(models) => Ok(models),
+        Err(ollama_error) => match fetch_openai_models(base_url).await {
+            Ok(models) => Ok(models),
+            Err(_) => Err(ollama_error),
+        },
+    }
 }
 
 /// POST /api/show → the runtime's own description of one installed model,
@@ -315,6 +439,102 @@ pub(crate) fn chat_request_body(model: &str, messages: &[Value], stream: bool) -
     })
 }
 
+/// Text out of an OpenAI-shaped `error` field, which is either a string or an
+/// object with a `message`.
+fn error_text(body: &Value) -> String {
+    match body.get("error") {
+        Some(Value::String(text)) => text.clone(),
+        Some(error) => error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        None => String::new(),
+    }
+}
+
+fn model_is_missing(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("model")
+        && (lower.contains("not found")
+            || lower.contains("not installed")
+            || lower.contains("pull"))
+}
+
+/// The OpenAI-compatible request body. Colibri documents `max_tokens` and the
+/// standard sampling fields; no Ollama-only `options` object is sent.
+fn openai_chat_body(model: &str, messages: &[Value], stream: bool) -> Value {
+    json!({
+        "model": model,
+        "messages": messages,
+        "stream": stream,
+        "temperature": 0.4,
+        "max_tokens": 2048,
+    })
+}
+
+fn openai_content_text(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|part| {
+                part.get("text")
+                    .and_then(Value::as_str)
+                    .or_else(|| part.as_str())
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// One non-streaming Colibri/OpenAI-compatible chat turn. A missing model keeps
+/// the runtime's own sentence rather than claiming Ollama's pull command.
+async fn openai_chat_once(
+    base_url: &str,
+    model: &str,
+    messages: &[Value],
+) -> Result<(String, i64), String> {
+    let url = format!("{}/chat/completions", openai_base(base_url));
+    let response = client()
+        .post(&url)
+        .timeout(CHAT_TIMEOUT)
+        .json(&openai_chat_body(model, messages, false))
+        .send()
+        .await
+        .map_err(|e| format!("The local runtime is unreachable at {url}: {e}"))?;
+    let status = response.status();
+    let body: Value = response
+        .json()
+        .await
+        .map_err(|e| format!("Local chat HTTP {status} with an unreadable body: {e}"))?;
+    let detail = error_text(&body);
+    if !status.is_success() || !detail.is_empty() {
+        return Err(format!(
+            "Local chat failed (HTTP {}): {}",
+            status.as_u16(),
+            if detail.is_empty() {
+                "the runtime returned no message".to_string()
+            } else {
+                detail
+            }
+        ));
+    }
+    let answer = openai_content_text(body.pointer("/choices/0/message/content"));
+    if answer.trim().is_empty() {
+        return Err(format!(
+            "The local model \"{model}\" returned an empty reply."
+        ));
+    }
+    Ok((
+        answer,
+        body.pointer("/usage/completion_tokens")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1),
+    ))
+}
+
 /// One non-streaming local chat turn (agent runs; streaming chat folds the
 /// same endpoint's NDJSON frames separately in main.rs).
 pub(crate) async fn chat_once(
@@ -333,17 +553,31 @@ pub(crate) async fn chat_once(
         .await
         .map_err(|e| {
             format!(
-                "The local runtime is unreachable: {e}. Install or start Ollama (it answers on the configured local endpoint), then retry."
+                "The local runtime is unreachable: {e}. Start Ollama (`ollama serve`) or Colibri (`coli serve`) on the configured local endpoint, then retry."
             )
         })?;
     let status = response.status();
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|e| format!("Local chat HTTP {status} with an unreadable body: {e}"))?;
-    if let Some(error) = body.get("error").and_then(Value::as_str) {
+    let body: Value = match response.json().await {
+        Ok(body) => body,
+        Err(error) => {
+            if matches!(status.as_u16(), 404 | 405) {
+                return openai_chat_once(base_url, model, messages).await;
+            }
+            return Err(format!(
+                "Local chat HTTP {status} with an unreadable body: {error}"
+            ));
+        }
+    };
+    let detail = error_text(&body);
+    // Ollama answers /api/chat; Colibri answers only the OpenAI-compatible
+    // surface, so a route-level 404 falls through to it. A real "model not
+    // found" keeps Ollama's actionable pull guidance instead.
+    if matches!(status.as_u16(), 404 | 405) && !model_is_missing(&detail) {
+        return openai_chat_once(base_url, model, messages).await;
+    }
+    if !detail.is_empty() {
         return Err(format!(
-            "Local chat failed (HTTP {}): {error} — if the model is missing, try `ollama pull {model}`.",
+            "Local chat failed (HTTP {}): {detail} — if the model is missing, try `ollama pull {model}`.",
             status.as_u16()
         ));
     }
@@ -403,6 +637,102 @@ pub(crate) fn ndjson_to_upstream_payload(line: &str) -> Option<String> {
     None
 }
 
+/// Fold one OpenAI-compatible SSE line (`data: {...}`) into the upstream frame
+/// shape the shared stream parser understands. Pure.
+pub(crate) fn openai_sse_to_upstream_payload(line: &str) -> Option<String> {
+    let data = line.trim().strip_prefix("data:")?.trim();
+    if data == "[DONE]" {
+        return None;
+    }
+    let value = serde_json::from_str::<Value>(data).ok()?;
+    let error = error_text(&value);
+    if !error.is_empty() {
+        return Some(format!(
+            "data: {}\n\n",
+            json!({ "error": { "message": format!("Local runtime error: {error}") } })
+        ));
+    }
+    let mut frame = serde_json::Map::new();
+    let text = openai_content_text(value.pointer("/choices/0/delta/content"));
+    if !text.is_empty() {
+        frame.insert(
+            "choices".to_string(),
+            json!([{ "delta": { "content": text } }]),
+        );
+    }
+    if let Some(usage) = value.get("usage") {
+        frame.insert("usage".to_string(), usage.clone());
+    }
+    if frame.is_empty() {
+        return None;
+    }
+    Some(format!("data: {}\n\n", Value::Object(frame)))
+}
+
+/// Stream a Colibri/OpenAI-compatible chat completion, translating its SSE
+/// frames to the same upstream payloads Ollama's NDJSON is folded into.
+async fn openai_chat_stream_bytes(
+    base_url: &str,
+    model: &str,
+    messages: &[Value],
+) -> Result<futures_util::stream::BoxStream<'static, Result<bytes::Bytes, reqwest::Error>>, String>
+{
+    let url = format!("{}/chat/completions", openai_base(base_url));
+    let response = client()
+        .post(&url)
+        .timeout(CHAT_TIMEOUT)
+        .json(&openai_chat_body(model, messages, true))
+        .send()
+        .await
+        .map_err(|e| format!("The local runtime is unreachable at {url}: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+        let detail = {
+            let detail = error_text(&parsed);
+            if detail.is_empty() {
+                body.chars().take(300).collect::<String>()
+            } else {
+                detail
+            }
+        };
+        return Err(format!(
+            "Local chat failed (HTTP {}): {detail}",
+            status.as_u16()
+        ));
+    }
+    type ByteStream =
+        futures_util::stream::BoxStream<'static, Result<bytes::Bytes, reqwest::Error>>;
+    let upstream: ByteStream = response.bytes_stream().boxed();
+    Ok(futures_util::stream::unfold(
+        (upstream, String::new()),
+        |(mut upstream, mut carry)| async move {
+            loop {
+                if let Some(index) = carry.find('\n') {
+                    let line: String = carry.drain(..=index).collect();
+                    if let Some(payload) = openai_sse_to_upstream_payload(&line) {
+                        return Some((Ok(bytes::Bytes::from(payload)), (upstream, carry)));
+                    }
+                    continue;
+                }
+                match upstream.next().await {
+                    Some(Ok(chunk)) => carry.push_str(&String::from_utf8_lossy(&chunk)),
+                    Some(Err(error)) => {
+                        let payload = format!(
+                            "data: {}\n\n",
+                            json!({ "error": { "message": format!("The local runtime stream failed: {error}") } })
+                        );
+                        return Some((Ok(bytes::Bytes::from(payload)), (upstream, carry)));
+                    }
+                    None => return None,
+                }
+            }
+        },
+    )
+    .boxed())
+}
+
 /// POST /api/chat with stream:true, returning the body as a byte stream of
 /// upstream-shaped SSE events. On failure the stream instead carries one
 /// synthetic error event and ends; the shared recorder still saves partial
@@ -424,21 +754,24 @@ pub(crate) async fn chat_stream_bytes(
         .await
         .map_err(|e| {
             format!(
-                "The local runtime is unreachable: {e}. Install or start Ollama (it answers on the configured local endpoint), then retry."
+                "The local runtime is unreachable: {e}. Start Ollama (`ollama serve`) or Colibri (`coli serve`) on the configured local endpoint, then retry."
             )
         })?;
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
-        let detail = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| body.chars().take(300).collect());
+        let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+        let detail = {
+            let detail = error_text(&parsed);
+            if detail.is_empty() {
+                body.chars().take(300).collect::<String>()
+            } else {
+                detail
+            }
+        };
+        if matches!(status.as_u16(), 404 | 405) && !model_is_missing(&detail) {
+            return openai_chat_stream_bytes(base_url, model, messages).await;
+        }
         return Err(format!(
             "Local chat failed (HTTP {}): {detail} — if the model is missing, try `ollama pull {model}`.",
             status.as_u16()
@@ -812,24 +1145,37 @@ async fn local_model_capabilities(
         );
     }
     let base_url = base_url_of(&state);
-    let installed = match fetch_models(&base_url).await {
-        Ok(models) => models,
+    let runtime = match detect_runtime(&base_url).await {
+        Ok(runtime) => runtime,
         Err(e) => return crate::json_error(StatusCode::BAD_GATEWAY, e),
     };
-    if !is_model_installed(&installed, name) {
+    if !is_model_installed(&runtime.models, name) {
         return crate::json_error(
             StatusCode::NOT_FOUND,
             format!("{name} is not installed on the local runtime."),
         );
     }
-    let show = match fetch_show(&base_url, name).await {
-        Ok(show) => show,
+    let caps = match fetch_show(&base_url, name).await {
+        Ok(show) => capabilities::from_show(&show),
+        Err(error) if runtime.flavor == RuntimeFlavor::OpenAiCompatible => {
+            // Colibri publishes only ids in /v1/models; do not invent context,
+            // tools or vision. The catalog row keeps everything unknown.
+            let row = runtime
+                .models
+                .iter()
+                .find(|model| model.get("name").and_then(Value::as_str) == Some(name))
+                .cloned()
+                .unwrap_or_else(|| json!({ "id": name }));
+            let _ = error;
+            capabilities::from_catalog_row(&row)
+        }
         Err(e) => return crate::json_error(StatusCode::BAD_GATEWAY, e),
     };
     Json(json!({
         "ok": true,
         "model": name,
-        "capabilities": capabilities::from_show(&show),
+        "runtime": runtime.name,
+        "capabilities": caps,
     }))
     .into_response()
 }
@@ -847,10 +1193,14 @@ pub(crate) fn mutate_routes(port: u16) -> Router<AppState> {
 }
 
 fn setup_hint(base_url: &str) -> &'static str {
-    if base_url.trim().trim_end_matches('/') == "http://127.0.0.1:11434" {
+    let base = base_url.trim().trim_end_matches('/');
+    if base == "http://127.0.0.1:11434" {
         return "Install Ollama from ollama.com/download and run `ollama serve` (it answers on 127.0.0.1:11434).";
     }
-    "The runtime did not answer on this endpoint — install Ollama from ollama.com/download, run `ollama serve`, or fix the endpoint URL below."
+    if base.starts_with("http://127.0.0.1:8000") || base.starts_with("http://localhost:8000") {
+        return "Start Colibri with `coli serve` (its OpenAI-compatible API answers on 127.0.0.1:8000), or start Ollama on 127.0.0.1:11434.";
+    }
+    "The runtime did not answer on this endpoint — start Ollama (`ollama serve`) or Colibri (`coli serve`), or fix the endpoint URL below."
 }
 
 /// Local mode turns every chat/stream turn into a local-only request.
@@ -870,25 +1220,38 @@ async fn local_status(State(state): State<AppState>) -> Response {
     } else {
         selection.base_url.trim().trim_end_matches('/').to_string()
     };
-    let (installed, version, runtime_error) = match fetch_version(&base_url).await {
-        Ok(version) => (true, version, String::new()),
-        Err(error) => (false, String::new(), error),
-    };
-    let models = if installed {
-        fetch_models(&base_url).await.unwrap_or_default()
-    } else {
-        Vec::new()
+    let (installed, name, version, models, runtime_error) = match detect_runtime(&base_url).await {
+        Ok(runtime) => (
+            true,
+            runtime.name,
+            runtime.version,
+            runtime.models,
+            String::new(),
+        ),
+        Err(error) => (
+            false,
+            "Local runtime".to_string(),
+            String::new(),
+            Vec::new(),
+            error,
+        ),
     };
     let selected = selection.selected_model.as_str();
+    let setup_url = if name == "Colibri" || base_url.contains(":8000") {
+        "https://github.com/JustVugg/colibri"
+    } else {
+        "https://ollama.com/download"
+    };
     Json(json!({
         "runtime": {
-            "name": "Ollama",
+            "name": name,
             "installed": installed,
             "version": version,
             "base_url": base_url,
             "error": runtime_error,
-            "setup_url": "https://ollama.com/download",
+            "setup_url": setup_url,
             "setup_hint": if installed { "" } else { setup_hint(&base_url) },
+            "pull_supported": name == "Ollama",
         },
         "model_count": models.len(),
         "selected_model": selection.selected_model,
@@ -1013,12 +1376,27 @@ async fn local_pull(State(state): State<AppState>, Json(input): Json<Value>) -> 
     } else {
         base_url
     };
-    if fetch_version(&base_url).await.is_err() {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": "The local runtime is not reachable, so nothing can be pulled. Start Ollama first." })),
-        )
-            .into_response();
+    match detect_runtime(&base_url).await {
+        Err(_) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": "The local runtime is not reachable, so nothing can be pulled. Start Ollama or Colibri first." })),
+            )
+                .into_response();
+        }
+        Ok(runtime) if runtime.flavor != RuntimeFlavor::Ollama => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error": format!(
+                        "{} does not expose a model-pull API. Download its model with its own setup and select the model id here.",
+                        runtime.name
+                    )
+                })),
+            )
+                .into_response();
+        }
+        Ok(_) => {}
     }
     if let Ok(models) = fetch_models(&base_url).await {
         if is_model_installed(&models, &model) {
@@ -1418,5 +1796,136 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn colibri_is_detected_through_its_openai_compatible_model_list() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/v1/models",
+            axum::routing::get(|| async {
+                axum::Json(json!({
+                    "object": "list",
+                    "data": [
+                        { "id": "glm-5.2-colibri", "object": "model", "owned_by": "colibri" }
+                    ]
+                }))
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let runtime = detect_runtime(&format!("http://{address}")).await.unwrap();
+        assert_eq!(runtime.flavor, RuntimeFlavor::OpenAiCompatible);
+        assert_eq!(runtime.name, "Colibri");
+        assert_eq!(runtime.version, "unknown");
+        assert_eq!(runtime.models[0]["name"], "glm-5.2-colibri");
+        assert_eq!(runtime.models[0]["details"]["family"], "colibri");
+    }
+
+    #[tokio::test]
+    async fn colibri_chat_falls_back_to_the_openai_surface() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route(
+                "/api/chat",
+                axum::routing::post(|| async { (axum::http::StatusCode::NOT_FOUND, "Not Found") }),
+            )
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(|body: axum::Json<Value>| async move {
+                    assert_eq!(body["model"], "glm-5.2-colibri");
+                    assert_eq!(body["stream"], false);
+                    axum::Json(json!({
+                        "choices": [{
+                            "message": { "role": "assistant", "content": "Hello from Colibri" },
+                            "finish_reason": "stop"
+                        }],
+                        "usage": { "completion_tokens": 7, "total_tokens": 9 }
+                    }))
+                }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let (answer, tokens) = chat_once(
+            &format!("http://{address}"),
+            "glm-5.2-colibri",
+            &[json!({ "role": "user", "content": "hi" })],
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer, "Hello from Colibri");
+        assert_eq!(tokens, 7);
+    }
+
+    #[test]
+    fn openai_sse_frames_are_folded_without_losing_usage() {
+        let content =
+            openai_sse_to_upstream_payload(r#"data: {"choices":[{"delta":{"content":"Hello"}}]}"#)
+                .unwrap();
+        assert!(content.contains("Hello"));
+        assert!(content.contains("choices"));
+
+        let usage = openai_sse_to_upstream_payload(
+            r#"data: {"choices":[{"delta":{}}],"usage":{"completion_tokens":3}}"#,
+        )
+        .unwrap();
+        assert!(usage.contains("completion_tokens"));
+        assert_eq!(openai_sse_to_upstream_payload("data: [DONE]"), None);
+        assert_eq!(openai_sse_to_upstream_payload("not sse"), None);
+    }
+
+    #[tokio::test]
+    async fn colibri_streaming_falls_back_to_openai_sse() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route(
+                "/api/chat",
+                axum::routing::post(|| async {
+                    (axum::http::StatusCode::NOT_FOUND, "Not Found")
+                }),
+            )
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(|| async {
+                    axum::response::Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(axum::body::Body::from(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n\
+                             data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"completion_tokens\":3}}\n\n\
+                             data: [DONE]\n\n",
+                        ))
+                        .unwrap()
+                }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut stream = chat_stream_bytes(
+            &format!("http://{address}"),
+            "glm-5.2-colibri",
+            &[json!({ "role": "user", "content": "hi" })],
+        )
+        .await
+        .unwrap();
+        let mut text = String::new();
+        while let Some(chunk) = stream.next().await {
+            text.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+        }
+        assert!(text.contains("Hello"), "got: {text}");
+        assert!(text.contains("completion_tokens"), "got: {text}");
+    }
+
+    #[test]
+    fn openai_base_accepts_endpoints_with_or_without_v1() {
+        assert_eq!(
+            openai_base("http://127.0.0.1:8000"),
+            "http://127.0.0.1:8000/v1"
+        );
+        assert_eq!(
+            openai_base("http://127.0.0.1:8000/v1"),
+            "http://127.0.0.1:8000/v1"
+        );
     }
 }

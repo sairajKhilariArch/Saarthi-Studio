@@ -1,3 +1,12 @@
+## 4.14.0
+
+### Colibri local-runtime interoperability
+- Detect Colibri through its OpenAI-compatible `/v1/models` surface when Ollama's `/api/version` does not answer, and name the runtime in Local AI instead of pretending it is Ollama.
+- Route non-streaming and streaming local chat to `/v1/chat/completions` when `/api/chat` is absent, folding SSE deltas and usage into the same frames the existing chat recorder already understands. A genuine Ollama "model not found" keeps its pull guidance.
+- Expose the detected runtime in status and capabilities, hide the pull form for runtimes that do not implement pulling, and return a clear refusal instead of `ollama pull` advice when Colibri owns model downloads.
+- Add a Colibri backend preset (`http://127.0.0.1:8000/v1`) so the generic provider path is usable too. Model downloads and embeddings remain Colibri-managed/unsupported rather than emulated.
+- Test detection, non-streaming fallback, streaming fallback and the preset against loopback fixtures; no real Colibri model was downloaded on this host.
+
 ## 4.13.0
 
 ### Advanced testing, validation and release certification
