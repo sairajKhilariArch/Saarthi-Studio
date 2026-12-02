@@ -1,0 +1,5 @@
+{
+  "name": "Sarthi Studio",
+  "description": "Local-first AI coding and chat workspace with threads, file explorer, tabbed editing, agent runs, skills, and router-backed chat.",
+  "requestFramePermissions": []
+}

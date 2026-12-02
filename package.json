@@ -1,0 +1,23 @@
+{
+  "name": "sarthi-studio",
+  "version": "4.19.0",
+  "private": true,
+  "type": "module",
+  "description": "Sarthi Studio — local-first AI chat and coding workspace",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "tsx server.ts",
+    "build": "node build.mjs",
+    "start": "node dist/server.mjs",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
