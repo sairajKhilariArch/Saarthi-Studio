@@ -41,3 +41,4 @@ rustc-ice-*.txt
 .tmp/
 
 .android-tools/
+/vscode-extension/node_modules
