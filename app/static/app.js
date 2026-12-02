@@ -2110,8 +2110,8 @@ async function api(path, options = {}) {
   const { confirmApproval, ...request } = options;
   const send = async (body) => {
     const response = await fetch(path, {
-      headers: { "Content-Type": "application/json", ...(request.headers || {}) },
       ...request,
+      headers: { "Content-Type": "application/json", ...(request.headers || {}) },
       ...(body === undefined ? {} : { body }),
     });
     const data = await response.json().catch(() => ({}));
@@ -2364,7 +2364,7 @@ const VIEWS = [
   "improve",
   "quality",
   "devops",
-  "collaboration",
+  "collab",
   "security",
   "knowledge",
   "marketplace",
@@ -2375,7 +2375,7 @@ function setView(view) {
   state.view = view;
   // Live mission status is polled only while the page is open.
   if (view !== "missions") stopMissionPolling();
-  if (view !== "collaboration") stopCollabLive();
+  if (view !== "collab") stopCollabLive();
   if (view !== "engineering") stopEngineeringPolling();
   VIEWS.forEach((name) => {
     const section = $(`${name}View`);
@@ -2404,7 +2404,7 @@ function setView(view) {
   if (view === "improve") void loadImprove();
   if (view === "quality") void loadQuality();
   if (view === "devops") void loadDevOps();
-  if (view === "collaboration") void loadCollab();
+  if (view === "collab") void loadCollab();
   if (view === "security") void loadSecurity();
   if (view === "knowledge") void loadKnowledge();
   if (view === "marketplace") void loadMarketplace();
@@ -3030,7 +3030,8 @@ async function sendMessage(preset = null) {
   setConnection(failed ? "bad" : "ok", failed ? "Last request failed" : "Router connected");
   updateContextMeter();
   await loadConversations();
-  await loadUsage();
+  // Usage is a hidden view until opened; reload it only when it is visible.
+  if (state.view === "usage") await loadUsage();
   syncCurrentTitle();
 }
 
@@ -9459,10 +9460,10 @@ async function loadCollab() {
 
 let collabRefreshTimer = null;
 function refreshCollabSoon() {
-  if (state.view !== "collaboration") return;
+  if (state.view !== "collab") return;
   clearTimeout(collabRefreshTimer);
   collabRefreshTimer = setTimeout(() => {
-    if (state.view === "collaboration") void loadCollab();
+    if (state.view === "collab") void loadCollab();
   }, 1200);
 }
 
@@ -9475,7 +9476,7 @@ function startCollabLive() {
   } catch {}
   if (!state.collabHeartbeat) {
     state.collabHeartbeat = setInterval(() => {
-      if (state.view !== "collaboration" || !state.collabToken) return;
+      if (state.view !== "collab" || !state.collabToken) return;
       void collabApi("/api/collab/presence/heartbeat", {
         method: "POST",
         body: JSON.stringify({ project: collabProjectId() }),
@@ -13410,7 +13411,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"], ["knowledgeBtn", "knowledge"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collab"], ["securityBtn", "security"], ["knowledgeBtn", "knowledge"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });
@@ -16111,7 +16112,7 @@ async function loadIntegrationLogs(id = "") {
   state.lastContextTokens = null;
   setTimeout(updateContextMeter, 50);
   await Promise.all([loadSettings(), loadProjects(), loadConversations(), loadWorkspace()]);
-  await Promise.all([  loadUsage(), loadSkills(), loadCrewTemplates()]);
+  await Promise.all([loadSkills(), loadCrewTemplates()]);
   probeRouter();
   setupMirroring();
   // Reopen the thread the user was reading; a first visit (or a thread deleted
@@ -17298,7 +17299,8 @@ function setupMarketplace() {
   });
   $("marketThemeReset")?.addEventListener("click", () => void resetMarketTheme());
   marketPublisherNote(marketState.publisherToken ? "A publisher token is saved in this browser. Submissions are authorized by that token." : "No publisher token yet. Register a profile to publish.");
-  void loadMarketplace();
+  // The catalogue loads when the Marketplace view opens (setView), not on
+  // every startup for people who never leave chat.
   void loadCommunityTheme();
 }
 

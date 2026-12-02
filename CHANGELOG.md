@@ -1,3 +1,19 @@
+## 4.19.0
+
+Release-candidate quality gate. Fixes the broken Team navigation: the view key
+is now `collab`, matching `collabView`/`collabBtn`, so selecting Team no longer
+hides every pane and leaves a blank workspace; a frontend test now checks every
+registered view against the document. Team writes, including the presence
+heartbeat, no longer lose `Content-Type` when `api()` merges caller headers, so
+the server stops rejecting them with HTTP 415. The initial page no longer fetches the
+full marketplace catalogue or the hidden Usage table, and a chat turn no longer
+refreshes Usage while another view is open, removing seven startup requests and
+one request per message. One-shot streaming replies now emit a single `done`
+frame, with the end-to-end suite asserting both one-shot and real SSE turns. The
+versioning strategy and release certification documents are brought up to the
+current release line. Tests: 893 Rust (892 pass, 1 ignored), 3 CLI, 172
+frontend, 129 process and 47 VS Code tests pass. No release or tag is published.
+
 ## 4.18.0
 
 Production-hardening pass over reply persistence, startup diagnostics and crash

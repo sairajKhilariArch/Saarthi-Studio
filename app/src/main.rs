@@ -4945,12 +4945,9 @@ async fn chat_stream(
         let mut pending = ds_frames;
         pending.push_back(sse_frame(&json!({ "ready": true })));
         pending.push_back(sse_frame(&json!({ "delta": answer })));
-        let meta = recorder
-            .meta
-            .lock()
-            .map(|guard| guard.clone())
-            .unwrap_or_else(|_| json!({}));
-        pending.push_back(sse_frame(&json!({ "done": true, "meta": meta })));
+        // `StreamState::finish` emits the single final frame after it commits
+        // the turn; a second `done` here made the client apply the same
+        // completion twice.
         return sse_response(StreamState {
             bytes: futures_util::stream::empty().boxed(),
             leftover: String::new(),
@@ -5151,12 +5148,6 @@ async fn chat_stream(
             held.push_str(&answer);
         }
         pending.push_back(sse_frame(&json!({ "delta": answer })));
-        let meta = recorder
-            .meta
-            .lock()
-            .map(|guard| guard.clone())
-            .unwrap_or_else(|_| json!({}));
-        pending.push_back(sse_frame(&json!({ "done": true, "meta": meta })));
         return sse_response(StreamState {
             bytes: futures_util::stream::empty().boxed(),
             leftover: String::new(),

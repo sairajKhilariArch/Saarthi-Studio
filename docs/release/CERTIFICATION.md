@@ -52,6 +52,26 @@ Windows/macOS builds, Android instrumentation, live OS credential stores and
 signing/notarization remain unverified or blocked on unavailable hosts and
 credentials. The release gates below still describe 4.15.0 and remain blocked.
 
+## Phase 29 addendum (4.19.0, no release)
+
+Phase 29 ran the full local gate and fixed the release-candidate blockers found
+by browser and network inspection; **no release or tag was published** and this
+certification was not renewed. Evidence at 4.19.0 on the Linux x86_64 host:
+893 Rust tests (892 passed, 1 ignored), 3 CLI, 172 frontend, 129 process and 47
+VS Code tests pass. The `test-all.sh` gate passed 19 stages with Windows
+packaging skipped because WiX/msiexec are absent, and the readiness evaluator
+still reports Gate 4 (compatibility) and Gate 6 (signed distribution) as
+BLOCKED. `cargo audit` reports no vulnerabilities; it reports five warnings
+(four unmaintained transitive crates and one `glib 0.18.5` unsoundness reachable
+only through the GTK/Tauri desktop-window graph, with no compatible upgrade in
+the pinned Tauri line). The Linux release build (`cargo build --release
+--locked`) started in headless mode and served `/api/health` (200, version
+4.19.0) and the UI (200); its scratch data directory received a config file
+and SQLite database. Windows/macOS builds and runtime, Android builds, live
+Colibri/remote providers, live third-party MCP servers, OS credential-store
+round trips and signing/notarization remain unverified. The release gates below
+still describe 4.15.0 and remain blocked.
+
 ## Identity and environment
 
 | Field | Value |

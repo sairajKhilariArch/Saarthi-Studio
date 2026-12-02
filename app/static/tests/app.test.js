@@ -13,6 +13,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { loadApp, evaluate } = require("./harness");
 
 const ui = loadApp();
@@ -685,4 +687,35 @@ test("reset layout restores the default size of every panel", () => {
   assert.equal(evaluate(ui, `document.documentElement.style.getPropertyValue("--right-w")`), "300px");
   assert.equal(evaluate(ui, `document.documentElement.style.getPropertyValue("--bottom-h")`), "240px");
   assert.equal(evaluate(ui, `localStorage.getItem("freeai-panel-size")`), null);
+});
+
+test("every registered view has a matching section in the document", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const views = evaluate(ui, "VIEWS");
+  assert.ok(views.length > 0);
+  for (const view of views) {
+    assert.ok(
+      html.includes(`id="${view}View"`),
+      `VIEWS has "${view}" but index.html has no id="${view}View"; setView would hide every pane`
+    );
+  }
+});
+
+test("api keeps its JSON content type when a caller adds headers", async () => {
+  const ui = loadApp();
+  let seen = null;
+  ui.fetch = async (path, options) => {
+    if (path !== "/api/collab/presence/heartbeat") {
+      return { ok: false, status: 503, json: async () => ({ error: "no server" }) };
+    }
+    seen = options;
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await evaluate(
+    ui,
+    `api("/api/collab/presence/heartbeat", { method: "POST", body: "{}", headers: { "x-saarthi-collab": "token" } })`
+  );
+  assert.equal(seen.headers["Content-Type"], "application/json");
+  assert.equal(seen.headers["x-saarthi-collab"], "token");
+  assert.equal(seen.method, "POST");
 });

@@ -15,7 +15,10 @@ const ui = loadApp();
 const call = (expression) => evaluate(ui, expression);
 
 test("collaboration view, loaders and live wiring are registered", () => {
-  assert.equal(call("VIEWS.includes('collaboration')"), true);
+  // The view key has to match the DOM ids `collabView`/`collabBtn`; the old
+  // `collaboration` key hid every pane when Team was selected.
+  assert.equal(call("VIEWS.includes('collab')"), true);
+  assert.equal(call("VIEWS.includes('collaboration')"), false);
   assert.equal(call("typeof loadCollab"), "function");
   assert.equal(call("typeof renderCollabOverview"), "function");
   assert.equal(call("typeof startCollabLive"), "function");

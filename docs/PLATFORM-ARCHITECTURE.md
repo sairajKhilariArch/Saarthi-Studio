@@ -1,6 +1,6 @@
 # Sarthi Studio platform architecture
 
-This document describes the application that exists at 4.18.0. It is not a
+This document describes the application that exists at 4.19.0. It is not a
 roadmap: features are listed only after their route, adapter or client path is
 present. Runtime evidence and its limits are recorded in
 [`release/CERTIFICATION.md`](release/CERTIFICATION.md) and the platform matrix
@@ -97,7 +97,7 @@ mode, not a secure fallback.
 
 ## Compatibility matrix
 
-Classification is about this repository at 4.18.0, not about a future release.
+Classification is about this repository at 4.19.0, not about a future release.
 "Verified here" means an executed test or run on the Linux development host.
 
 | Area | Linux | Windows | macOS | Android | VS Code |

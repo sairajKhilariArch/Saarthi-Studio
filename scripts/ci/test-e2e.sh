@@ -406,8 +406,9 @@ fi
 # partial-reply recorder. A router that answers plain JSON (the mock does) must
 # still become one delta plus a done frame, and the reply must be stored once.
 code="$(http POST "$base/api/chat/stream" "{\"conversation_id\":\"$cid\",\"message\":\"stream this turn\"}")"
-if [ "$code" = "200" ] && grep -q '"delta"' "$work/body" && grep -q '"done":true' "$work/body"; then
-  pass "streaming chat emits a delta and a done frame"
+done_frames="$(grep -c '"done":true' "$work/body" || true)"
+if [ "$code" = "200" ] && grep -q '"delta"' "$work/body" && [ "${done_frames:-0}" -eq 1 ]; then
+  pass "streaming chat emits a delta and exactly one done frame"
 else
   die "streaming chat failed (HTTP $code: $(head -c 300 "$work/body"))"
 fi
@@ -434,11 +435,12 @@ curl -sS -N --max-time 30 -o "$work/sse.body" -w '%{http_code}' \
   "$base/api/chat/stream" >"$work/sse.code" 2>/dev/null
 sse_code="$(cat "$work/sse.code")"
 sse_deltas="$(grep -c '"delta"' "$work/sse.body" || true)"
+sse_done="$(grep -c '"done":true' "$work/sse.body" || true)"
 if [ "$sse_code" = "200" ] && [ "${sse_deltas:-0}" -ge 2 ] &&
-   grep -q '"done":true' "$work/sse.body" && ! grep -q '"error"' "$work/sse.body"; then
+   [ "${sse_done:-0}" -eq 1 ] && ! grep -q '"error"' "$work/sse.body"; then
   pass "a real event-stream turn emits multiple deltas and one done frame ($sse_deltas deltas)"
 else
-  die "real event-stream turn failed (HTTP $sse_code, $sse_deltas deltas: $(head -c 300 "$work/sse.body"))"
+  die "real event-stream turn failed (HTTP $sse_code, $sse_deltas deltas, $sse_done done frames: $(head -c 300 "$work/sse.body"))"
 fi
 
 if [ "$(http GET "$base/api/conversations/$sse_conv/messages")" = "200" ]; then
