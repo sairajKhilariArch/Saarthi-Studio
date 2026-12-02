@@ -596,6 +596,8 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     migrate_project_budget(conn).map_err(|error| format!("project token budget: {error}"))?;
     migrate_conversation_budget(conn)
         .map_err(|error| format!("conversation token budget: {error}"))?;
+    migrate_conversation_archived(conn)
+        .map_err(|error| format!("conversation archived: {error}"))?;
     migrate_request_log_costs(conn).map_err(|error| format!("request log costs: {error}"))?;
     migrate_conversation_model(conn).map_err(|error| format!("conversation model: {error}"))?;
     permissions::initialize(conn).map_err(|error| format!("permissions: {error}"))?;
@@ -816,6 +818,22 @@ fn migrate_conversation_budget(conn: &Connection) -> rusqlite::Result<()> {
     if !has_column {
         conn.execute_batch(
             "ALTER TABLE conversations ADD COLUMN token_budget INTEGER NOT NULL DEFAULT 0;",
+        )?;
+    }
+    Ok(())
+}
+
+fn migrate_conversation_archived(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = {
+        let mut stmt = conn.prepare("PRAGMA table_info(conversations)")?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        names.iter().any(|name| name == "archived")
+    };
+    if !has_column {
+        conn.execute_batch(
+            "ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
     Ok(())
@@ -3365,14 +3383,16 @@ async fn list_conversations(
             "SELECT v.id, v.title, v.created_at, v.updated_at,
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
              COALESCE(p.name, 'No project') AS project, COALESCE(v.token_budget,0),
-             COALESCE(v.model,'') AS model
+             COALESCE(v.model,'') AS model, COALESCE(v.project_id,'') AS project_id,
+             COALESCE(v.archived,0) AS archived
              FROM conversations v LEFT JOIN projects p ON p.id=v.project_id
-             ORDER BY v.updated_at DESC LIMIT 100"
+             ORDER BY v.updated_at DESC LIMIT 200"
         } else {
             "SELECT v.id, v.title, v.created_at, v.updated_at,
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
              (SELECT COALESCE(name, 'No project') FROM projects p WHERE p.id=v.project_id) AS project,
-             COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model
+             COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model,
+             COALESCE(v.project_id,'') AS project_id, COALESCE(v.archived,0) AS archived
              FROM conversations v WHERE v.project_id=?1 ORDER BY v.updated_at DESC"
         };
         let mut stmt = conn.prepare(sql)?;
@@ -3384,7 +3404,9 @@ async fn list_conversations(
                     "last_message": row.get::<_, Option<String>>(4)?,
                     "project": row.get::<_, String>(5)?,
                     "token_budget": row.get::<_, i64>(6)?,
-                    "model": row.get::<_, String>(7)?
+                    "model": row.get::<_, String>(7)?,
+                    "project_id": row.get::<_, String>(8)?,
+                    "archived": row.get::<_, i64>(9)? != 0
                 }))
             })?;
             rows.collect::<rusqlite::Result<Vec<Value>>>()
@@ -3397,7 +3419,9 @@ async fn list_conversations(
                     "last_message": row.get::<_, Option<String>>(4)?,
                     "project": row.get::<_, String>(5)?,
                     "token_budget": row.get::<_, i64>(6)?,
-                    "model": row.get::<_, String>(7)?
+                    "model": row.get::<_, String>(7)?,
+                    "project_id": row.get::<_, String>(8)?,
+                    "archived": row.get::<_, i64>(9)? != 0
                 }))
             })?;
             rows.collect::<rusqlite::Result<Vec<Value>>>()
@@ -3469,28 +3493,73 @@ async fn create_conversation(
     }
 }
 
-/// A thread's own token budget. Only `token_budget` is accepted; a request
-/// without it is refused rather than silently doing nothing.
+/// Update a conversation's mutable metadata (`token_budget`, `title`,
+/// `archived`, or `project_id`). A request with none of these fields is refused.
 async fn update_conversation(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(input): Json<Value>,
 ) -> Response<Body> {
-    let Some(budget) = input.get("token_budget").and_then(Value::as_i64) else {
+    let budget = input.get("token_budget").and_then(Value::as_i64).map(|v| v.max(0));
+    let title = input
+        .get("title")
+        .and_then(Value::as_str)
+        .map(clean_title)
+        .filter(|t| !t.is_empty());
+    let archived = input.get("archived").and_then(Value::as_bool);
+    let project_id = input
+        .get("project_id")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string());
+    if budget.is_none() && title.is_none() && archived.is_none() && project_id.is_none() {
         return json_error(
             StatusCode::BAD_REQUEST,
-            "Name a token_budget (0 means no limit).",
+            "Provide token_budget, title, archived, or project_id.",
         );
-    };
-    let budget = budget.max(0);
-    match open_db(&state.database_path).and_then(|conn| {
-        conn.execute(
-            "UPDATE conversations SET token_budget=?1 WHERE id=?2",
-            params![budget, id],
-        )
-    }) {
+    }
+    let result = open_db(&state.database_path).and_then(|conn| {
+        let mut updated = 0usize;
+        if let Some(b) = budget {
+            updated = conn.execute(
+                "UPDATE conversations SET token_budget=?1 WHERE id=?2",
+                params![b, id],
+            )?;
+        }
+        if let Some(ref t) = title {
+            updated = conn.execute(
+                "UPDATE conversations SET title=?1, updated_at=?2 WHERE id=?3",
+                params![t, now_seconds(), id],
+            )?;
+        }
+        if let Some(arch) = archived {
+            updated = conn.execute(
+                "UPDATE conversations SET archived=?1, updated_at=?2 WHERE id=?3",
+                params![if arch { 1i64 } else { 0i64 }, now_seconds(), id],
+            )?;
+        }
+        if let Some(ref pid) = project_id {
+            let target = if pid.is_empty() { "default" } else { pid.as_str() };
+            updated = conn.execute(
+                "UPDATE conversations SET project_id=?1, updated_at=?2 WHERE id=?3",
+                params![target, now_seconds(), id],
+            )?;
+        }
+        Ok(updated)
+    });
+    match result {
         Ok(0) => json_error(StatusCode::NOT_FOUND, "Conversation not found."),
-        Ok(_) => Json(json!({"ok": true, "id": id, "token_budget": budget})).into_response(),
+        Ok(_) => {
+            events::notify(&state.events, &id, "updated");
+            Json(json!({
+                "ok": true,
+                "id": id,
+                "token_budget": budget,
+                "title": title,
+                "archived": archived,
+                "project_id": project_id,
+            }))
+            .into_response()
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

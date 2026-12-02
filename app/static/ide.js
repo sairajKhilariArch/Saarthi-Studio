@@ -13,7 +13,7 @@
   const LEGACY_PANES = ["threads", "files", "skills"];
 
   const IDE = {
-    activity: "explorer",
+    activity: "home",
     pane: "threads",
     bottomTab: "terminal",
     problems: [],
@@ -85,38 +85,52 @@
   }
 
   const ACTIVITIES = [
-    { id: "explorer", icon: "folder", label: "Explorer", pane: "files" },
-    { id: "search", icon: "search", label: "Search", pane: "search" },
-    { id: "scm", icon: "branch", label: "Source control", pane: "scm", feature: "git" },
-    { id: "run", icon: "play", label: "Run and task history", view: "runs" },
-    { id: "modules", icon: "cube", label: "Modules and connections", view: "integrations" },
-    { id: "agents", icon: "user", label: "Agents", view: "agents" },
-    { id: "missions", icon: "spark", label: "Mission control", view: "missions" },
-    { id: "skills", icon: "spark", label: "Skills", view: "skills" },
-    { id: "plugins", icon: "cube", label: "Plugins", view: "plugins" },
-    { id: "projects", icon: "layers", label: "Projects and workspaces", view: "workspaces" },
-    { id: "settings", icon: "gear", label: "Settings", view: "settings" },
+    { id: "home", icon: "spark", label: "Home", pane: "threads", view: "chat" },
+    { id: "chats", icon: "chat", label: "Chats", pane: "threads", view: "chat" },
+    { id: "projects", icon: "layers", label: "Projects", view: "workspaces", pane: "files" },
+    { id: "artifacts", icon: "file", label: "Artifacts", view: "artifacts" },
+    { id: "integrations", icon: "cube", label: "Integrations", view: "integrations" },
+    { id: "settings", icon: "gear", label: "Settings", view: "settings", bottom: true },
   ];
 
   function buildActivityBar() {
     const bar = el("nav", "activity-bar");
     bar.id = "activityBar";
     bar.setAttribute("aria-label", "Primary navigation");
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-orientation", "vertical");
     const app = $("app");
     app.insertBefore(bar, app.firstElementChild);
 
     ACTIVITIES.forEach((activity) => {
+      if (activity.bottom) {
+        const spacer = el("div", "activity-spacer");
+        bar.appendChild(spacer);
+      }
       const button = el("button", "activity-btn", svg(activity.icon));
       button.type = "button";
       button.dataset.activity = activity.id;
-      // The capability layer hides this button when the connected server has
-      // no git routes (the VS Code extension's built-in server).
       if (activity.feature) button.dataset.feature = activity.feature;
       button.title = activity.label;
       button.setAttribute("aria-label", activity.label);
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => openActivity(activity.id));
       bar.appendChild(button);
+    });
+
+    bar.addEventListener("keydown", (event) => {
+      const buttons = Array.from(bar.querySelectorAll(".activity-btn:not(.hidden)"));
+      const idx = buttons.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = -1;
+      if (event.key === "ArrowDown") next = (idx + 1) % buttons.length;
+      else if (event.key === "ArrowUp") next = (idx - 1 + buttons.length) % buttons.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = buttons.length - 1;
+      if (next >= 0) {
+        event.preventDefault();
+        buttons[next].focus();
+      }
     });
   }
 
@@ -169,6 +183,14 @@
       if (activity.pane === "scm") refreshScm();
     }
     if (activity.view) setView(activity.view);
+    if (id === "chats") {
+      if (typeof setPanel === "function" && state.panelShow && !state.panelShow.right) {
+        setPanel("right", true);
+      }
+      if ($("aiChatHost") && $("aiChatHost").classList.contains("hidden")) {
+        selectDockTab("chat");
+      }
+    }
   }
 
   function showSidebar(pane) {
@@ -272,7 +294,7 @@
       '<span class="status-pill" id="aiDockModel">auto</span>',
       '<div class="ai-dock-tabs" role="tablist" aria-label="AI panel tabs">',
       '<button type="button" class="ai-dock-tab active" data-dock="chat" role="tab" aria-selected="true">Assistant</button>',
-      '<button type="button" class="ai-dock-tab" data-dock="router" role="tab" aria-selected="false">Router</button>',
+      '<button type="button" class="ai-dock-tab" data-dock="router" role="tab" aria-selected="false">Info</button>',
       "</div>",
       '<div class="ai-dock-actions">',
       `<button type="button" class="icon-btn" id="aiDockMax" title="Full-screen assistant" aria-label="Full-screen assistant" aria-pressed="false">${svg("maximize")}</button>`,
@@ -3164,15 +3186,57 @@
 
     const workbench = el("div", "workbench-empty hidden");
     workbench.id = "workbenchEmpty";
-    workbench.innerHTML = "<h2>No file open</h2><p>Open a folder, pick a file in the Explorer, or ask the assistant on the right. Everything runs on this machine.</p>";
+    workbench.innerHTML = [
+      '<div class="home-hero">',
+      '<img src="/static/brand/logo.svg" alt="" width="40" height="40">',
+      "<h2>Sarthi Studio</h2>",
+      "<p>One unified workspace for chats, projects, artifacts, integrations, and local AI engineering.</p>",
+      "</div>",
+    ].join("");
     const actions = el("div", "empty-actions");
-    [["Open folder…", () => openFolderDialog()], ["New thread", () => $("newChat").click()], ["Search files", () => openActivity("search")]].forEach(([label, run]) => {
-      const button = el("button", "btn btn-quiet btn-small", label);
+    [
+      ["New chat", () => $("newChat").click(), "btn-accent"],
+      ["New project", () => { if (typeof createNewProject === "function") createNewProject(); }, "btn-quiet"],
+      ["Open folder…", () => openFolderDialog(), "btn-quiet"],
+      ["Command palette", () => { if (typeof openCommandPalette === "function") openCommandPalette(); }, "btn-quiet"],
+    ].forEach(([label, run, variant]) => {
+      const button = el("button", `btn ${variant || "btn-quiet"} btn-small`, label);
       button.type = "button";
       button.addEventListener("click", run);
       actions.appendChild(button);
     });
     workbench.appendChild(actions);
+
+    const toolsWrap = el("div", "home-tools-wrap");
+    toolsWrap.innerHTML = '<p class="home-tools-label">Studio tools</p>';
+    const toolsGrid = el("div", "home-tools-grid");
+    [
+      ["Agents", "agents"],
+      ["Missions", "missions"],
+      ["Runs", "runs"],
+      ["Automation", "automation"],
+      ["Quality", "quality"],
+      ["DevOps", "devops"],
+      ["Security", "security"],
+      ["Knowledge", "knowledge"],
+      ["Plugins", "plugins"],
+      ["Marketplace", "marketplace"],
+      ["Local AI", "local"],
+      ["Router", "router"],
+      ["Usage", "usage"],
+      ["Performance", "performance"],
+      ["Team", "collab"],
+    ].forEach(([label, view]) => {
+      const card = el("button", "home-tool-chip", escapeHtml(label));
+      card.type = "button";
+      card.addEventListener("click", () => {
+        if (typeof window.setView === "function") window.setView(view);
+      });
+      toolsGrid.appendChild(card);
+    });
+    toolsWrap.appendChild(toolsGrid);
+    workbench.appendChild(toolsWrap);
+
     document.querySelector(".main").appendChild(workbench);
     // app.js applied its first view before this element existed, and the
     // Explorer activity does not call setView. Show the home surface now when
@@ -3183,7 +3247,7 @@
       .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
     workbench.classList.toggle("hidden", editorVisible || pageVisible);
 
-    openActivity("explorer");
+    openActivity("home");
     // An AI-first workbench starts with the assistant docked open unless the
     // user explicitly closed it in a previous session.
     if (state.panelShow && !state.panelShow.right) {

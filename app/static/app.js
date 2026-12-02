@@ -64,6 +64,12 @@ function setSettingsSection(name) {
   if (name === "mcp") void loadMcp();
   if (name === "diagnostics") void loadDiagnostics();
   if (name === "extensions") void loadExtensions();
+  if (name === "shortcuts") renderSettingsShortcuts();
+  if (name === "usage-billing") void loadSettingsUsageSummary();
+  if (name === "skills") renderSettingsSkillsSummary();
+  if (name === "archived") renderArchivedSettings();
+  if (name === "notifications") loadNotificationPrefs();
+  if (name === "account") loadAccountPrefs();
   // Read on the visit, not at boot: the About card is the only place that shows
   // the build, and a settings panel that is never opened should cost nothing.
   if (name === "about") {
@@ -3055,67 +3061,237 @@ function filterConversations(conversations, query) {
   );
 }
 
-function renderConversations() {
-  const box = $("conversationList");
-  box.replaceChildren();
-  if (!state.conversations.length) {
-    const note = document.createElement("p");
-    note.className = "empty-note";
-    note.textContent = "No threads yet. Ask something to start one.";
-    box.appendChild(note);
-    return;
+function loadCollapsedProjects() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("freeai-collapsed-projects") || "[]");
+    return new Set(Array.isArray(raw) ? raw : []);
+  } catch {
+    return new Set();
   }
-  const filterInput = $("threadFilter");
-  const conversations = filterConversations(state.conversations, filterInput ? filterInput.value : "");
-  if (!conversations.length) {
-    const note = document.createElement("p");
-    note.className = "empty-note";
-    note.textContent = "No threads match that filter.";
-    box.appendChild(note);
-    return;
+}
+
+function saveCollapsedProjects(set) {
+  try {
+    localStorage.setItem("freeai-collapsed-projects", JSON.stringify([...set]));
+  } catch { /* private mode */ }
+}
+
+function closeThreadMenus() {
+  document.querySelectorAll(".thread-context-menu").forEach((menu) => menu.remove());
+}
+
+function updateChatHeader() {
+  const titleEl = $("chatHeaderTitle");
+  const projectEl = $("chatHeaderProject");
+  const modelEl = $("chatHeaderModel");
+  if (titleEl) titleEl.textContent = state.currentTitle || "New chat";
+  if (projectEl) {
+    const activeProj = (state.projects || []).find((p) => p.id === state.activeProjectId);
+    projectEl.textContent = activeProj ? activeProj.name : "Independent";
   }
-  conversations.forEach((conversation) => {
-    const item = document.createElement("div");
-    const isOpen = conversation.id === state.currentId;
-    item.className = "thread-item" + (isOpen ? " active" : "");
-    item.innerHTML = `${icon("chat", "thread-icon")}<span class="thread-title"></span>` +
-      (state.threadScope === "all"
-        ? `<span class="thread-project" title="This thread belongs to this project"></span>`
-        : "") +
-      `<button class="thread-budget" title="Token budget for this thread" aria-label="Token budget for this thread">${icon("chart")}</button>` +
-      `<button class="thread-delete" title="Delete thread" aria-label="Delete thread">${icon("close")}</button>` +
-      `<span class="thread-time"></span>` +
-      (isOpen ? `<span class="thread-open" title="This thread is open in the chat view">open</span>` : "");
-    item.querySelector(".thread-title").textContent = conversation.title;
-    const projectChip = item.querySelector(".thread-project");
-    if (projectChip) projectChip.textContent = conversation.project || "";
-    item.querySelector(".thread-time").textContent = relativeTime(conversation.updated_at);
-    item.title = `${conversation.title} — ${relativeTime(conversation.updated_at)}`;
-    item.addEventListener("click", (event) => {
-      if (event.target.closest(".thread-delete, .thread-budget")) return;
-      openConversation(conversation.id);
+  if (modelEl) {
+    modelEl.textContent = state.model || "auto";
+  }
+}
+
+function openThreadContextMenu(anchor, conversation) {
+  closeThreadMenus();
+  const menu = document.createElement("div");
+  menu.className = "thread-context-menu ui-popover";
+  menu.setAttribute("role", "menu");
+
+  const addAction = (label, handler, cls) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ui-popover-item" + (cls ? ` ${cls}` : "");
+    btn.setAttribute("role", "menuitem");
+    btn.textContent = label;
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      closeThreadMenus();
+      await handler();
     });
-    item.querySelector(".thread-budget").addEventListener("click", async (event) => {
-      event.stopPropagation();
-      await setThreadTokenBudget(conversation);
+    menu.appendChild(btn);
+  };
+
+  addAction("Rename", async () => {
+    const next = prompt("Rename chat:", conversation.title);
+    if (!next || !next.trim() || next.trim() === conversation.title) return;
+    const res = await api(`/api/conversations/${encodeURIComponent(conversation.id)}/update`, {
+      method: "POST",
+      body: JSON.stringify({ title: next.trim() }),
     });
-    item.querySelector(".thread-delete").addEventListener("click", async (event) => {
-      event.stopPropagation();
-      if (!confirm(`Delete "${conversation.title}" and its local history?`)) return;
-      await api(`/api/conversations/${encodeURIComponent(conversation.id)}/delete`, { method: "POST", body: "{}" });
-      if (state.currentId === conversation.id) {
+    if (res.ok) {
+      if (state.currentId === conversation.id) state.currentTitle = next.trim();
+      await loadConversations();
+      toast("Chat renamed.");
+    }
+  });
+
+  if (Array.isArray(state.projects) && state.projects.length > 0) {
+    addAction("Move to project…", async () => {
+      const choices = state.projects.filter((p) => !p.archived).map((p) => `${p.name} (${p.id})`).join(", ");
+      const target = prompt(`Enter target project ID or "default" for Independent.\nAvailable: ${choices}`, conversation.project_id || "default");
+      if (target == null) return;
+      const pid = target.trim() || "default";
+      const res = await api(`/api/conversations/${encodeURIComponent(conversation.id)}/update`, {
+        method: "POST",
+        body: JSON.stringify({ project_id: pid }),
+      });
+      if (res.ok) {
+        await loadConversations();
+        toast("Chat moved.");
+      }
+    });
+  }
+
+  addAction("Token budget", () => setThreadTokenBudget(conversation));
+
+  addAction(conversation.archived ? "Unarchive" : "Archive", async () => {
+    const res = await api(`/api/conversations/${encodeURIComponent(conversation.id)}/update`, {
+      method: "POST",
+      body: JSON.stringify({ archived: !conversation.archived }),
+    });
+    if (res.ok) {
+      if (!conversation.archived && state.currentId === conversation.id) {
         state.currentId = null;
-        state.currentTitle = "New thread";
+        state.currentTitle = "New chat";
         rememberThread(null);
         $("messages").replaceChildren();
         $("welcome").classList.remove("hidden");
         renderTabs();
       }
       await loadConversations();
-      toast("Thread deleted.");
-    });
-    box.appendChild(item);
+      toast(conversation.archived ? "Chat restored." : "Chat archived.");
+    }
   });
+
+  addAction("Delete", async () => {
+    if (!confirm(`Delete "${conversation.title}" and its local history?`)) return;
+    await api(`/api/conversations/${encodeURIComponent(conversation.id)}/delete`, { method: "POST", body: "{}" });
+    if (state.currentId === conversation.id) {
+      state.currentId = null;
+      state.currentTitle = "New chat";
+      rememberThread(null);
+      $("messages").replaceChildren();
+      $("welcome").classList.remove("hidden");
+      renderTabs();
+    }
+    await loadConversations();
+    toast("Chat deleted.");
+  }, "danger");
+
+  anchor.parentElement.appendChild(menu);
+}
+
+function renderThreadRow(conversation) {
+  const item = document.createElement("div");
+  const isOpen = conversation.id === state.currentId;
+  item.className = "thread-item" + (isOpen ? " active" : "");
+  item.innerHTML = `${icon("chat", "thread-icon")}<span class="thread-title"></span>` +
+    `<span class="thread-time"></span>` +
+    `<button type="button" class="thread-menu-btn icon-btn tiny" title="Chat actions" aria-label="Chat actions" aria-haspopup="menu">⋯</button>`;
+  item.querySelector(".thread-title").textContent = conversation.title;
+  item.querySelector(".thread-time").textContent = relativeTime(conversation.updated_at);
+  item.title = `${conversation.title} — ${relativeTime(conversation.updated_at)}`;
+  item.addEventListener("click", (event) => {
+    if (event.target.closest(".thread-menu-btn, .thread-context-menu")) return;
+    openConversation(conversation.id);
+  });
+  item.querySelector(".thread-menu-btn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const existing = item.querySelector(".thread-context-menu");
+    if (existing) {
+      existing.remove();
+      return;
+    }
+    openThreadContextMenu(event.currentTarget, conversation);
+  });
+  return item;
+}
+
+function renderConversations() {
+  const box = $("conversationList");
+  if (!box) return;
+  box.replaceChildren();
+  updateChatHeader();
+  updateInfoPanelStats();
+  const activeConversations = state.conversations.filter((c) => !c.archived);
+  if (!activeConversations.length) {
+    const note = document.createElement("p");
+    note.className = "empty-note";
+    note.textContent = "No chats yet. Start a new chat or create a project.";
+    box.appendChild(note);
+    return;
+  }
+  const filterInput = $("threadFilter");
+  const conversations = filterConversations(activeConversations, filterInput ? filterInput.value : "");
+  if (!conversations.length) {
+    const note = document.createElement("p");
+    note.className = "empty-note";
+    note.textContent = "No chats match that search.";
+    box.appendChild(note);
+    return;
+  }
+
+  const collapsed = loadCollapsedProjects();
+  const projectsById = new Map((state.projects || []).filter((p) => !p.archived).map((p) => [p.id, p]));
+  const grouped = new Map();
+  const independent = [];
+
+  conversations.forEach((conv) => {
+    const pid = conv.project_id || "";
+    if (pid && pid !== "default" && projectsById.has(pid)) {
+      if (!grouped.has(pid)) grouped.set(pid, []);
+      grouped.get(pid).push(conv);
+    } else if (conv.project && conv.project !== "Default" && conv.project !== "No project" && state.threadScope === "all") {
+      const key = `name:${conv.project}`;
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(conv);
+    } else {
+      independent.push(conv);
+    }
+  });
+
+  grouped.forEach((items, key) => {
+    const proj = projectsById.get(key);
+    const label = proj ? proj.name : key.replace(/^name:/, "");
+    const group = document.createElement("div");
+    group.className = "nav-project-group";
+    const isCollapsed = collapsed.has(key);
+    const header = document.createElement("button");
+    header.type = "button";
+    header.className = "nav-project-header";
+    header.setAttribute("aria-expanded", String(!isCollapsed));
+    header.innerHTML = `<span class="nav-project-caret">${isCollapsed ? "▸" : "▾"}</span>` +
+      `${icon("folder", "nav-project-icon")}<span class="nav-project-name"></span>` +
+      `<span class="nav-project-count">${items.length}</span>`;
+    header.querySelector(".nav-project-name").textContent = label;
+    header.addEventListener("click", () => {
+      if (collapsed.has(key)) collapsed.delete(key);
+      else collapsed.add(key);
+      saveCollapsedProjects(collapsed);
+      renderConversations();
+    });
+    group.appendChild(header);
+    if (!isCollapsed) {
+      const list = document.createElement("div");
+      list.className = "nav-project-threads";
+      items.forEach((conv) => list.appendChild(renderThreadRow(conv)));
+      group.appendChild(list);
+    }
+    box.appendChild(group);
+  });
+
+  if (independent.length) {
+    if (grouped.size > 0) {
+      const sep = document.createElement("p");
+      sep.className = "pane-label nav-independent-label";
+      sep.textContent = "Independent chats";
+      box.appendChild(sep);
+    }
+    independent.forEach((conv) => box.appendChild(renderThreadRow(conv)));
+  }
 }
 
 /* Live thread mirroring: the server pushes a tiny refresh hint whenever a
@@ -4023,8 +4199,34 @@ function startPanelDrag(event) {
    from the same /api/usage data the Usage page already loads. */
 let rightPanelTimer = null;
 
+function updateInfoPanelStats() {
+  const chats = Array.isArray(state.conversations) ? state.conversations : [];
+  const projects = Array.isArray(state.projects) ? state.projects : [];
+  const activeChats = chats.filter((c) => !c.archived);
+  const activeProjects = projects.filter((p) => !p.archived);
+  if ($("statTotalChats")) $("statTotalChats").textContent = String(activeChats.length);
+  if ($("statTotalProjects")) $("statTotalProjects").textContent = String(activeProjects.length);
+  if ($("statTotalThreads")) $("statTotalThreads").textContent = String(chats.length);
+  if ($("statTotalArtifacts")) $("statTotalArtifacts").textContent = String(state.artifactCount ?? 0);
+  if ($("infoCurrentProject")) {
+    const activeProj = projects.find((p) => p.id === state.activeProjectId);
+    $("infoCurrentProject").textContent = activeProj ? activeProj.name : "Independent";
+  }
+  if ($("infoWorkspace")) {
+    $("infoWorkspace").textContent = state.workspace ? state.workspace.name : "No folder open";
+  }
+}
+
 async function refreshRightPanel() {
+  updateInfoPanelStats();
   if (!state.panelShow.right) return;
+  if (state.workspace && state.artifactCount == null) {
+    const filesRes = await api("/api/workspace/files");
+    if (filesRes.ok && Array.isArray(filesRes.data.files)) {
+      state.artifactCount = filesRes.data.files.length;
+      updateInfoPanelStats();
+    }
+  }
   const result = await api("/api/usage");
   if (!result.ok) return;
   const summary = result.data.summary || {};
@@ -11290,57 +11492,102 @@ async function loadIntegrations() {
   ));
 }
 
-/* Artifacts: flat file list of the open folder, grouped by extension. */
+const ARTIFACT_UI = { scope: "yours", type: "", view: "grid", query: "" };
+
+function classifyArtifactType(file) {
+  const ext = String(file.ext || "").toLowerCase().replace(/^\./, "");
+  if (["md", "txt", "pdf", "doc", "docx", "rtf", "org"].includes(ext)) return "documents";
+  if (["rs", "js", "mjs", "ts", "tsx", "jsx", "py", "go", "java", "kt", "c", "cpp", "h", "sh", "sql", "json", "toml", "yaml", "yml"].includes(ext)) return "code";
+  if (["csv", "tsv", "xls", "xlsx", "ods"].includes(ext)) return "spreadsheets";
+  if (["ppt", "pptx", "odp", "key"].includes(ext)) return "presentations";
+  if (["html", "htm", "astro", "css", "scss"].includes(ext)) return "websites";
+  if (["svg", "png", "jpg", "jpeg", "webp", "fig", "drawio"].includes(ext)) return "designs";
+  return "other";
+}
+
+/* Artifacts: searchable, filterable gallery of workspace and shared outputs. */
 async function renderArtifacts() {
   const host = $("artifactsList");
   if (!host) return;
+  host.classList.toggle("grid", ARTIFACT_UI.view === "grid");
+  host.classList.toggle("list", ARTIFACT_UI.view === "list");
   host.replaceChildren();
-  if (!state.workspace) {
-    host.appendChild(pageNote("Open a folder on the Files page to list its files here."));
-    return;
+
+  let items = [];
+  if (ARTIFACT_UI.scope === "shared") {
+    const sharedRes = await api("/api/collab/artifacts");
+    if (sharedRes.ok && Array.isArray(sharedRes.data.artifacts)) {
+      items = sharedRes.data.artifacts.map((a) => ({
+        path: a.path || a.title || a.id || "artifact",
+        ext: (a.path || "").includes(".") ? a.path.split(".").pop() : (a.kind || "other"),
+        size: Number(a.bytes || a.size || 0),
+        shared: true,
+        owner: a.author || a.owner || "Team",
+      }));
+    }
+    if (!items.length) {
+      host.appendChild(pageNote("No shared artifacts yet. Shared team or mission artifacts will appear here."));
+      return;
+    }
+  } else {
+    if (!state.workspace) {
+      state.artifactCount = 0;
+      updateInfoPanelStats();
+      host.appendChild(pageNote("Open a workspace folder to browse and manage its artifacts here."));
+      return;
+    }
+    const result = await api("/api/workspace/files");
+    if (!result.ok) {
+      host.appendChild(pageNote(result.data.error || "File listing failed."));
+      return;
+    }
+    items = Array.isArray(result.data.files) ? result.data.files : [];
+    state.artifactCount = items.length;
+    updateInfoPanelStats();
   }
-  const result = await api("/api/workspace/files");
-  if (!result.ok) {
-    host.appendChild(pageNote(result.data.error || "File listing failed."));
-    return;
-  }
-  const groups = new Map();
-  (result.data.files || []).forEach((file) => {
-    const key = file.ext || "(no extension)";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(file);
+
+  const query = normalizeSearch(ARTIFACT_UI.query || ($("artifactSearch") ? $("artifactSearch").value : ""));
+  const filtered = items.filter((file) => {
+    const kind = classifyArtifactType(file);
+    if (ARTIFACT_UI.type && kind !== ARTIFACT_UI.type) return false;
+    if (!query) return true;
+    return normalizeSearch(`${file.path} ${file.ext || ""} ${kind}`).includes(query);
   });
-  if (!groups.size) {
-    host.appendChild(pageNote("No readable files in the open folder."));
+
+  if (!filtered.length) {
+    host.appendChild(pageNote(items.length ? "No artifacts match those filters." : "No artifacts found in the open folder."));
     return;
   }
-  [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([ext, files]) => {
-    const row = document.createElement("div");
-    row.className = "project-menu-item";
-    const main = document.createElement("span");
-    main.className = "project-menu-main";
-    const strong = document.createElement("strong");
-    strong.textContent = ext;
-    main.appendChild(strong);
-    const small = document.createElement("small");
-    small.textContent = `${files.length} file${files.length === 1 ? "" : "s"}`;
-    main.appendChild(small);
-    row.appendChild(main);
-    files.forEach((file) => {
-      const openButton = document.createElement("button");
-      openButton.type = "button";
-      openButton.className = "tree-tool";
-      openButton.textContent = file.path;
-      openButton.title = `${file.path} (${file.size} bytes)`;
-      openButton.addEventListener("click", () => openFile(file.path, { switchTo: true }));
-      row.appendChild(openButton);
+
+  filtered.slice(0, 160).forEach((file) => {
+    const kind = classifyArtifactType(file);
+    const card = document.createElement("article");
+    card.className = "artifact-card ui-card";
+    const name = basename(file.path);
+    const meta = file.size ? `${formatCount(file.size)} B` : "artifact";
+    card.innerHTML = `<div class="artifact-card-head"><span class="ui-badge">${escapeHtml(kind)}</span><small class="muted">${escapeHtml(meta)}</small></div>` +
+      `<strong class="artifact-card-title"></strong>` +
+      `<small class="artifact-card-path"></small>` +
+      `<div class="artifact-card-actions">` +
+      `<button type="button" class="btn btn-quiet btn-small artifact-open">Open</button>` +
+      `<button type="button" class="btn btn-quiet btn-small artifact-copy">Copy path</button>` +
+      `</div>`;
+    card.querySelector(".artifact-card-title").textContent = name;
+    card.querySelector(".artifact-card-path").textContent = file.path;
+    card.querySelector(".artifact-open").addEventListener("click", () => {
+      if (!file.shared) openFile(file.path, { switchTo: true });
+      else toast(`Shared artifact: ${file.path}`);
     });
-    host.appendChild(row);
+    card.querySelector(".artifact-copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(file.path);
+        toast("Artifact path copied.");
+      } catch {
+        toast(file.path);
+      }
+    });
+    host.appendChild(card);
   });
-  if (result.data.truncated) {
-    const note = pageNote("Listing was cut at the entry limit — use the Files tree for the full picture.");
-    host.appendChild(note);
-  }
 }
 
 /* Automation: CRUD on saved workflows plus a one-button run that loads the
@@ -13342,12 +13589,108 @@ function bindEvents() {
   });
   document.addEventListener("click", (event) => {
     // Close the project menu on any outside click (the switcher stops its own).
-    if (!$("projectMenu").classList.contains("hidden") && !$("projectMenu").contains(event.target)) {
+    if ($("projectMenu") && !$("projectMenu").classList.contains("hidden") && !$("projectMenu").contains(event.target)) {
       closeProjectMenu();
     }
+    if (!event.target.closest(".thread-menu-btn, .thread-context-menu")) {
+      closeThreadMenus();
+    }
   });
-  $("usageBtn").addEventListener("click", () => setView("usage"));
-  $("settingsBtn").addEventListener("click", () => setView("settings"));
+  if ($("newProjectSidebar")) {
+    $("newProjectSidebar").addEventListener("click", () => {
+      if (typeof createNewProject === "function") void createNewProject();
+    });
+  }
+  if ($("chatHeaderTerminal")) $("chatHeaderTerminal").addEventListener("click", () => togglePanel("bottom"));
+  if ($("chatHeaderInfo")) $("chatHeaderInfo").addEventListener("click", () => togglePanel("right"));
+  if ($("wsIntegrationSearch")) $("wsIntegrationSearch").addEventListener("input", renderIntegrationsWorkspace);
+  if ($("wsIntegrationCategories")) {
+    $("wsIntegrationCategories").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-int-cat]");
+      if (!btn) return;
+      WS_INTEGRATION_STATE.category = btn.dataset.intCat || "";
+      $("wsIntegrationCategories").querySelectorAll(".ui-tab").forEach((t) => {
+        const active = t === btn;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      renderIntegrationsWorkspace();
+    });
+  }
+  if ($("artifactScopeTabs")) {
+    $("artifactScopeTabs").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-art-scope]");
+      if (!btn) return;
+      ARTIFACT_UI.scope = btn.dataset.artScope || "yours";
+      $("artifactScopeTabs").querySelectorAll(".ui-tab").forEach((t) => {
+        const active = t === btn;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      void renderArtifacts();
+    });
+  }
+  if ($("artifactTypeFilters")) {
+    $("artifactTypeFilters").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-art-type]");
+      if (!btn) return;
+      ARTIFACT_UI.type = btn.dataset.artType || "";
+      $("artifactTypeFilters").querySelectorAll(".ui-tab").forEach((t) => {
+        const active = t === btn;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      void renderArtifacts();
+    });
+  }
+  if ($("artifactSearch")) $("artifactSearch").addEventListener("input", () => void renderArtifacts());
+  if ($("artifactViewGrid")) {
+    $("artifactViewGrid").addEventListener("click", () => {
+      ARTIFACT_UI.view = "grid";
+      $("artifactViewGrid").classList.add("active");
+      $("artifactViewList").classList.remove("active");
+      void renderArtifacts();
+    });
+  }
+  if ($("artifactViewList")) {
+    $("artifactViewList").addEventListener("click", () => {
+      ARTIFACT_UI.view = "list";
+      $("artifactViewList").classList.add("active");
+      $("artifactViewGrid").classList.remove("active");
+      void renderArtifacts();
+    });
+  }
+  if ($("notifSaveBtn")) {
+    $("notifSaveBtn").addEventListener("click", () => {
+      try {
+        localStorage.setItem("freeai-notif-prefs", JSON.stringify({
+          streamDone: $("notifStreamDone").checked,
+          approvals: $("notifApprovals").checked,
+          desktop: $("notifDesktop").checked,
+        }));
+      } catch { /* private mode */ }
+      if ($("notifMessage")) {
+        $("notifMessage").textContent = "Notification preferences saved.";
+        $("notifMessage").className = "notice success";
+      }
+    });
+  }
+  if ($("accountSaveBtn")) {
+    $("accountSaveBtn").addEventListener("click", () => {
+      try {
+        localStorage.setItem("freeai-account-name", $("accountDisplayName").value.trim());
+      } catch { /* private mode */ }
+      if ($("accountMessage")) {
+        $("accountMessage").textContent = "Profile saved.";
+        $("accountMessage").className = "notice success";
+      }
+    });
+  }
+  if ($("termOpenBtn")) $("termOpenBtn").addEventListener("click", () => togglePanel("bottom"));
+  if ($("settingsOpenSkillsBtn")) $("settingsOpenSkillsBtn").addEventListener("click", () => setView("skills"));
+  if ($("settingsOpenUsageBtn")) $("settingsOpenUsageBtn").addEventListener("click", () => setView("usage"));
+  if ($("usageBtn")) $("usageBtn").addEventListener("click", () => setView("usage"));
+  if ($("settingsBtn")) $("settingsBtn").addEventListener("click", () => setView("settings"));
   $("refreshUsage").addEventListener("click", loadUsage);
   $("usageApply").addEventListener("click", () => { usageFiltersFromInputs(); state.usageQuery.page = 1; loadUsage(); });
   for (const input of ["usageModelFilter", "usageProviderFilter", "usageFrom", "usageTo"]) {
@@ -13819,10 +14162,9 @@ function bindEvents() {
     $("adaptiveTiersRow").classList.toggle("hidden", !$("adaptiveRouting").checked);
   });
 
-  $("routerBtn").addEventListener("click", () => setView("router"));
+  if ($("routerBtn")) $("routerBtn").addEventListener("click", () => setView("router"));
   [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collab"], ["securityBtn", "security"], ["knowledgeBtn", "knowledge"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
-
-    $(id).addEventListener("click", () => setView(view));
+    if ($(id)) $(id).addEventListener("click", () => setView(view));
   });
   $("perfRefresh").addEventListener("click", () => void loadPerformance());
   $("perfSample").addEventListener("click", async () => { await api("/api/performance/sample", { method: "POST", body: "{}" }); await loadPerformance(); });
@@ -16263,6 +16605,64 @@ function renderIntegrationSummary(summary) {
   });
 }
 
+const WS_INTEGRATION_STATE = { category: "" };
+
+function integrationCategoryBucket(row) {
+  const raw = normalizeSearch(`${row.category || ""} ${row.kind || ""} ${row.name || ""}`);
+  if (/github|gitlab|git|ci|mcp|lsp|terminal|docker|devops|code/.test(raw)) return "developer";
+  if (/slack|discord|teams|email|mail|chat|webhook|notify/.test(raw)) return "communication";
+  if (/jira|linear|notion|docs|drive|project|confluence|wiki/.test(raw)) return "documents";
+  if (/router|openai|ollama|anthropic|gemini|popular/.test(raw)) return "popular";
+  return "other";
+}
+
+function renderIntegrationsWorkspace() {
+  const connectedHost = $("wsIntegrationsConnected");
+  const availableHost = $("integrationsList");
+  if (!connectedHost || !availableHost) return;
+  const query = normalizeSearch($("wsIntegrationSearch") ? $("wsIntegrationSearch").value : "");
+  const cat = WS_INTEGRATION_STATE.category;
+
+  const filterRow = (row) => {
+    if (cat && integrationCategoryBucket(row) !== cat) return false;
+    if (!query) return true;
+    const text = [row.name, row.id, row.kind, row.kind_label, row.category, row.status, row.status_detail].join(" ");
+    return normalizeSearch(text).includes(query);
+  };
+
+  const connected = INTEGRATION_ROWS.filter((r) => r.status === "connected" && filterRow(r));
+  const available = INTEGRATION_ROWS.filter((r) => r.status !== "connected" && filterRow(r));
+
+  connectedHost.replaceChildren();
+  if (!connected.length) {
+    connectedHost.appendChild(pageNote("No connected integrations match the current filter."));
+  } else {
+    connected.forEach((row) => connectedHost.appendChild(integrationCard(row)));
+  }
+
+  availableHost.replaceChildren();
+  if (!available.length && !INTEGRATION_CATALOG.length) {
+    availableHost.appendChild(pageNote("No additional integrations configured. Add connectors in Settings → Integrations."));
+  } else {
+    available.forEach((row) => availableHost.appendChild(integrationCard(row)));
+    INTEGRATION_CATALOG.filter(filterRow).forEach((entry) => {
+      const card = document.createElement("div");
+      card.className = "ui-card integration-catalog-card";
+      card.innerHTML = `<div class="artifact-card-head"><strong></strong><span class="ui-badge">${escapeHtml(entry.category || "integration")}</span></div>` +
+        `<p class="muted"></p>` +
+        `<div class="artifact-card-actions"><button type="button" class="btn btn-quiet btn-small">Configure</button></div>`;
+      card.querySelector("strong").textContent = entry.name || entry.kind || "Integration";
+      card.querySelector("p").textContent = entry.description || entry.kind_label || "Connect via Settings → Integrations.";
+      card.querySelector("button").addEventListener("click", () => {
+        setView("settings");
+        setSettingsSection("integrations");
+        prefillIntegrationCatalog(entry);
+      });
+      availableHost.appendChild(card);
+    });
+  }
+}
+
 async function loadIntegrations() {
   const result = await api("/api/integrations");
   if (!result.ok) {
@@ -16274,6 +16674,7 @@ async function loadIntegrations() {
   renderIntegrationSummary(result.data.summary || {});
   renderIntegrations();
   renderIntegrationCatalog();
+  renderIntegrationsWorkspace();
 }
 
 async function testIntegration(id) {

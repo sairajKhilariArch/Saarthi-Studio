@@ -81,16 +81,21 @@
     </div>
 
     <section id="threadsPane" class="pane">
-      <button id="newChat" class="btn btn-accent btn-block">
-        <svg class="icon"><use href="#i-plus"/></svg><span>New thread</span>
-      </button>
+      <div class="sidebar-create-row">
+        <button id="newChat" class="btn btn-accent btn-block">
+          <svg class="icon"><use href="#i-plus"/></svg><span>New chat</span>
+        </button>
+        <button id="newProjectSidebar" class="btn btn-quiet btn-small" title="Create a new project" aria-label="New project">
+          <svg class="icon"><use href="#i-layers"/></svg><span>New project</span>
+        </button>
+      </div>
       <div class="pane-head">
-        <p class="pane-label" id="threadPaneLabel">Recent</p>
-        <button id="threadScopeBtn" class="tiny-toggle" title="Show recent threads from every project">All projects</button>
+        <p class="pane-label" id="threadPaneLabel">Workspace</p>
+        <button id="threadScopeBtn" class="tiny-toggle" title="Show threads from every project">All projects</button>
       </div>
       <label class="thread-filter">
         <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="threadFilter" type="search" placeholder="Filter threads…" autocomplete="off" aria-label="Filter conversations by title">
+        <input id="threadFilter" type="search" placeholder="Search chats and projects…" autocomplete="off" aria-label="Filter conversations by title">
       </label>
       <div id="conversationList" class="thread-list">
         <p class="empty-note">Loading history…</p>
@@ -222,28 +227,6 @@
         <span id="connDot" class="conn-dot"></span>
         <span id="connText">Checking router…</span>
       </div>
-      <div class="foot-actions">
-        <button id="localBtn" class="foot-btn" title="Local AI — run models on this machine"><svg class="icon"><use href="#i-cpu"/></svg><span>Local AI</span></button>
-        <button id="routerBtn" class="foot-btn" title="Router console"><svg class="icon"><use href="#i-spark"/></svg><span>Router</span></button>
-        <button id="usageBtn" class="foot-btn" title="Usage analytics"><svg class="icon"><use href="#i-chart"/></svg><span>Usage</span></button>
-        <button id="settingsBtn" class="foot-btn" title="Settings"><svg class="icon"><use href="#i-gear"/></svg><span>Settings</span></button>
-        <button id="workspacesBtn" class="foot-btn" title="Spaces — projects"><svg class="icon"><use href="#i-layers"/></svg><span>Spaces</span></button>
-        <button id="agentsBtn" class="foot-btn" title="Agents"><svg class="icon"><use href="#i-user"/></svg><span>Agents</span></button>
-        <button id="integrationsBtn" class="foot-btn" title="Connections"><svg class="icon"><use href="#i-cube"/></svg><span>Connections</span></button>
-        <button id="artifactsBtn" class="foot-btn" title="Files"><svg class="icon"><use href="#i-file"/></svg><span>Files</span></button>
-        <button id="automationBtn" class="foot-btn" title="Automation"><svg class="icon"><use href="#i-undo"/></svg><span>Auto</span></button>
-        <button id="runsBtn" class="foot-btn" title="Agent runs"><svg class="icon"><use href="#i-play"/></svg><span>Runs</span></button>
-        <button id="engineeringBtn" class="foot-btn" title="Autonomous engineering"><svg class="icon"><use href="#i-spark"/></svg><span>Engineering</span></button>
-        <button id="improveBtn" class="foot-btn" title="Self-improvement"><svg class="icon"><use href="#i-chart"/></svg><span>Improve</span></button>
-        <button id="qualityBtn" class="foot-btn" title="Software quality"><svg class="icon"><use href="#i-layers"/></svg><span>Quality</span></button>
-        <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
-        <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
-        <button id="securityBtn" class="foot-btn" title="Security and compliance"><svg class="icon"><use href="#i-shield"/></svg><span>Security</span></button>
-        <button id="knowledgeBtn" class="foot-btn" title="Knowledge and memory"><svg class="icon"><use href="#i-spark"/></svg><span>Knowledge</span></button>
-        <button id="pluginsBtn" class="foot-btn" title="Plugins — extensions, skills and registries"><svg class="icon"><use href="#i-cube"/></svg><span>Plugins</span></button>
-        <button id="marketplaceBtn" class="foot-btn" title="Ecosystem marketplace"><svg class="icon"><use href="#i-cube"/></svg><span>Market</span></button>
-        <button id="performanceBtn" class="foot-btn" title="Performance and resources"><svg class="icon"><use href="#i-chart"/></svg><span>Performance</span></button>
-      </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
   </aside>
@@ -299,6 +282,21 @@
     </div>
 
     <section id="chatView" class="view chat-view" role="tabpanel" aria-label="Chat" tabindex="-1">
+      <header id="chatHeader" class="chat-header">
+        <div class="chat-header-title-wrap">
+          <h2 id="chatHeaderTitle" class="chat-header-title">New chat</h2>
+          <span id="chatHeaderProject" class="ui-badge">Default</span>
+        </div>
+        <div class="chat-header-actions">
+          <span id="chatHeaderModel" class="status-pill" title="Active model">auto</span>
+          <button type="button" id="chatHeaderTerminal" class="icon-btn" title="Toggle terminal" aria-label="Toggle terminal">
+            <svg class="icon"><use href="#i-terminal"/></svg>
+          </button>
+          <button type="button" id="chatHeaderInfo" class="icon-btn" title="Toggle workspace info" aria-label="Toggle workspace info">
+            <svg class="icon"><use href="#i-chart"/></svg>
+          </button>
+        </div>
+      </header>
       <div id="chatScroll" class="chat-scroll">
         <div class="chat-column">
           <div id="welcome" class="welcome">
@@ -484,22 +482,63 @@
     <section id="integrationsView" class="view page-view hidden" role="tabpanel" aria-label="Integrations">
       <div class="page">
         <header class="page-head">
-          <p class="eyebrow">What Studio is talking to right now</p>
-          <h1>Connections</h1>
-          <p>One row per backend connection — the AI router, OmniRoute, the remote host and this machine's status — with a live Test button beside each so the answer is always fresh. If a connector is red, start it there.</p>
+          <p class="eyebrow">Connected ecosystem</p>
+          <h1>Integrations</h1>
+          <p>Manage real backend routers, MCP servers, developer tools, and workspace connectors with live connection status.</p>
         </header>
-        <div id="integrationsList" class="list-block"></div>
+        <div class="workspace-toolbar">
+          <label class="ui-search-wrap">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="wsIntegrationSearch" type="search" placeholder="Search integrations…" autocomplete="off" aria-label="Search integrations">
+          </label>
+          <div id="wsIntegrationCategories" class="ui-tabs" role="tablist" aria-label="Integration categories">
+            <button type="button" class="ui-tab active" data-int-cat="" role="tab" aria-selected="true">All</button>
+            <button type="button" class="ui-tab" data-int-cat="popular" role="tab" aria-selected="false">Popular</button>
+            <button type="button" class="ui-tab" data-int-cat="developer" role="tab" aria-selected="false">Developer Tools</button>
+            <button type="button" class="ui-tab" data-int-cat="communication" role="tab" aria-selected="false">Communication</button>
+            <button type="button" class="ui-tab" data-int-cat="documents" role="tab" aria-selected="false">Documents &amp; Projects</button>
+            <button type="button" class="ui-tab" data-int-cat="other" role="tab" aria-selected="false">Other</button>
+          </div>
+        </div>
+        <h2 class="section-title">Connected</h2>
+        <div id="wsIntegrationsConnected" class="integration-grid"></div>
+        <h2 class="section-title">Available integrations</h2>
+        <div id="integrationsList" class="integration-grid"></div>
       </div>
     </section>
 
     <section id="artifactsView" class="view page-view hidden" role="tabpanel" aria-label="Artifacts">
       <div class="page">
         <header class="page-head">
-          <p class="eyebrow">Files in the open folder</p>
+          <p class="eyebrow">Workspace &amp; shared outputs</p>
           <h1>Artifacts</h1>
-          <p>Everything in the workspace you opened, grouped by type. Click a file to open it in the editor.</p>
+          <p>Browse, filter, and open files, code, documents, designs, and generated outputs in your workspace.</p>
         </header>
-        <div id="artifactsList" class="list-block"></div>
+        <div class="workspace-toolbar">
+          <div id="artifactScopeTabs" class="ui-tabs" role="tablist" aria-label="Artifact scope">
+            <button type="button" class="ui-tab active" data-art-scope="yours" role="tab" aria-selected="true">Your Artifacts</button>
+            <button type="button" class="ui-tab" data-art-scope="shared" role="tab" aria-selected="false">Shared with You</button>
+          </div>
+          <label class="ui-search-wrap">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="artifactSearch" type="search" placeholder="Search artifacts…" autocomplete="off" aria-label="Search artifacts">
+          </label>
+          <div class="view-mode-toggle" role="group" aria-label="View mode">
+            <button type="button" id="artifactViewGrid" class="btn btn-quiet btn-small active" aria-pressed="true">Grid</button>
+            <button type="button" id="artifactViewList" class="btn btn-quiet btn-small" aria-pressed="false">List</button>
+          </div>
+        </div>
+        <div id="artifactTypeFilters" class="ui-tabs artifact-type-tabs" role="tablist" aria-label="Artifact types">
+          <button type="button" class="ui-tab active" data-art-type="" role="tab" aria-selected="true">All</button>
+          <button type="button" class="ui-tab" data-art-type="documents" role="tab" aria-selected="false">Documents</button>
+          <button type="button" class="ui-tab" data-art-type="code" role="tab" aria-selected="false">Code</button>
+          <button type="button" class="ui-tab" data-art-type="spreadsheets" role="tab" aria-selected="false">Spreadsheets</button>
+          <button type="button" class="ui-tab" data-art-type="presentations" role="tab" aria-selected="false">Presentations</button>
+          <button type="button" class="ui-tab" data-art-type="websites" role="tab" aria-selected="false">Websites</button>
+          <button type="button" class="ui-tab" data-art-type="designs" role="tab" aria-selected="false">Designs</button>
+          <button type="button" class="ui-tab" data-art-type="other" role="tab" aria-selected="false">Other</button>
+        </div>
+        <div id="artifactsList" class="artifact-gallery grid"></div>
       </div>
     </section>
 
@@ -1609,18 +1648,26 @@
         </label>
         <p id="settingsSearchEmpty" class="empty-note hidden" role="status">No setting matches that search. Try “provider”, “theme”, “agent” or “privacy”.</p>
         <nav id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
-          <button type="button" data-settings-section="connection" class="active" aria-selected="true">Connection</button>
-          <button type="button" data-settings-section="integrations" aria-selected="false">Integrations</button>
+          <button type="button" data-settings-section="context" class="active" aria-selected="true">General</button>
           <button type="button" data-settings-section="appearance" aria-selected="false">Appearance</button>
-          <button type="button" data-settings-section="context" aria-selected="false">Chat context</button>
-          <button type="button" data-settings-section="search" data-feature="deep_search" aria-selected="false">Deep search</button>
+          <button type="button" data-settings-section="notifications" aria-selected="false">Notifications</button>
+          <button type="button" data-settings-section="account" aria-selected="false">Account</button>
+          <button type="button" data-settings-section="connection" aria-selected="false">Model Providers</button>
+          <button type="button" data-settings-section="integrations" aria-selected="false">Integrations</button>
+          <button type="button" data-settings-section="terminal" aria-selected="false">Terminal</button>
+          <button type="button" data-settings-section="diagnostics" data-feature="diagnostics" aria-selected="false">Developer API</button>
+          <button type="button" data-settings-section="skills" aria-selected="false">Skills</button>
+          <button type="button" data-settings-section="shortcuts" aria-selected="false">Keyboard Shortcuts</button>
+          <button type="button" data-settings-section="usage-billing" aria-selected="false">Usage and Billing</button>
+          <button type="button" data-settings-section="search" data-feature="deep_search" aria-selected="false">Project Settings</button>
+          <button type="button" data-settings-section="apps-downloads" aria-selected="false">Apps and Downloads</button>
+          <button type="button" data-settings-section="archived" aria-selected="false">Archived</button>
           <button type="button" data-settings-section="openai" data-feature="openai_platform" aria-selected="false">OpenAI Platform</button>
           <button type="button" data-settings-section="permissions" data-feature="permissions" aria-selected="false">Permissions</button>
           <button type="button" data-settings-section="mcp" data-feature="mcp" aria-selected="false">MCP</button>
-          <button type="button" data-settings-section="diagnostics" data-feature="diagnostics" aria-selected="false">Diagnostics</button>
           <button type="button" data-settings-section="extensions" data-feature="extensions" aria-selected="false">Extensions</button>
           <button type="button" data-settings-section="privacy" aria-selected="false">Privacy</button>
-          <button type="button" data-settings-section="about" aria-selected="false">Privacy &amp; about</button>
+          <button type="button" data-settings-section="about" aria-selected="false">About &amp; Updates</button>
         </nav>
         <form id="settingsForm" class="form-card">
           <section id="settings-connection" class="settings-section card form-card-inner">
@@ -2276,6 +2323,67 @@
             <p><strong id="aboutAppName">Sarthi Studio</strong> — a local-first coding assistant. Threads, projects and settings stay in <code>~/.local/share/free-ai-studio</code> and <code>~/.config/free-ai-studio</code>. The interface server is the same one that opens in your browser at <code>http://127.0.0.1:8666</code>.</p>
           </div>
           </section>
+
+          <section id="settings-notifications" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Notifications</h2>
+            <p class="muted">Control how Saarthi Studio notifies you about completed runs, approvals, and stream events.</p>
+            <label class="field-check"><input type="checkbox" id="notifStreamDone" checked> <span>Notify when a long assistant response finishes</span></label>
+            <label class="field-check"><input type="checkbox" id="notifApprovals" checked> <span>Highlight pending tool or mission approvals</span></label>
+            <label class="field-check"><input type="checkbox" id="notifDesktop"> <span>Enable desktop notifications when window is unfocused</span></label>
+            <div class="form-actions"><button type="button" id="notifSaveBtn" class="btn btn-accent btn-small">Save notification preferences</button></div>
+            <div id="notifMessage" class="notice hidden"></div>
+          </section>
+
+          <section id="settings-account" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Account &amp; Local Identity</h2>
+            <p class="muted">Saarthi Studio runs locally with your OS user and local SQLite profile. Configure your display name for team collaboration and host API access.</p>
+            <label class="field"><span>Display name</span><input id="accountDisplayName" type="text" placeholder="Local Developer" autocomplete="off"></label>
+            <div class="form-actions"><button type="button" id="accountSaveBtn" class="btn btn-accent btn-small">Save profile</button></div>
+            <div id="accountMessage" class="notice hidden"></div>
+          </section>
+
+          <section id="settings-terminal" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Terminal</h2>
+            <p class="muted">The embedded terminal always starts inside your open workspace folder and respects permission bounds.</p>
+            <label class="field-check"><input type="checkbox" id="termFollowWorkspace" checked> <span>Automatically restart terminal when switching projects</span></label>
+            <div class="form-actions"><button type="button" id="termOpenBtn" class="btn btn-quiet btn-small">Toggle bottom terminal</button></div>
+          </section>
+
+          <section id="settings-skills" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Skills</h2>
+            <p class="muted">Manage installed skill packs and reusable instructions for your projects.</p>
+            <div id="settingsSkillsSummary" class="list-block"></div>
+            <div class="form-actions"><button type="button" id="settingsOpenSkillsBtn" class="btn btn-quiet btn-small">Open full Skills view</button></div>
+          </section>
+
+          <section id="settings-shortcuts" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Keyboard Shortcuts</h2>
+            <p class="muted">All registered keyboard shortcuts in Saarthi Studio.</p>
+            <div id="settingsShortcutsList" class="shortcut-list"></div>
+          </section>
+
+          <section id="settings-usage-billing" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Usage &amp; Billing</h2>
+            <p class="muted">Live token usage, request counts, and estimated local/provider spend from your SQLite request log.</p>
+            <div id="settingsUsageSummary" class="stats-grid"></div>
+            <div class="form-actions"><button type="button" id="settingsOpenUsageBtn" class="btn btn-quiet btn-small">Open detailed Usage analytics</button></div>
+          </section>
+
+          <section id="settings-apps-downloads" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Apps &amp; Downloads</h2>
+            <p class="muted">Connect companion clients to this Saarthi Studio instance.</p>
+            <div class="list-block">
+              <div class="project-menu-item"><span class="project-menu-main"><strong>Android Companion</strong><small>Connect over authenticated HTTPS Host API</small></span><span class="ui-badge">Mobile</span></div>
+              <div class="project-menu-item"><span class="project-menu-main"><strong>VS Code Extension</strong><small>free-ai-studio — syncs with local desktop server</small></span><span class="ui-badge">Editor</span></div>
+              <div class="project-menu-item"><span class="project-menu-main"><strong>Desktop App</strong><small>Linux (.deb, AppImage), Windows (.msi, .zip), macOS (.app, .tar.gz)</small></span><span class="ui-badge">v4.19.0</span></div>
+            </div>
+          </section>
+
+          <section id="settings-archived" class="settings-section card form-card-inner hidden">
+            <h2 class="form-group-title">Archived Chats &amp; Projects</h2>
+            <p class="muted">Restore archived threads or permanently delete them from local SQLite storage.</p>
+            <div id="settingsArchivedList" class="list-block"><p class="empty-note">No archived chats.</p></div>
+          </section>
         </form>
       </div>
     </section>
@@ -2906,13 +3014,23 @@
     </section>
   </main>
 
-  <aside id="rightPanel" class="right-panel panel" aria-label="Router status and usage">
+  <aside id="rightPanel" class="right-panel panel" aria-label="Workspace info and router usage">
     <div class="panel-handle" data-drag="right" aria-hidden="true"></div>
     <header class="panel-head">
-      <span class="panel-title">Router &amp; usage</span>
+      <span class="panel-title">Workspace &amp; usage</span>
     </header>
     <div id="rightBody" class="right-body">
+      <h3 class="pane-label">Workspace statistics</h3>
       <dl class="panel-grid">
+        <div class="panel-stat"><dt>Total Chats</dt><dd id="statTotalChats">0</dd></div>
+        <div class="panel-stat"><dt>Total Projects</dt><dd id="statTotalProjects">0</dd></div>
+        <div class="panel-stat"><dt>Total Threads</dt><dd id="statTotalThreads">0</dd></div>
+        <div class="panel-stat"><dt>Total Artifacts</dt><dd id="statTotalArtifacts">0</dd></div>
+      </dl>
+      <h3 class="pane-label">Context</h3>
+      <dl class="panel-grid">
+        <div class="panel-stat" style="grid-column: 1 / 3"><dt>Current Project</dt><dd id="infoCurrentProject">—</dd></div>
+        <div class="panel-stat" style="grid-column: 1 / 3"><dt>Workspace Folder</dt><dd id="infoWorkspace">—</dd></div>
         <div class="panel-stat"><dt>Model</dt><dd id="rightModel">—</dd></div>
         <div class="panel-stat"><dt>Provider</dt><dd id="rightProvider">—</dd></div>
         <div class="panel-stat"><dt>Requests</dt><dd id="rightRequests">—</dd></div>
