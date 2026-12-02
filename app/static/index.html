@@ -239,6 +239,7 @@
         <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
         <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
         <button id="securityBtn" class="foot-btn" title="Security and compliance"><svg class="icon"><use href="#i-shield"/></svg><span>Security</span></button>
+        <button id="knowledgeBtn" class="foot-btn" title="Knowledge and memory"><svg class="icon"><use href="#i-spark"/></svg><span>Knowledge</span></button>
         <button id="marketplaceBtn" class="foot-btn" title="Ecosystem marketplace"><svg class="icon"><use href="#i-cube"/></svg><span>Market</span></button>
         <button id="performanceBtn" class="foot-btn" title="Performance and resources"><svg class="icon"><use href="#i-chart"/></svg><span>Performance</span></button>
       </div>
@@ -2519,6 +2520,124 @@
               </table>
             </div>
           </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="knowledgeView" class="view page-view hidden" role="tabpanel" aria-label="Knowledge and memory">
+      <div class="page">
+        <header class="page-head">
+          <p class="eyebrow">Local-first knowledge</p>
+          <h1>Knowledge</h1>
+          <p>Project memory, engineering lessons, agent outcomes and indexed documentation, all read from this Studio's own SQLite database. Only verified knowledge is placed in a model prompt, and retrieved content is labelled as background rather than instructions.</p>
+        </header>
+        <div class="stats-grid">
+          <div class="stat-card"><span>Knowledge items</span><strong id="knowledgeStatItems">—</strong></div>
+          <div class="stat-card"><span>Documents · chunks</span><strong id="knowledgeStatDocs">—</strong></div>
+          <div class="stat-card"><span>Verified</span><strong id="knowledgeStatVerified">—</strong></div>
+          <div class="stat-card"><span>Conflicts</span><strong id="knowledgeStatConflicts">—</strong></div>
+        </div>
+        <p id="knowledgeStorage" class="muted">Loading measured storage…</p>
+
+        <section class="card form-card" aria-labelledby="knowledgeSearchTitle">
+          <h2 class="form-group-title" id="knowledgeSearchTitle">Search and retrieve</h2>
+          <div class="form-row">
+            <label class="field"><span>Query</span><input id="knowledgeQuery" type="search" placeholder="auth, migration, build command" autocomplete="off"></label>
+            <label class="field"><span>Category</span>
+              <select id="knowledgeCategory">
+                <option value="">Everything</option>
+                <option value="user">User</option>
+                <option value="project">Project</option>
+                <option value="engineering">Engineering</option>
+                <option value="agent">Agent</option>
+                <option value="documentation">Documentation</option>
+              </select>
+            </label>
+            <label class="field"><span>Verification</span>
+              <select id="knowledgeVerification">
+                <option value="">Everything</option>
+                <option value="verified">Verified</option>
+                <option value="unverified">Unverified</option>
+                <option value="superseded">Superseded</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button id="knowledgeSearchBtn" class="btn btn-accent btn-small" type="button">Search</button>
+            <button id="knowledgeReindexBtn" class="btn btn-quiet btn-small" type="button">Re-index documentation</button>
+            <button id="knowledgeExportBtn" class="btn btn-quiet btn-small" type="button">Export</button>
+            <button id="knowledgeImportBtn" class="btn btn-quiet btn-small" type="button">Import</button>
+            <input id="knowledgeImportFile" type="file" accept="application/json,.json" class="hidden">
+          </div>
+          <p id="knowledgeNote" class="muted">Keyword retrieval works offline. Semantic document search uses the embedding model only when configured.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="knowledgeResultsTitle">
+          <div class="table-head">
+            <h2 class="form-group-title" id="knowledgeResultsTitle">Stored knowledge</h2>
+            <span id="knowledgeCount" class="muted"></span>
+          </div>
+          <div id="knowledgeList" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="knowledgeDocsTitle">
+          <h2 class="form-group-title" id="knowledgeDocsTitle">Document retrieval</h2>
+          <div id="knowledgeDocs" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="knowledgeAddTitle">
+          <h2 class="form-group-title" id="knowledgeAddTitle">Add knowledge</h2>
+          <div class="form-row">
+            <label class="field"><span>Category</span>
+              <select id="knowledgeAddCategory">
+                <option value="project">Project</option>
+                <option value="user">User</option>
+                <option value="engineering">Engineering</option>
+                <option value="agent">Agent</option>
+                <option value="documentation">Documentation</option>
+              </select>
+            </label>
+            <label class="field"><span>Kind</span>
+              <select id="knowledgeAddKind">
+                <option value="decision">Decision</option>
+                <option value="convention">Convention</option>
+                <option value="architecture">Architecture</option>
+                <option value="bugfix">Verified bug fix</option>
+                <option value="lesson">Lesson</option>
+                <option value="preference">Preference</option>
+                <option value="task">Task</option>
+                <option value="fact">Fact</option>
+              </select>
+            </label>
+            <label class="field"><span>Title</span><input id="knowledgeAddTitleInput" type="text" placeholder="Auth uses local sessions" autocomplete="off"></label>
+          </div>
+          <label class="field"><span>Content</span><textarea id="knowledgeAddBody" rows="3" placeholder="The evidence, command, decision or lesson to keep."></textarea></label>
+          <label class="check-row"><input id="knowledgeAddReusable" type="checkbox"> Allow this knowledge to be reused in another project</label>
+          <label class="field"><span>Extract from a completed agent run</span><input id="knowledgeExtractRun" type="text" placeholder="run id from Runs" autocomplete="off"></label>
+          <div class="form-actions"><button id="knowledgeExtractBtn" class="btn btn-quiet btn-small" type="button">Extract candidate</button></div>
+          <div class="form-actions"><button id="knowledgeAddSave" class="btn btn-accent btn-small" type="button">Store as verified</button></div>
+          <p id="knowledgeAddNote" class="muted">A secret-shaped value is refused. Duplicates are reported rather than silently copied.</p>
+        </section>
+
+        <section class="card form-card" aria-labelledby="knowledgeConflictsTitle">
+          <h2 class="form-group-title" id="knowledgeConflictsTitle">Conflicts to review</h2>
+          <div id="knowledgeConflicts" class="list-block"></div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="knowledgeSettingsTitle">
+          <h2 class="form-group-title" id="knowledgeSettingsTitle">Retention and scope</h2>
+          <div class="form-row">
+            <label class="field"><span>Unverified retention (days)</span><input id="knowledgeRetention" type="number" min="0" max="3650" step="1" value="365"></label>
+            <label class="field"><span>Context budget (tokens)</span><input id="knowledgeBudget" type="number" min="200" max="4000" step="100" value="1200"></label>
+          </div>
+          <label class="check-row"><input id="knowledgeRemoteEmbeddings" type="checkbox"> Allow project text to be sent to a configured remote embedding provider</label>
+          <div class="form-actions">
+            <button id="knowledgeSettingsSave" class="btn btn-accent btn-small" type="button">Save settings</button>
+            <button id="knowledgePruneBtn" class="btn btn-quiet btn-small" type="button">Remove expired candidates</button>
+            <button id="knowledgeClearBtn" class="btn btn-quiet btn-small" type="button">Clear this project's knowledge</button>
+          </div>
+          <p class="muted">Verified user records are never removed by retention. Clearing a project removes its items, document chunks and links; global user knowledge is left alone.</p>
         </section>
       </div>
     </section>

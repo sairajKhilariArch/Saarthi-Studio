@@ -2366,6 +2366,7 @@ const VIEWS = [
   "devops",
   "collaboration",
   "security",
+  "knowledge",
   "marketplace",
   "performance",
 ];
@@ -2405,6 +2406,7 @@ function setView(view) {
   if (view === "devops") void loadDevOps();
   if (view === "collaboration") void loadCollab();
   if (view === "security") void loadSecurity();
+  if (view === "knowledge") void loadKnowledge();
   if (view === "marketplace") void loadMarketplace();
   if (view === "performance") void loadPerformance();
 }
@@ -13401,7 +13403,7 @@ function bindEvents() {
   });
 
   $("routerBtn").addEventListener("click", () => setView("router"));
-  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
+  [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collaboration"], ["securityBtn", "security"], ["knowledgeBtn", "knowledge"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
 
     $(id).addEventListener("click", () => setView(view));
   });
@@ -16286,6 +16288,353 @@ function setupTerminal() {
       timer = setTimeout(() => terminalFit(), 250);
     }).observe(host);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 26: central knowledge and memory                              */
+/* ------------------------------------------------------------------ */
+
+const knowledgeState = {
+  items: [],
+  docs: [],
+  settings: null,
+  editing: "",
+  wired: false,
+};
+
+function knowledgeCard(item, onDelete, onVerify, onEdit) {
+  const card = document.createElement("div");
+  card.className = "skill-card";
+  const text = document.createElement("span");
+  text.className = "skill-card-text";
+  const title = document.createElement("strong");
+  title.textContent = item.title;
+  const meta = document.createElement("small");
+  meta.textContent = `${item.category} · ${item.kind} · ${item.verification} · ${item.global ? "every project" : "this project"} · ${item.source || "user"}`;
+  text.append(title, meta);
+  if (item.body) {
+    const body = document.createElement("small");
+    body.className = "muted";
+    body.textContent = item.body.length > 240 ? `${item.body.slice(0, 240)}…` : item.body;
+    text.appendChild(body);
+  }
+  card.appendChild(text);
+  const actions = document.createElement("div");
+  actions.className = "form-actions";
+  if (item.verification !== "verified") {
+    const verify = document.createElement("button");
+    verify.type = "button";
+    verify.className = "btn btn-quiet btn-small";
+    verify.textContent = "Verify";
+    verify.addEventListener("click", () => onVerify(item));
+    actions.appendChild(verify);
+  }
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "btn btn-quiet btn-small";
+  edit.textContent = "Edit";
+  edit.addEventListener("click", () => onEdit(item));
+  actions.appendChild(edit);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "btn btn-quiet btn-small";
+  remove.textContent = "Delete";
+  remove.addEventListener("click", () => onDelete(item));
+  actions.appendChild(remove);
+  card.appendChild(actions);
+  return card;
+}
+
+async function loadKnowledge() {
+  wireKnowledge();
+  const query = $("knowledgeQuery") ? $("knowledgeQuery").value.trim() : "";
+  const category = $("knowledgeCategory") ? $("knowledgeCategory").value : "";
+  const verification = $("knowledgeVerification") ? $("knowledgeVerification").value : "";
+  const params = new URLSearchParams({ limit: "200" });
+  if (query) params.set("q", query);
+  if (category) params.set("category", category);
+  if (verification) params.set("verification", verification);
+  const [dashboard, listed] = await Promise.all([
+    api("/api/knowledge"),
+    api(`/api/knowledge/items?${params.toString()}`),
+  ]);
+  const note = $("knowledgeNote");
+  if (!dashboard.ok) {
+    if (note) note.textContent = dashboard.data.error || "Knowledge could not be read.";
+  } else {
+    const data = dashboard.data;
+    $("knowledgeStatItems").textContent = data.items ?? "—";
+    $("knowledgeStatDocs").textContent = `${data.documents ?? 0} · ${data.chunks ?? 0}`;
+    $("knowledgeStatVerified").textContent = data.verification ? data.verification.verified : "—";
+    $("knowledgeStatConflicts").textContent = data.conflicts ?? "—";
+    $("knowledgeStorage").textContent =
+      `Database ${formatKB(data.database_bytes)} · ${data.validated_experiences || 0} validated engineering lessons · ${data.local_only ? "local embedding model" : (data.embedding_model ? `embedding model: ${data.embedding_model}` : "no embedding model configured")}. ${data.storage || ""}`;
+    knowledgeState.settings = data.settings || null;
+    if (knowledgeState.settings) {
+      $("knowledgeRetention").value = knowledgeState.settings.retention_days;
+      $("knowledgeBudget").value = knowledgeState.settings.context_budget_tokens;
+      $("knowledgeRemoteEmbeddings").checked = Boolean(knowledgeState.settings.allow_remote_embeddings);
+    }
+  }
+  knowledgeState.items = listed.ok && Array.isArray(listed.data.items) ? listed.data.items : [];
+  const box = $("knowledgeList");
+  box.replaceChildren();
+  if (!knowledgeState.items.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = listed.ok
+      ? "No stored knowledge matches. Add a project decision, convention or verified fix."
+      : (listed.data.error || "Knowledge could not be read.");
+    box.appendChild(empty);
+  } else {
+    knowledgeState.items.forEach((item) => {
+      box.appendChild(knowledgeCard(
+        item,
+        async (record) => {
+          if (!window.confirm(`Delete “${record.title}”? This also removes its links.`)) return;
+          const result = await api(`/api/knowledge/items/${encodeURIComponent(record.id)}/delete`, { method: "POST" });
+          if (!result.ok) alert(result.data.error || "Could not delete that knowledge item.");
+          else loadKnowledge();
+        },
+        async (record) => {
+          const result = await api(`/api/knowledge/items/${encodeURIComponent(record.id)}/verify`, {
+            method: "POST",
+            body: JSON.stringify({ status: "verified" }),
+          });
+          if (!result.ok) alert(result.data.error || "Could not verify that item.");
+          else loadKnowledge();
+        },
+        (record) => {
+          knowledgeState.editing = record.id;
+          $("knowledgeAddCategory").value = record.category;
+          $("knowledgeAddKind").value = record.kind;
+          $("knowledgeAddTitleInput").value = record.title;
+          $("knowledgeAddBody").value = record.body || "";
+          $("knowledgeAddReusable").checked = Boolean(record.reusable);
+          $("knowledgeAddSave").textContent = "Save changes";
+          $("knowledgeAddNote").textContent = "Editing an existing item keeps its identifier and usage history.";
+          $("knowledgeAddTitleInput").focus();
+        },
+      ));
+    });
+  }
+  $("knowledgeCount").textContent = `${knowledgeState.items.length} shown`;
+
+  knowledgeState.docs = [];
+  const searchNote = $("knowledgeNote");
+  if (query) {
+    const found = await api(`/api/knowledge/search?q=${encodeURIComponent(query)}`);
+    if (found.ok) {
+      knowledgeState.docs = Array.isArray(found.data.documents) ? found.data.documents : [];
+      const mode = found.data.mode === "hybrid" ? "hybrid keyword + semantic" : "keyword";
+      const warning = found.data.semantic_error ? ` ${found.data.semantic_error}` : "";
+      if (searchNote) searchNote.textContent = `Document retrieval: ${mode}.${warning}`;
+    } else if (searchNote) {
+      searchNote.textContent = found.data.error || "Document retrieval failed.";
+    }
+  }
+  const docs = $("knowledgeDocs");
+  docs.replaceChildren();
+  if (!knowledgeState.docs.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = query
+      ? "No indexed document chunk matches this query. Re-index documentation or try other words."
+      : "Search to read relevant indexed documentation with file and line attribution.";
+    docs.appendChild(empty);
+  } else {
+    knowledgeState.docs.forEach((hit) => {
+      const card = document.createElement("div");
+      card.className = "skill-card";
+      const text = document.createElement("span");
+      text.className = "skill-card-text";
+      const title = document.createElement("strong");
+      title.textContent = hit.heading ? `${hit.path} — ${hit.heading}` : hit.path;
+      const meta = document.createElement("small");
+      meta.textContent = `lines ${hit.start_line}–${hit.end_line} · score ${hit.score}`;
+      const excerpt = document.createElement("small");
+      excerpt.className = "muted";
+      excerpt.textContent = hit.excerpt || "";
+      text.append(title, meta, excerpt);
+      card.appendChild(text);
+      docs.appendChild(card);
+    });
+  }
+
+  const conflicts = await api("/api/knowledge/conflicts");
+  const conflictBox = $("knowledgeConflicts");
+  conflictBox.replaceChildren();
+  const rows = conflicts.ok && Array.isArray(conflicts.data.conflicts) ? conflicts.data.conflicts : [];
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = "No unresolved conflicts were recorded.";
+    conflictBox.appendChild(empty);
+  } else {
+    rows.forEach((row) => {
+      const card = document.createElement("div");
+      card.className = "skill-card";
+      const text = document.createElement("span");
+      text.className = "skill-card-text";
+      const title = document.createElement("strong");
+      title.textContent = `${row.left.title || row.left.id} ↔ ${row.right.title || row.right.id}`;
+      const meta = document.createElement("small");
+      meta.textContent = "Possible conflict · both sources retained for review";
+      text.append(title, meta);
+      card.appendChild(text);
+      conflictBox.appendChild(card);
+    });
+  }
+}
+
+function resetKnowledgeForm() {
+  knowledgeState.editing = "";
+  $("knowledgeAddTitleInput").value = "";
+  $("knowledgeAddBody").value = "";
+  $("knowledgeAddReusable").checked = false;
+  $("knowledgeAddSave").textContent = "Store as verified";
+  $("knowledgeAddNote").textContent = "A secret-shaped value is refused. Duplicates are reported rather than silently copied.";
+}
+
+function wireKnowledge() {
+  if (knowledgeState.wired) return;
+  knowledgeState.wired = true;
+  $("knowledgeSearchBtn").addEventListener("click", () => loadKnowledge());
+  $("knowledgeQuery").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") loadKnowledge();
+  });
+  $("knowledgeReindexBtn").addEventListener("click", async () => {
+    const note = $("knowledgeNote");
+    note.textContent = "Indexing the open folder's documentation…";
+    const result = await api("/api/knowledge/reindex", { method: "POST" });
+    if (!result.ok) {
+      note.textContent = result.data.error || "Document indexing failed.";
+      return;
+    }
+    const docs = result.data.documents || {};
+    note.textContent = `Indexed ${docs.documents || 0} documents into ${docs.chunks || 0} chunks (${docs.added || 0} added, ${docs.updated || 0} updated, ${docs.unchanged || 0} unchanged).`;
+    loadKnowledge();
+  });
+  $("knowledgeExportBtn").addEventListener("click", async () => {
+    const result = await api("/api/knowledge/export");
+    if (!result.ok) {
+      alert(result.data.error || "Export failed.");
+      return;
+    }
+    const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sarthi-knowledge.json";
+    link.click();
+    URL.revokeObjectURL(url);
+  });
+  $("knowledgeImportBtn").addEventListener("click", () => $("knowledgeImportFile").click());
+  $("knowledgeImportFile").addEventListener("change", async () => {
+    const file = $("knowledgeImportFile").files && $("knowledgeImportFile").files[0];
+    if (!file) return;
+    let payload = null;
+    try {
+      payload = JSON.parse(await file.text());
+    } catch (error) {
+      alert("That file is not valid JSON.");
+      return;
+    }
+    const result = await api("/api/knowledge/import", { method: "POST", body: JSON.stringify(payload) });
+    if (!result.ok) alert(result.data.error || "Import failed.");
+    else {
+      $("knowledgeNote").textContent = `Imported ${result.data.imported || 0}, skipped ${result.data.skipped || 0} duplicates${result.data.errors && result.data.errors.length ? `, ${result.data.errors.length} refused` : ""}.`;
+      loadKnowledge();
+    }
+    $("knowledgeImportFile").value = "";
+  });
+  $("knowledgeAddSave").addEventListener("click", async () => {
+    const title = $("knowledgeAddTitleInput").value.trim();
+    if (!title) {
+      $("knowledgeAddTitleInput").focus();
+      return;
+    }
+    const body = {
+      kind: $("knowledgeAddKind").value,
+      category: $("knowledgeAddCategory").value,
+      title,
+      body: $("knowledgeAddBody").value,
+      verification: "verified",
+      reusable: $("knowledgeAddReusable").checked,
+      allow_duplicate: false,
+    };
+    if (knowledgeState.editing) body.id = knowledgeState.editing;
+    const result = await api("/api/knowledge/items", { method: "POST", body: JSON.stringify(body) });
+    const note = $("knowledgeAddNote");
+    if (!result.ok) {
+      note.textContent = result.data.duplicate_of
+        ? `${result.data.error} Existing item: ${result.data.duplicate_of}. Open it from the list to edit it.`
+        : (result.data.error || "Could not store that knowledge.");
+      return;
+    }
+    const warnings = Array.isArray(result.data.warnings) ? result.data.warnings : [];
+    note.textContent = warnings.length ? warnings.join(" · ") : "Stored as verified project knowledge.";
+    resetKnowledgeForm();
+    loadKnowledge();
+  });
+  $("knowledgeExtractBtn").addEventListener("click", async () => {
+    const runId = $("knowledgeExtractRun").value.trim();
+    if (!runId) {
+      $("knowledgeExtractRun").focus();
+      return;
+    }
+    const result = await api("/api/knowledge/extract", {
+      method: "POST",
+      body: JSON.stringify({ run_id: runId, verify: false }),
+    });
+    const note = $("knowledgeAddNote");
+    if (!result.ok) {
+      note.textContent = result.data.error || "That run could not be extracted.";
+      return;
+    }
+    note.textContent = "Extracted as an unverified candidate. Review it and press Verify before it can reach a prompt.";
+    $("knowledgeExtractRun").value = "";
+    loadKnowledge();
+  });
+  $("knowledgeSettingsSave").addEventListener("click", async () => {
+    const result = await api("/api/knowledge/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        retention_days: Number($("knowledgeRetention").value),
+        context_budget_tokens: Number($("knowledgeBudget").value),
+        allow_remote_embeddings: $("knowledgeRemoteEmbeddings").checked,
+      }),
+    });
+    if (!result.ok) alert(result.data.error || "Could not save knowledge settings.");
+    else {
+      $("knowledgeNote").textContent = "Knowledge settings saved.";
+      loadKnowledge();
+    }
+  });
+  $("knowledgePruneBtn").addEventListener("click", async () => {
+    const result = await api("/api/knowledge/prune", { method: "POST" });
+    if (!result.ok) alert(result.data.error || "Retention could not run.");
+    else {
+      $("knowledgeNote").textContent = `Removed ${result.data.removed || 0} expired unverified candidates.`;
+      loadKnowledge();
+    }
+  });
+  $("knowledgeClearBtn").addEventListener("click", async () => {
+    if (!window.confirm("Clear this project's knowledge items, document chunks and links? Global user knowledge is left alone.")) return;
+    const result = await api("/api/knowledge/project/clear", { method: "POST" });
+    if (!result.ok) alert(result.data.error || "Could not clear project knowledge.");
+    else {
+      $("knowledgeNote").textContent = `Cleared ${result.data.items_removed || 0} project items and their derived records.`;
+      loadKnowledge();
+    }
+  });
+}
+
+function formatKB(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${value} B`;
 }
 
 /* ------------------------------------------------------------------ */

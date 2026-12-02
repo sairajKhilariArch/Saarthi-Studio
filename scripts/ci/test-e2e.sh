@@ -1432,6 +1432,86 @@ else
   die "a wrong administrator token was accepted (HTTP $code)"
 fi
 
+# -- knowledge and memory ---------------------------------------------------
+# The central knowledge layer reuses memory_records and the real SQLite
+# database. These checks use the global scope so they do not depend on which
+# workspace the earlier cases left open.
+code="$(http GET "$base/api/knowledge")"
+if [ "$code" = "200" ] && [ "$(field ok)" = "True" ]; then
+  pass "knowledge dashboard reports its real local tables"
+else
+  die "knowledge dashboard failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/knowledge/items" '{"kind":"decision","category":"engineering","title":"Auth uses local sessions","body":"Tokens never leave this machine; verified by the e2e run.","project":"","verification":"verified"}')"
+knowledge_id="$(field item.id)"
+if [ "$code" = "200" ] && [ -n "$knowledge_id" ] && [ "$(field item.verification)" = "verified" ]; then
+  pass "a verified knowledge item is stored with its category and source"
+else
+  die "knowledge item save failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/knowledge/items" '{"kind":"decision","category":"engineering","title":"Auth uses local sessions","body":"Tokens never leave this machine; verified by the e2e run.","project":""}')"
+if [ "$code" = "409" ] && [ "$(field duplicate_of)" = "$knowledge_id" ]; then
+  pass "an exact duplicate is reported instead of silently copied"
+else
+  die "duplicate knowledge was not reported (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/knowledge/items" '{"kind":"fact","title":"Leaked key","body":"-----BEGIN RSA PRIVATE KEY----- secret","project":""}')"
+if [ "$code" = "400" ] && grep -qi 'secret' "$work/body"; then
+  pass "secret-shaped knowledge is refused before storage"
+else
+  die "a secret was accepted as knowledge (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http GET "$base/api/knowledge/items?q=auth")"
+if [ "$code" = "200" ] && grep -q "$knowledge_id" "$work/body"; then
+  pass "stored knowledge is retrievable by words"
+else
+  die "knowledge retrieval missed a stored item (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http GET "$base/api/knowledge/search?q=auth")"
+if [ "$code" = "200" ] && [ "$(field mode)" = "keyword" ] && [ "$(field ok)" = "True" ]; then
+  pass "document retrieval falls back to keyword mode with no embedding model"
+else
+  die "knowledge search did not report its keyword mode (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http GET "$base/api/knowledge/export")"
+cp "$work/body" "$work/knowledge-export.json"
+if [ "$code" = "200" ] && [ "$(field format)" = "sarthi-knowledge-v1" ] && grep -q "$knowledge_id" "$work/body"; then
+  pass "knowledge exports as a versioned local document"
+else
+  die "knowledge export failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'content-type: application/json' --data-binary @"$work/knowledge-export.json" "$base/api/knowledge/import" 2>/dev/null)"
+if [ "$code" = "200" ] && [ "$(field imported)" = "0" ] && [ "$(field skipped)" = "1" ]; then
+  pass "importing the same export skips its duplicate"
+else
+  die "knowledge import did not skip the duplicate (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/knowledge/settings" '{"retention_days":30,"context_budget_tokens":900,"allow_remote_embeddings":false}')"
+if [ "$code" = "200" ] && [ "$(field settings.retention_days)" = "30" ] && [ "$(field settings.context_budget_tokens)" = "900" ]; then
+  pass "knowledge retention and context budget can be configured"
+else
+  die "knowledge settings failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/knowledge/items" '{"kind":"lesson","category":"engineering","title":"Reusable SQLite migration lesson","body":"Apply migrations idempotently.","project":"reuse-source","verification":"verified","reusable":true}')"
+reuse_code="$(http GET "$base/api/knowledge/reuse?q=SQLite%20migration")"
+if [ "$code" = "200" ] && [ "$reuse_code" = "200" ] && grep -q 'Reusable SQLite migration lesson' "$work/body"; then
+  pass "verified knowledge marked reusable is available across projects"
+else
+  die "cross-project reuse did not return the reusable lesson (HTTP $code/$reuse_code: $(cat "$work/body"))"
+fi
+stop_studio
+start_studio
+if wait_ready; then
+  code="$(http GET "$base/api/knowledge/items?q=auth")"
+  if [ "$code" = "200" ] && grep -q "$knowledge_id" "$work/body"; then
+    pass "verified knowledge survives an application restart"
+  else
+    die "knowledge was lost across a restart (HTTP $code: $(cat "$work/body"))"
+  fi
+else
+  die "the studio did not restart for the knowledge persistence check"
+fi
+
 # -- failure injection ------------------------------------------------------
 # The happy path above proves the app works when everything does. These two
 # cases prove it ends honestly when it does not: a provider that is not

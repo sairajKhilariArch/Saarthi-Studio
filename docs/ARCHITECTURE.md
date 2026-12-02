@@ -82,6 +82,7 @@ Mounted sub-routers:
 - Router console: `GET /api/router/console/status`, `POST /login`, `ANY /api/router/console/*path`
 - Agent: run/step routes implemented in `agent.rs` (runs, approve, cancel, steps, diff)
 - Marketplace: `/api/marketplace` catalog/search/recommendations, resource detail and versions, install/uninstall/update/rollback, reviews/reports, installed/history, theme activation, publisher registration/submissions, and token-gated admin approval/moderation (`docs/ECOSYSTEM-MARKETPLACE.md`)
+- Knowledge: `/api/knowledge` dashboard, item list/create/update/delete/verify, hybrid document search, incremental documentation re-index, export/import, retention and context settings, project clear, conflicts and graph (`docs/KNOWLEDGE-SYSTEM.md`)
 
 Host API (`host_api.rs`, version `1`): `GET /api/host/v1/health`, `/capabilities`,
 `/models`, `POST /api/host/v1/chat`, plus conversation/message reads. Body cap
@@ -98,6 +99,7 @@ Tables created by `main.rs`/`agent.rs`:
 - `request_log(model, provider, status, status_code, tokens, duration_ms, detail, created_at)`
 - `agent_runs(id, conversation_id, status, …)` with statuses
   `running|awaiting_approval|succeeded|failed|cancelled|interrupted`
+- `memory_records` extended with `category`, `source`, `verification`, `confidence`, `tags`, `language`, `reusable`, `checksum`, `superseded_by`, `archived`; `knowledge_documents`, `knowledge_chunks`, `knowledge_links`, `knowledge_settings` and `knowledge_audit` hold documentation RAG, conflict links, retention/context settings and audit rows (`docs/KNOWLEDGE-SYSTEM.md`)
 - `agent_steps(run_id, seq, action, summary, output, at, checkpoint)`
 - `marketplace_resources`, `marketplace_versions`, `marketplace_publishers`,
   `marketplace_submissions`, `marketplace_reviews`, `marketplace_reports`,

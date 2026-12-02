@@ -4,6 +4,19 @@
 This report records what was executed on the development machine. It is not a
 third-party certification and it does not approve a release.
 
+## Phase 26 addendum (4.16.0, no release)
+
+Phase 26 knowledge work was validated locally but **no release was created** and
+this certification was not renewed. Evidence at 4.16.0: 887 Rust tests (886
+passed, 1 ignored), 3 CLI, 170 frontend, 129 process checks; `cargo clippy
+--all-targets -D warnings` and `cargo fmt --check` pass. The knowledge evaluation
+on a five-document labeled corpus measured precision@3 1.00, recall@3 1.00, MRR
+1.00, 0.348 ms mean retrieval, 1.870 ms indexing and a 120-token assembled
+context. PDF/DOCX ingestion, semantic retrieval quality,
+cross-user sharing and Windows/macOS/Android runtime remain unverified or
+unimplemented; see `docs/KNOWLEDGE-SYSTEM.md`. The release gates below still
+describe 4.15.0 and remain blocked for the same platform and signing reasons.
+
 ## Identity and environment
 
 | Field | Value |

@@ -21,9 +21,23 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::Path as FsPath;
 
-/// What a record can be. The four kinds are the roadmap's list; anything else
-/// is refused rather than silently stored under a guess.
-pub(crate) const KINDS: [&str; 4] = ["decision", "preference", "task", "fact"];
+/// What a record can be. The four original kinds still work; the rest let the
+/// knowledge layer distinguish architecture, verified fixes and lessons.
+/// Anything else is refused rather than silently stored under a guess.
+pub(crate) const KINDS: [&str; 12] = [
+    "decision",
+    "preference",
+    "task",
+    "fact",
+    "architecture",
+    "convention",
+    "bugfix",
+    "experience",
+    "lesson",
+    "documentation",
+    "agent",
+    "note",
+];
 const MAX_TITLE: usize = 160;
 const MAX_BODY: usize = 4000;
 /// At most this many records ride with one message...
@@ -179,6 +193,7 @@ fn save_at(db: &FsPath, input: &Value) -> Result<Record, String> {
         .map_err(|e| e.to_string())?;
         id
     };
+    crate::knowledge::mark_user_verified(db, &id);
     one_at(db, &id).ok_or_else(|| "The record was written but could not be read back.".to_string())
 }
 

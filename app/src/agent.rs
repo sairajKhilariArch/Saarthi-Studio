@@ -2087,6 +2087,7 @@ struct Background {
     block: String,
     memory: Vec<String>,
     code: Vec<String>,
+    knowledge: Vec<String>,
 }
 
 /// The background a run starts with: memory records the user saved for this
@@ -2105,6 +2106,19 @@ fn run_background(state: &AppState, run: &RunRow) -> Background {
     if let Some(block) = crate::memory::prompt_block(&recalled) {
         blocks.push(block);
     }
+    let knowledge_block = crate::knowledge::context_block(
+        &state.database_path,
+        &run.project_id,
+        &run.goal,
+        crate::knowledge::context_budget(&state.database_path),
+    );
+    let knowledge = knowledge_block
+        .as_ref()
+        .map(|block| block.sources.clone())
+        .unwrap_or_default();
+    if let Some(block) = knowledge_block {
+        blocks.push(block.text);
+    }
     let mut code: Vec<String> = Vec::new();
     if let Some(root) = state.workspace.current_root() {
         let snippets = crate::index::retrieve(&root, &state.database_path, &run.goal);
@@ -2120,6 +2134,7 @@ fn run_background(state: &AppState, run: &RunRow) -> Background {
         block: blocks.join("\n\n"),
         memory,
         code,
+        knowledge,
     }
 }
 
@@ -2128,6 +2143,7 @@ fn background_json(background: &Background) -> String {
         "block": background.block.clone(),
         "memory": background.memory.clone(),
         "code": background.code.clone(),
+        "knowledge": background.knowledge.clone(),
     })
     .to_string()
 }

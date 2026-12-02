@@ -61,6 +61,7 @@ mod installer;
 mod integrations;
 mod intel;
 mod keychain;
+mod knowledge;
 mod local;
 mod lsp;
 mod marketplace;
@@ -601,6 +602,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     extensions::initialize(conn).map_err(|error| format!("extensions: {error}"))?;
     skills::initialize(conn).map_err(|error| format!("skills: {error}"))?;
     memory::initialize(conn).map_err(|error| format!("memory: {error}"))?;
+    knowledge::initialize(conn).map_err(|error| format!("knowledge: {error}"))?;
     embeddings::initialize(conn).map_err(|error| format!("embeddings: {error}"))?;
     index::initialize(conn).map_err(|error| format!("code index: {error}"))?;
     intel::initialize(conn).map_err(|error| format!("project intelligence tables: {error}"))?;
@@ -4116,13 +4118,23 @@ fn prepare_chat(state: &AppState, input: &Value) -> Result<ChatPrep, Box<Respons
         Some(root) => index::retrieve(&root, &state.database_path, &message),
         None => Vec::new(),
     };
-    let retrieved: Vec<String> = snippets
+    let mut retrieved: Vec<String> = snippets
         .iter()
         .map(|snippet| format!("{}:{}", snippet.path, snippet.line))
         .collect();
     if let Some(block) = index::prompt_block(&snippets) {
         system.push_str("\n\n");
         system.push_str(&block);
+    }
+    if let Some(block) = knowledge::context_block(
+        &state.database_path,
+        &active_project,
+        &message,
+        knowledge::context_budget(&state.database_path),
+    ) {
+        system.push_str("\n\n");
+        system.push_str(&block.text);
+        retrieved.extend(block.sources);
     }
     let packed = context::pack(
         &system,
@@ -5399,6 +5411,12 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             workspace::LocalOriginGuard::new(port),
             workspace::guard_local_origin,
         )))
+        .merge(
+            knowledge::router().route_layer(middleware::from_fn_with_state(
+                workspace::LocalOriginGuard::new(port),
+                workspace::guard_local_origin,
+            )),
+        )
         .merge(
             providers::router().route_layer(middleware::from_fn_with_state(
                 workspace::LocalOriginGuard::new(port),

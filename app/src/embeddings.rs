@@ -109,6 +109,10 @@ fn ranked(query: &[f32], docs: &[(String, Vec<f32>)]) -> Vec<(f32, String)> {
     scored
 }
 
+pub(crate) fn cached_vector(db: &FsPath, scope: &str, key: &str, digest: &str) -> Option<Vec<f32>> {
+    cached(db, scope, key, digest)
+}
+
 fn cached(db: &FsPath, scope: &str, key: &str, digest: &str) -> Option<Vec<f32>> {
     let conn = open_db(db).ok()?;
     let text: String = conn
@@ -119,6 +123,16 @@ fn cached(db: &FsPath, scope: &str, key: &str, digest: &str) -> Option<Vec<f32>>
         )
         .ok()?;
     serde_json::from_str(&text).ok()
+}
+
+pub(crate) fn store_vector(
+    db: &FsPath,
+    scope: &str,
+    key: &str,
+    digest: &str,
+    vector: &[f32],
+) -> Result<(), String> {
+    store(db, scope, key, digest, vector)
 }
 
 fn store(db: &FsPath, scope: &str, key: &str, digest: &str, vector: &[f32]) -> Result<(), String> {
@@ -197,6 +211,14 @@ fn documents(db: &FsPath) -> Result<Vec<Doc>, String> {
 
 /// One embeddings request. The provider's answer must line up with the inputs:
 /// a short or empty `data` array is an error, never a silently shorter list.
+pub(crate) async fn embed_texts(
+    state: &AppState,
+    model: &str,
+    texts: &[String],
+) -> Result<Vec<Vec<f32>>, String> {
+    embed(state, model, texts).await
+}
+
 async fn embed(state: &AppState, model: &str, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
     let cfg = crate::router_config(state);
     if let Some(name) = local_model(model) {

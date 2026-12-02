@@ -1,3 +1,17 @@
+## 4.16.0
+
+Central knowledge and learning layer over the existing memory, code-index,
+embedding, project-intelligence and self-improvement systems. Adds knowledge
+categories, source and verification fields, verified-only prompt context,
+heading-aware documentation chunks with line attribution, hybrid semantic and
+keyword retrieval with an offline fallback, duplicate and conflict detection,
+secret refusal, retention, export/import, agent knowledge sharing, audit rows and
+a Knowledge dashboard. Remote embeddings are opt-in; PDF/DOCX extraction is not
+implemented. Tests: 887 Rust (886 pass, 1 ignored), 3 CLI, 170 frontend, 129
+process checks. Retrieval evaluation on a 5-document labeled corpus measured
+precision@3 1.00, recall@3 1.00, MRR 1.00, 0.348 ms mean retrieval, 1.870 ms
+indexing and a 120-token assembled context.
+
 ## 4.15.0
 
 Local-first ecosystem marketplace over the existing extension, skill, workflow,

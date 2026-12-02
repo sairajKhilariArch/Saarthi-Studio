@@ -41,6 +41,7 @@ const FEATURES: &[&str] = &[
     "skills",
     "mcp",
     "memory",
+    "knowledge",
     "code_index",
     "workflows",
     "extensions",
