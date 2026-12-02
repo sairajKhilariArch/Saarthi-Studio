@@ -1437,7 +1437,6 @@ pub(crate) async fn advance(state: &AppState, mission_id: &str) -> Result<bool, 
         let mut settled = Mission { ..mission };
         settled.status = status.to_string();
         let report = build_report(state, &settled, &tasks);
-        set_mission(state, mission_id, status, &error, &report)?;
         message(
             state,
             mission_id,
@@ -1452,6 +1451,7 @@ pub(crate) async fn advance(state: &AppState, mission_id: &str) -> Result<bool, 
                 tasks.iter().filter(|task| task.status == BLOCKED).count(),
             ),
         );
+        set_mission(state, mission_id, status, &error, &report)?;
         let _ = crate::improve::observe_mission(state, mission_id);
         crate::quality::observe_mission(state, mission_id);
         return Ok(true);

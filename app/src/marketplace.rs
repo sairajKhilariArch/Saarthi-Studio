@@ -4176,7 +4176,11 @@ mod tests {
     #[test]
     fn compatibility_names_an_unsupported_platform() {
         let mut resource = sample_resource();
-        resource.platforms = vec!["windows".into(), "macos".into()];
+        resource.platforms = if cfg!(target_os = "linux") {
+            vec!["windows".into(), "macos".into()]
+        } else {
+            vec!["linux".into()]
+        };
         let result = compatibility(&resource);
         assert_eq!(result["compatible"], json!(false));
         assert!(result["reasons"][0]

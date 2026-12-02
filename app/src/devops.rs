@@ -4288,9 +4288,14 @@ mod tests {
     #[test]
     fn an_environment_refuses_literal_credentials_and_targets_outside_studio() {
         let (state, root) = workspace("env-validation");
+        let outside = if cfg!(windows) {
+            r"C:\Windows\System32"
+        } else {
+            "/etc"
+        };
         let bad = json!({
             "kind": "local",
-            "targetDir": "/etc",
+            "targetDir": outside,
             "variables": [{ "name": "API_TOKEN", "value": "plain-text" }]
         });
         let (errors, _) = validate_environment(&state, "production", &bad);

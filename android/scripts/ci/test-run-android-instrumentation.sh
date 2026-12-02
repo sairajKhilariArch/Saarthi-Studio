@@ -43,6 +43,10 @@ case "${1:-}" in
         exit 0
         ;;
     shell)
+        if [[ "${2:-}" == "getprop" && "${3:-}" == "sys.boot_completed" ]]; then
+            printf '1\n'
+            exit 0
+        fi
         if [[ "${2:-}" == "am" && "${3:-}" == "instrument" ]]; then
             case "${FAKE_ADB_MODE:-pass}" in
                 pass)
