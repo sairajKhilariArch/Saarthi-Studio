@@ -1,80 +1,63 @@
-/**
- * The newest PUBLISHED release, transcribed from the GitHub API
- * (releases/tags/v3.83.0, fetched 2026-11-23). The source tree can be ahead
- * of this; download pages must link assets that actually exist, so this file
- * is updated when a release is published — never guessed from Cargo.toml.
- *
- * v3.83.0 shipped Linux, Android and VS Code assets only. The Windows and
- * macOS entries stay empty on purpose: their pages say no build is attached
- * yet instead of linking a file that returns 404.
- */
-export const LATEST_RELEASE = {
-  tag: 'v3.83.0',
-  version: '3.83.0',
-  date: '2026-11-22',
-  url: 'https://github.com/sairajKhilariArch/Saarthi-Studio/releases/tag/v3.83.0',
-} as const;
-
-const BASE =
-  'https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.83.0';
+import manifest from '../../data/releases.json';
 
 export interface Asset {
   name: string;
   size: number;
   url: string;
+  download_count?: number;
+  content_type?: string;
+  key?: string | null;
 }
 
-/** A platform this release has no build for. */
-const MISSING: Asset = { name: '', size: 0, url: '' };
+export interface Release {
+  tag: string;
+  version: string;
+  name: string;
+  date: string | null;
+  published_at: string | null;
+  url: string;
+  prerelease: boolean;
+  draft: boolean;
+  body: string;
+  assets: Asset[];
+  mapped_assets?: Record<string, Asset>;
+}
 
+const releases = manifest.releases as Release[];
+const stableReleases = releases.filter((release) => !release.prerelease && !release.draft);
+const latestWithAssets = stableReleases.find((release) => release.assets.length > 0);
+const latestStable = stableReleases[0];
+
+function mapped(release: Release | undefined, key: string): Asset {
+  const found = release?.assets.find((asset) => asset.key === key);
+  return found ?? { name: '', size: 0, url: '' };
+}
+
+/** Newest stable release that actually contains downloadable build files. */
+export const LATEST_RELEASE = latestWithAssets ?? latestStable ?? {
+  tag: 'No published release',
+  version: '',
+  date: null,
+  url: 'https://github.com/sairajKhilariArch/Saarthi-Studio/releases',
+};
+
+/** Newest stable release, even if its workflow has not attached assets yet. */
+export const LATEST_STABLE_RELEASE = latestStable ?? LATEST_RELEASE;
+export const RELEASES = releases.filter((release) => !release.draft);
+export const ALL_RELEASES = releases;
 export const ASSETS = {
-  linuxDeb: {
-    name: 'free-ai-studio_3.83.0-1_amd64.deb',
-    size: 4959224,
-    url: `${BASE}/free-ai-studio_3.83.0-1_amd64.deb`,
-  },
-  linuxAppImage: {
-    name: 'sarthi-studio_3.83.0_x86_64.AppImage',
-    size: 8800760,
-    url: `${BASE}/sarthi-studio_3.83.0_x86_64.AppImage`,
-  },
-  linuxTar: {
-    name: 'sarthi-studio_3.83.0_linux-x86_64.tar.gz',
-    size: 8568309,
-    url: `${BASE}/sarthi-studio_3.83.0_linux-x86_64.tar.gz`,
-  },
-  windowsMsi: MISSING,
-  windowsZip: MISSING,
-  macApp: MISSING,
-  macTar: MISSING,
-  androidApk: {
-    name: 'free-ai-studio-android.apk',
-    size: 73516,
-    url: `${BASE}/free-ai-studio-android.apk`,
-  },
-  androidAab: {
-    name: 'free-ai-studio-android.aab',
-    size: 126259,
-    url: `${BASE}/free-ai-studio-android.aab`,
-  },
-  vsix: {
-    name: 'free-ai-studio-vscode.vsix',
-    size: 356050,
-    url: `${BASE}/free-ai-studio-vscode.vsix`,
-  },
-  sums: {
-    name: 'SHA256SUMS.txt',
-    size: 214,
-    url: `${BASE}/SHA256SUMS.txt`,
-  },
-} as const satisfies Record<string, Asset>;
-
-/**
- * The executable inside the 3.83.0 packages: the deb installs
- * /usr/bin/free-ai-studio and the Linux tarball carries `free-ai-studio`.
- * Change this with the release that renames the binary.
- */
-export const EXECUTABLE_NAME = 'free-ai-studio';
+  linuxDeb: mapped(latestWithAssets, 'linuxDeb'),
+  linuxAppImage: mapped(latestWithAssets, 'linuxAppImage'),
+  linuxTar: mapped(latestWithAssets, 'linuxTar'),
+  windowsMsi: mapped(latestWithAssets, 'windowsMsi'),
+  windowsZip: mapped(latestWithAssets, 'windowsZip'),
+  macApp: mapped(latestWithAssets, 'macApp'),
+  macTar: mapped(latestWithAssets, 'macTar'),
+  androidApk: mapped(latestWithAssets, 'androidApk'),
+  androidAab: mapped(latestWithAssets, 'androidAab'),
+  vsix: mapped(latestWithAssets, 'vsix'),
+  sums: mapped(latestWithAssets, 'sums'),
+};
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -82,4 +65,9 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export const TOTAL_ASSETS = Object.values(ASSETS).filter((a) => a.name).length;
+export const TOTAL_ASSETS = latestWithAssets?.assets.length ?? 0;
+
+/** True when the newest published package predates the canonical executable rename. */
+export const LEGACY_EXECUTABLE_NAMES = latestWithAssets?.assets.some((asset) => /^(free-ai-studio|sarthi-studio)[_-]/i.test(asset.name)) ?? false;
+export const EXECUTABLE_NAME = LEGACY_EXECUTABLE_NAMES ? 'free-ai-studio' : 'SAARTHI-STUDIO';
+export const MAC_APP_NAME = LEGACY_EXECUTABLE_NAMES ? 'Sarthi Studio.app' : 'SAARTHI-STUDIO.app';

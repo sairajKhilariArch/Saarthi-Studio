@@ -60,9 +60,13 @@ const platforms = [
         <a href={LATEST_RELEASE.url} target="_blank" rel="noopener noreferrer">
           Release notes ↗
         </a>
-        <a href={ASSETS.sums.url} target="_blank" rel="noopener noreferrer">
-          SHA256SUMS.txt ↗
-        </a>
+        {ASSETS.sums.name ? (
+          <a href={ASSETS.sums.url} target="_blank" rel="noopener noreferrer">
+            SHA256SUMS.txt ↗
+          </a>
+        ) : (
+          <span class="release-meta">No checksum file attached</span>
+        )}
       </div>
 
       <div class="platform-grid">
