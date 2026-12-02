@@ -6250,13 +6250,14 @@ async function loadSettings() {
   $("adaptiveTiersRow").classList.toggle("hidden", !adaptive);
   $("openaiBaseUrl").value = result.data.openai_base_url || "https://api.openai.com/v1";
   const keychain = result.data.keychain || "os";
+  const keychainError = result.data.keychain_error || "";
   $("openaiKey").value = "";
   $("openaiKey").placeholder = result.data.has_openai_key
     ? "Saved key (leave blank to keep it)"
     : "Paste an OpenAI Platform key";
   $("openaiKeyStatus").textContent = result.data.has_openai_key
-    ? `A platform key is saved ${keychainStoreName(keychain)}. Leave the field blank to keep it.`
-    : `No platform key saved. Needed for openai: models. A saved key goes ${keychainStoreName(keychain)}.`;
+    ? `A platform key is saved ${keychainStoreName(keychain, keychainError)}. Leave the field blank to keep it.`
+    : `No platform key saved. Needed for openai: models. A saved key goes ${keychainStoreName(keychain, keychainError)}.`;
   $("thinkingLevel").value = result.data.thinking_level || "";
   $("runThinkingLevel").value = result.data.run_thinking_level || "";
   $("agentModel").value = result.data.agent_model || "";
@@ -6269,15 +6270,15 @@ async function loadSettings() {
   $("searchApiKey").value = "";
   $("searchApiKey").placeholder = result.data.has_search_key ? "Saved key (leave blank to keep it)" : "Paste an Exa or Tavily key";
   $("searchKeyStatus").textContent = result.data.has_search_key
-    ? `A search key is saved ${keychainStoreName(keychain)}. Leave the field blank to keep it.`
-    : `Needed for Deep search with Exa or Tavily. A saved key goes ${keychainStoreName(keychain)}.`;
+    ? `A search key is saved ${keychainStoreName(keychain, keychainError)}. Leave the field blank to keep it.`
+    : `Needed for Deep search with Exa or Tavily. A saved key goes ${keychainStoreName(keychain, keychainError)}.`;
   updateContextMeter();
   $("modelChip").textContent = state.model;
   $("apiKey").value = "";
   $("apiKey").placeholder = result.data.has_api_key ? "Saved key (leave blank to keep it)" : "Paste your router API key";
   $("keyStatus").textContent = result.data.has_api_key
-    ? `A key is saved ${keychainStoreName(keychain)}. Leave the field blank to keep it, or enter a new key to replace it.`
-    : `No key saved yet. A saved key goes ${keychainStoreName(keychain)}.`;
+    ? `A key is saved ${keychainStoreName(keychain, keychainError)}. Leave the field blank to keep it, or enter a new key to replace it.`
+    : `No key saved yet. A saved key goes ${keychainStoreName(keychain, keychainError)}.`;
   renderBackendPresets();
   void loadPermissions();
 }
@@ -6285,7 +6286,10 @@ async function loadSettings() {
 // What the server says about where saved keys live, in words the settings
 // panel can show. The mock store exists in dev and test runs; the OS store
 // is the production case; `off` keeps secrets in the restricted config file.
-function keychainStoreName(mode) {
+function keychainStoreName(mode, error) {
+  // A failed OS write leaves the value in the restricted config file. Say so
+  // rather than showing the store the user expected but did not get.
+  if (error) return "in the restricted local config file (OS credential store unavailable)";
   return { os: "in the OS credential store", mock: "in the dev mock keychain", off: "in the restricted local config file" }[mode] || "in the OS credential store";
 }
 

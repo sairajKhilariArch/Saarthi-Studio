@@ -75,6 +75,7 @@ mod openai;
 mod oplog;
 mod performance;
 mod permissions;
+mod platform;
 mod privacy;
 mod providers;
 mod quality;
@@ -2100,6 +2101,9 @@ async fn get_config(State(state): State<AppState>) -> Json<Value> {
     let cfg = load_config(&state);
     Json(json!({
         "keychain": keychain::current_mode().as_str(),
+        // A non-empty value means a write failed and the secret stayed in the
+        // restricted config file; the settings page must not claim otherwise.
+        "keychain_error": keychain::last_write_error().unwrap_or_default(),
         "base_url": cfg.base_url,
         "model": cfg.model,
         "embedding_model": cfg.embedding_model,

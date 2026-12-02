@@ -128,6 +128,9 @@ public class MainActivity extends Activity {
     private static final int HOST_MESSAGE_CHARS = 50_000;
     private static final String STATE_PREFS = "sarthi_chat_state";
     private static final String CURRENT_CONVERSATION_KEY = "current_conversation_id";
+    private static final String DRAFT_PROMPT_KEY = "draft_prompt";
+    private static final String DRAFT_CODE_KEY = "draft_code";
+    private static final String DRAFT_CODE_VISIBLE_KEY = "draft_code_visible";
     private static final int REQUEST_EXPORT_MARKDOWN = 6101;
     private static final int REQUEST_EXPORT_BACKUP = 6102;
     private static final int REQUEST_IMPORT_BACKUP = 6103;
@@ -158,6 +161,7 @@ public class MainActivity extends Activity {
         speechOutput = new SpeechOutputController(this);
         restoreCurrentConversation();
         buildUi();
+        restoreDraft();
         renderModelChip();
         renderConversationTitle();
         renderHistory();
@@ -170,6 +174,33 @@ public class MainActivity extends Activity {
         } else {
             statusText.setText("Ready to connect · " + config.model);
         }
+    }
+
+    @Override protected void onPause() {
+        // configChanges keeps rotation in-process, but Android can still kill a
+        // backgrounded process. Persist only the composer draft (never streamed
+        // content or credentials); the database already owns saved messages.
+        SharedPreferences prefs = getSharedPreferences(STATE_PREFS, MODE_PRIVATE);
+        SharedPreferences.Editor edit = prefs.edit();
+        if (promptInput != null) edit.putString(DRAFT_PROMPT_KEY, promptInput.getText().toString());
+        if (codeInput != null) edit.putString(DRAFT_CODE_KEY, codeInput.getText().toString());
+        edit.putBoolean(DRAFT_CODE_VISIBLE_KEY, codeVisible);
+        edit.apply();
+        super.onPause();
+    }
+
+    private void restoreDraft() {
+        SharedPreferences prefs = getSharedPreferences(STATE_PREFS, MODE_PRIVATE);
+        String prompt = prefs.getString(DRAFT_PROMPT_KEY, "");
+        String code = prefs.getString(DRAFT_CODE_KEY, "");
+        if (!prompt.isEmpty() && promptInput != null) {
+            promptInput.setText(prompt);
+            promptInput.setSelection(promptInput.length());
+        }
+        if (codeInput != null) codeInput.setText(code);
+        codeVisible = prefs.getBoolean(DRAFT_CODE_VISIBLE_KEY, false) && !code.isEmpty();
+        if (codeInput != null) codeInput.setVisibility(codeVisible ? View.VISIBLE : View.GONE);
+        if (codeButton != null) codeButton.setText(codeVisible ? "− Hide code" : "＋ Code context");
     }
 
     @Override protected void onDestroy() {

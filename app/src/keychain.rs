@@ -160,16 +160,33 @@ pub(crate) fn read_secret(location: &str, name: &str) -> Result<Option<String>, 
     })
 }
 
-/// Store (or replace) a secret.
+/// Store (or replace) a secret. A failed write is remembered so the config
+/// endpoint can say that the value was left in the restricted config file
+/// instead of continuing to claim the OS store holds it.
 pub(crate) fn write_secret(location: &str, name: &str, value: &str) -> Result<(), String> {
     if mode() == Mode::Off {
         return Err("the keychain is disabled; the secret stays in config.json".to_string());
     }
-    with_entry(location, name, |entry| {
+    let result = with_entry(location, name, |entry| {
         entry
             .set_password(value)
             .map_err(|error| format!("keychain write: {error}"))
-    })
+    });
+    let mut last = write_error().lock().unwrap();
+    *last = result.as_ref().err().cloned();
+    result
+}
+
+fn write_error() -> &'static Mutex<Option<String>> {
+    static ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    ERROR.get_or_init(|| Mutex::new(None))
+}
+
+/// The last OS-store write failure in this process, if any. The value is only
+/// shown as a status flag; `save_config_file` keeps the secret in the
+/// permission-restricted file so a broken store does not lose it.
+pub(crate) fn last_write_error() -> Option<String> {
+    write_error().lock().unwrap().clone()
 }
 
 /// Remove a stored secret. A name that was never stored counts as removed.

@@ -1129,15 +1129,8 @@ fn run_shell(root: &Path, command: &str) -> Result<String, (i32, String)> {
     let stderr_path = base.with_extension("err");
     let stdout = fs::File::create(&stdout_path).map_err(|error| (-6, error.to_string()))?;
     let stderr = fs::File::create(&stderr_path).map_err(|error| (-6, error.to_string()))?;
-    let mut shell = if cfg!(windows) {
-        let mut cmd = std::process::Command::new("cmd");
-        cmd.arg("/C").arg(command);
-        cmd
-    } else {
-        let mut cmd = std::process::Command::new("sh");
-        cmd.arg("-c").arg(command);
-        cmd
-    };
+    let mut shell = std::process::Command::new(crate::platform::shell_program());
+    shell.arg(crate::platform::shell_flag()).arg(command);
     shell
         .current_dir(root)
         .stdin(std::process::Stdio::null())

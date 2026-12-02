@@ -17,6 +17,28 @@ cross-user sharing and Windows/macOS/Android runtime remain unverified or
 unimplemented; see `docs/KNOWLEDGE-SYSTEM.md`. The release gates below still
 describe 4.15.0 and remain blocked for the same platform and signing reasons.
 
+## Phase 27 addendum (4.17.0, no release)
+
+Phase 27 was implemented and validated locally; **no release was published** and
+this certification was not renewed. Evidence at 4.17.0 on the same Linux
+x86_64 host: 892 Rust tests (891 passed, 1 ignored), 3 CLI tests, 170 frontend
+tests, 47 VS Code extension tests and 129 process checks pass; `cargo fmt
+--check` and `cargo clippy --all-targets --no-default-features -- -D warnings`
+pass. The performance gate, security gate, Linux metadata, `.deb` asset,
+macOS bundle-packager, installer-dependency, version-matrix and release-contract
+checks pass. Three cold headless debug starts (scratch home, router disabled)
+reached `/api/health` in 61.0, 59.4 and 60.4 ms (median 60.4 ms) with about
+36 MiB RSS; this is a debug-build desktop measurement, not an Android or
+release-build benchmark.
+
+The new platform adapter is covered by five unit tests (shell choice, command
+interpreter, `~`/`~\` expansion and root-safe path trimming). VS Code gained a
+bounded diagnostics-context test. Android draft persistence was added but could
+not be compiled or run on this host: no JDK, Gradle, Android SDK or device is
+installed. Windows and macOS runtime behavior, live OS credential stores,
+Android instrumentation, signing/notarization and physical-device behavior
+remain unverified; see `docs/PLATFORM-ARCHITECTURE.md`.
+
 ## Identity and environment
 
 | Field | Value |

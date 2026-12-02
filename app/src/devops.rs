@@ -466,15 +466,8 @@ fn active_runs() -> &'static ActiveRuns {
 }
 
 fn shell_command(root: &FsPath, command: &str, timeout: u64) -> tokio::process::Command {
-    let mut process = if cfg!(windows) {
-        let mut process = tokio::process::Command::new("cmd");
-        process.args(["/C", command]);
-        process
-    } else {
-        let mut process = tokio::process::Command::new("sh");
-        process.args(["-c", command]);
-        process
-    };
+    let mut process = tokio::process::Command::new(crate::platform::shell_program());
+    process.args([crate::platform::shell_flag(), command]);
     process
         .current_dir(root)
         .stdin(Stdio::null())

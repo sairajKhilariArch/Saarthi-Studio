@@ -385,17 +385,13 @@ pub(crate) fn fingerprint_tree(root: &FsPath) -> (String, usize, bool) {
 }
 
 fn canonical_dir(path: &str) -> Option<PathBuf> {
-    let trimmed = path.trim();
+    let trimmed = crate::platform::trim_requested_path(path, cfg!(windows));
     if trimmed.is_empty() {
         return None;
     }
-    let expanded = if trimmed == "~" {
-        home_dir()
-    } else if let Some(rest) = trimmed.strip_prefix("~/") {
-        home_dir().join(rest)
-    } else {
-        PathBuf::from(trimmed)
-    };
+    // One adapter for `~`, `~/` and (on Windows) `~\`, so a folder field is
+    // not silently rejected just because the user typed a Windows separator.
+    let expanded = crate::platform::expand_tilde(&trimmed, &home_dir(), cfg!(windows));
     if !expanded.is_absolute() {
         return None;
     }

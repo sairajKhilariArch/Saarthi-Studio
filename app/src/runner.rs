@@ -263,10 +263,10 @@ pub(crate) fn custom(pairs: &[(String, String)]) -> Vec<Preset> {
     pairs
         .iter()
         .map(|(label, command)| {
-            #[cfg(target_os = "windows")]
-            let (program, args) = ("cmd", ["/C", command.as_str()]);
-            #[cfg(not(target_os = "windows"))]
-            let (program, args) = ("sh", ["-c", command.as_str()]);
+            let (program, args) = (
+                crate::platform::shell_program(),
+                [crate::platform::shell_flag(), command.as_str()],
+            );
             Preset::new(
                 &custom_id(label),
                 label,

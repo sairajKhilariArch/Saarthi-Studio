@@ -68,6 +68,14 @@ pub(crate) fn capabilities() -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        // What the host actually resolved, not a compile-time guess: the PTY
+        // shell and the one-shot command interpreter are useful when a bug
+        // report comes from a machine with an unusual login shell.
+        "platform_detail": {
+            "terminal_shell": crate::platform::interactive_shell(),
+            "command_shell": crate::platform::shell_program(),
+            "secure_storage": crate::keychain::current_mode().as_str(),
+        },
         "features": features,
         "limits": {
             "max_concurrent_runs": crate::MAX_CONCURRENT_RUNS,
@@ -94,6 +102,14 @@ mod tests {
         assert_eq!(value["version"], json!(env!("CARGO_PKG_VERSION")));
         assert!(!value["platform"].as_str().unwrap_or("").is_empty());
         assert!(!value["arch"].as_str().unwrap_or("").is_empty());
+        assert!(!value["platform_detail"]["terminal_shell"]
+            .as_str()
+            .unwrap_or("")
+            .is_empty());
+        assert!(!value["platform_detail"]["command_shell"]
+            .as_str()
+            .unwrap_or("")
+            .is_empty());
         let features = value["features"].as_object().expect("features is a map");
         assert_eq!(
             features.len(),

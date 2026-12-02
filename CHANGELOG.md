@@ -1,3 +1,21 @@
+## 4.17.0
+
+Universal cross-platform finalization. Adds one tested platform adapter for
+shell selection, command execution and path spelling; macOS interactive
+terminals now prefer Zsh and validate `$SHELL`, Windows terminals fall back from
+PowerShell to `%COMSPEC%`, and folder fields accept `~\` on Windows without
+turning `C:\` into the ambiguous `C:`. Saved commands, DevOps stages, agent shell
+steps and extension commands share the same `sh -c` / `cmd /C` rule. The
+capability contract and diagnostics bundle now report the resolved terminal
+shell, command shell and credential-store mode. A failed OS keychain write is
+surfaced in Settings instead of claiming the OS store holds a key that was left
+in the restricted config file. VS Code's selection command adds the active
+file's language-server diagnostics to the prompt. Android preserves an unsent
+composer draft across process death. Documentation now carries an honest
+platform compatibility matrix. Tests: 892 Rust (891 pass, 1 ignored), 3 CLI,
+47 VS Code, frontend and process suites; Windows, macOS and Android runtime
+remain unverified from this Linux host. No release is published.
+
 ## 4.16.0
 
 Central knowledge and learning layer over the existing memory, code-index,

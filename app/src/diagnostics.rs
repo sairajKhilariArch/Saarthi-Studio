@@ -615,6 +615,9 @@ pub(crate) fn bundle_value(state: &AppState) -> Result<Value, String> {
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "family": std::env::consts::FAMILY,
+            "terminal_shell": crate::platform::interactive_shell(),
+            "command_shell": crate::platform::shell_program(),
+            "secure_storage": crate::keychain::current_mode().as_str(),
         },
         "config": {
             "model": cfg.model,

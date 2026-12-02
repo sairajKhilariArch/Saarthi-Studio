@@ -6,6 +6,7 @@ import {
   EmbeddedServer,
   StudioConfig,
   capabilitySummary,
+  formatEditorDiagnostics,
   probeDesktop,
   startEmbeddedServer,
   normalizeBaseUrl,
@@ -307,8 +308,28 @@ async function askSelection(): Promise<void> {
     value: "Explain what this code does and point out anything risky.",
   });
   if (prompt === undefined) return;
+  const diagnostics = formatEditorDiagnostics(
+    vscode.languages.getDiagnostics(editor.document.uri).map((diagnostic) => ({
+      line: diagnostic.range.start.line + 1,
+      column: diagnostic.range.start.character + 1,
+      severity:
+        diagnostic.severity === vscode.DiagnosticSeverity.Error
+          ? "error"
+          : diagnostic.severity === vscode.DiagnosticSeverity.Warning
+            ? "warning"
+            : diagnostic.severity === vscode.DiagnosticSeverity.Information
+              ? "information"
+              : "hint",
+      message: diagnostic.message,
+      source: diagnostic.source,
+    })),
+  );
+  const details = [
+    truncated ? `(The attached file was truncated to ${MAX_ATTACHMENT_CHARS} characters.)` : "",
+    diagnostics,
+  ].filter(Boolean).join("\n\n");
   await openChat({
-    prompt: truncated ? `${prompt}\n\n(The attached file was truncated to ${MAX_ATTACHMENT_CHARS} characters.)` : prompt,
+    prompt: details ? `${prompt}\n\n${details}` : prompt,
     code,
     language: editor.document.languageId,
   });

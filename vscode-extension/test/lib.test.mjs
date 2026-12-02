@@ -14,6 +14,7 @@ import {
   cleanupTemp,
   cropText,
   estimateTokens,
+  formatEditorDiagnostics,
   packMessages,
   probeDesktop,
   resolveInside,
@@ -963,6 +964,26 @@ test("agent runs: crew stage budgets skip an unfinished stage honestly", async (
 test("capability summary names an older server instead of guessing", () => {
   assert.equal(capabilitySummary(null), "no capability contract (older or different server)");
   assert.match(capabilitySummary({ contract: 2, features: {} }), /this extension reads 1/);
+});
+
+test("editor diagnostics become bounded, readable prompt context", () => {
+  assert.equal(formatEditorDiagnostics([]), "");
+  const diagnostics = Array.from({ length: 23 }, (_, index) => ({
+    line: index + 1,
+    column: 2,
+    severity: index === 0 ? "error" : "warning",
+    message: `Problem ${index}`,
+    source: "ts",
+  }));
+  const formatted = formatEditorDiagnostics(diagnostics);
+  assert.match(formatted, /^Editor diagnostics for the active file/);
+  assert.match(formatted, /error \(ts\) at 1:2: Problem 0/);
+  assert.match(formatted, /3 more diagnostic\(s\) not included/);
+  assert.equal((formatted.match(/^- /gm) || []).length, 21);
+  assert.equal(formatEditorDiagnostics(diagnostics, 0).split("\n").length, 2);
+});
+
+test("a capability id unlocks only when the contract is understood", () => {
   assert.equal(supportsCapability({ contract: CONTRACT_VERSION, features: { chat: true } }, "chat"), true);
   assert.equal(supportsCapability({ contract: CONTRACT_VERSION, features: { chat: true } }, "mcp"), false);
   // A contract this client does not read never unlocks a command on a guess.

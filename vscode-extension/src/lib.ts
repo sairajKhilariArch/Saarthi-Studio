@@ -347,6 +347,38 @@ export function outlineFromEntries(rootName: string, entries: string[]): string 
 /* conversation store                                                  */
 /* ------------------------------------------------------------------ */
 
+export interface EditorDiagnostic {
+  line: number;
+  column: number;
+  severity: "error" | "warning" | "information" | "hint";
+  message: string;
+  source?: string;
+}
+
+/**
+ * Compact the editor's own diagnostics into prompt context. VS Code already
+ * runs the language servers, so the extension does not need a second engine;
+ * it only has to hand the observations to the shared chat backend.
+ */
+export function formatEditorDiagnostics(
+  diagnostics: readonly EditorDiagnostic[],
+  limit = 20,
+): string {
+  if (diagnostics.length === 0) return "";
+  const shown = diagnostics.slice(0, Math.max(0, limit));
+  const lines = shown.map((diagnostic) => {
+    const source = diagnostic.source ? ` (${diagnostic.source})` : "";
+    const message = diagnostic.message.replace(/\s+/g, " ").trim().slice(0, 300);
+    return `- ${diagnostic.severity}${source} at ${diagnostic.line}:${diagnostic.column}: ${message}`;
+  });
+  const hidden = diagnostics.length - shown.length;
+  return [
+    "Editor diagnostics for the active file (from VS Code's language servers):",
+    ...lines,
+    ...(hidden > 0 ? [`- ${hidden} more diagnostic(s) not included.`] : []),
+  ].join("\n");
+}
+
 export interface Conversation {
   id: string;
   title: string;

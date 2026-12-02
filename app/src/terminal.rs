@@ -59,11 +59,10 @@ fn json_error(status: StatusCode, message: &str) -> Response {
 }
 
 fn shell_command(cwd: &str) -> CommandBuilder {
-    #[cfg(target_os = "windows")]
-    let mut cmd = CommandBuilder::new("powershell.exe");
-    #[cfg(not(target_os = "windows"))]
-    let mut cmd =
-        CommandBuilder::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string()));
+    // The adapter validates `$SHELL` and supplies the platform default, so a
+    // macOS session without an inherited SHELL still opens Zsh rather than a
+    // hardcoded Bash.
+    let mut cmd = CommandBuilder::new(crate::platform::interactive_shell());
     cmd.cwd(cwd);
     cmd.env("TERM", "xterm-256color");
     cmd
@@ -78,13 +77,10 @@ async fn terminal_open(
     AxumJson(input): AxumJson<Value>,
 ) -> Response {
     let hub = state.terminal.clone();
-    let requested = input
-        .get("cwd")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
+    let requested = crate::platform::trim_requested_path(
+        input.get("cwd").and_then(Value::as_str).unwrap_or_default(),
+        cfg!(windows),
+    );
     let cols = input
         .get("cols")
         .and_then(Value::as_u64)

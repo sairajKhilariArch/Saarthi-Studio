@@ -1733,18 +1733,8 @@ async fn run_command(root: &FsPath, command: &str) -> Result<String, String> {
     if command.trim().is_empty() {
         return Err("Empty command.".to_string());
     }
-    #[cfg(unix)]
-    let mut cmd = {
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c").arg(command);
-        cmd
-    };
-    #[cfg(not(unix))]
-    let mut cmd = {
-        let mut cmd = Command::new("cmd");
-        cmd.arg("/C").arg(command);
-        cmd
-    };
+    let mut cmd = Command::new(crate::platform::shell_program());
+    cmd.arg(crate::platform::shell_flag()).arg(command);
     cmd.current_dir(root)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
