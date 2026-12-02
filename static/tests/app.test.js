@@ -570,24 +570,10 @@ test("every control the contract can hide carries its feature id", () => {
   const path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const pairs = [
-    ['data-settings-section="search"', "deep_search"],
-    ['data-settings-section="openai"', "openai_platform"],
-    ['data-settings-section="permissions"', "permissions"],
-    ['data-settings-section="mcp"', "mcp"],
-    ['data-settings-section="diagnostics"', "diagnostics"],
-    ['data-settings-section="extensions"', "extensions"],
-    ['id="settings-search"', "deep_search"],
-    ['id="settings-openai"', "openai_platform"],
-    ['id="settings-permissions"', "permissions"],
-    ['id="settings-mcp"', "mcp"],
-    ['id="settings-diagnostics"', "diagnostics"],
-    ['id="settings-extensions"', "extensions"],
-    ['id="indexPane"', "code_index"],
-    ['id="modeIndex"', "code_index"],
-    ['id="memoryPane"', "memory"],
-    ['id="modeMemory"', "memory"],
     ['id="formatBtn"', "editor_format"],
     ['id="completions"', "editor_complete"],
+    ['id="definitions"', "editor_definition"],
+    ['id="symbols"', "editor_symbols"],
   ];
   for (const [needle, feature] of pairs) {
     const start = html.indexOf(needle);
@@ -598,9 +584,10 @@ test("every control the contract can hide carries its feature id", () => {
       `${needle} is gated on ${feature}`,
     );
   }
-  assert.ok(html.includes('data-feature="saved_commands"'), "the saved-commands field is gated");
+  for (const feature of ["saved_commands", "deep_search", "permissions", "diagnostics", "extensions"]) {
+    assert.ok(html.includes(`data-feature="${feature}"`), `${feature} is gated`);
+  }
   const ide = fs.readFileSync(path.join(__dirname, "..", "ide.js"), "utf8");
-  assert.match(ide, /id: "scm"[^}]*feature: "git"/, "the Source control activity is gated on git");
   assert.match(ide, /id="watchPreset"[^>]*data-feature="watch"/, "the Watch button is gated on watch");
 });
 
@@ -645,39 +632,34 @@ test("the layout switch can hide every chrome region", () => {
   assert.equal(has("chat-center"), false);
 });
 
-test("a centered thread opens the assistant and closing it returns the editor", () => {
+test("focused chat mode toggles without altering panel visibility state", () => {
   const ui = loadApp();
   const has = (name) => evaluate(ui, `document.body.classList.contains('${name}')`);
   evaluate(ui, `state.chatCenter = true; state.panelShow.right = false; applyPanels();`);
-  assert.equal(evaluate(ui, "state.panelShow.right"), true, "centering reveals the assistant");
   assert.equal(has("chat-center"), true);
-  assert.equal(has("no-right"), false);
-
-  evaluate(ui, `setPanel("right", false)`);
-  assert.equal(evaluate(ui, "state.chatCenter"), false, "closing the assistant leaves centered mode");
-  assert.equal(has("chat-center"), false);
   assert.equal(has("no-right"), true);
+
+  evaluate(ui, `setChatCenter(false)`);
+  assert.equal(evaluate(ui, "state.chatCenter"), false);
+  assert.equal(has("chat-center"), false);
 });
 
-test("the assistant can fill the screen and restore its previous placement", () => {
+test("full-screen workspace mode toggles independently and clears on focus mode", () => {
   const ui = loadApp();
   const has = (name) => evaluate(ui, `document.body.classList.contains('${name}')`);
 
-  evaluate(ui, `state.chatCenter = false; state.chatMax = false; state.panelShow.right = false; setChatMax(true);`);
-  assert.equal(evaluate(ui, "state.chatMax"), true, "maximize opens the assistant");
-  assert.equal(evaluate(ui, "state.panelShow.right"), true);
+  evaluate(ui, `state.chatCenter = false; state.chatMax = false; setChatMax(true);`);
+  assert.equal(evaluate(ui, "state.chatMax"), true);
   assert.equal(has("chat-max"), true);
-  assert.equal(has("no-right"), false);
 
   evaluate(ui, `setChatCenter(true)`);
   assert.equal(evaluate(ui, "state.chatMax"), false, "centering leaves full-screen mode");
   assert.equal(has("chat-max"), false);
   assert.equal(has("chat-center"), true);
 
-  evaluate(ui, `setChatMax(true); setPanel("right", false);`);
-  assert.equal(evaluate(ui, "state.chatMax"), false, "closing the assistant leaves full-screen mode");
+  evaluate(ui, `setChatMax(false); setChatCenter(false);`);
+  assert.equal(evaluate(ui, "state.chatMax"), false);
   assert.equal(has("chat-max"), false);
-  assert.equal(has("no-right"), true);
 });
 
 test("reset layout restores the default size of every panel", () => {

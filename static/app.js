@@ -38,12 +38,31 @@ function setupThemeToggle() {
 
 /* ---- settings: section navigation + appearance ------------------- */
 
+const SETTINGS_SECTION_ALIASES = {
+  connection: "providers",
+  context: "general",
+  privacy: "general",
+  search: "developer",
+  openai: "providers",
+  permissions: "developer",
+  mcp: "integrations",
+  diagnostics: "developer",
+  extensions: "skills",
+  about: "apps",
+};
+
+function resolveSettingsSection(name) {
+  const raw = String(name || "general").trim();
+  return SETTINGS_SECTION_ALIASES[raw] || raw;
+}
+
 function setSettingsSection(name) {
+  name = resolveSettingsSection(name);
   // A section the connected server cannot serve is never shown, even if a
   // palette entry or a remembered section asks for it.
   const wanted = document.getElementById(`settings-${name}`);
   if (wanted && wanted.dataset.feature && !capabilitiesAllow(state.capabilities, wanted.dataset.feature)) {
-    name = "connection";
+    name = "general";
   }
   let found = false;
   document.querySelectorAll(".settings-section").forEach((section) => {
@@ -51,27 +70,46 @@ function setSettingsSection(name) {
     section.classList.toggle("hidden", !active);
     if (active) found = true;
   });
+  if (!found && name !== "general") {
+    name = "general";
+    document.querySelectorAll(".settings-section").forEach((section) => {
+      const active = section.id === "settings-general";
+      section.classList.toggle("hidden", !active);
+      if (active) found = true;
+    });
+  }
   if (!found) return;
-  $("settingsNav").querySelectorAll("button").forEach((button) => {
-    const active = button.dataset.settingsSection === name;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", String(active));
-  });
-  // Rules change while the app runs (an agent refusal, a router install), so
-  // the panel re-reads both endpoints on every visit instead of caching.
-  if (name === "permissions") void loadPermissions();
-  if (name === "integrations") void loadIntegrations();
-  if (name === "mcp") void loadMcp();
-  if (name === "diagnostics") void loadDiagnostics();
-  if (name === "extensions") void loadExtensions();
-  // Read on the visit, not at boot: the About card is the only place that shows
-  // the build, and a settings panel that is never opened should cost nothing.
-  if (name === "about") {
+  const nav = $("settingsNav");
+  if (nav) {
+    nav.querySelectorAll("button").forEach((button) => {
+      const active = button.dataset.settingsSection === name;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+    });
+  }
+  if (name === "providers") {
+    void loadProviders();
+  }
+  if (name === "integrations") {
+    void loadIntegrations();
+    void loadMcp();
+  }
+  if (name === "developer") {
+    void loadPermissions();
+    void loadDiagnostics();
+  }
+  if (name === "skills") {
+    void loadSkills();
+    void loadExtensions();
+  }
+  if (name === "shortcuts") renderSettingsShortcuts();
+  if (name === "usage") void loadUsage();
+  if (name === "project") renderSettingsProject();
+  if (name === "archived") void loadArchivedItems();
+  if (name === "apps") {
     void loadAppVersion();
     void loadStagedUpdate();
     void loadPreparedUpdate();
-    // The uninstall card names every path before its button is offered, so the
-    // preview is read on the visit rather than kept from a previous one.
     void loadUninstallPreview();
   }
   try { localStorage.setItem("freeai-settings-section", name); } catch { /* private mode */ }
@@ -93,11 +131,6 @@ function capabilitiesAllow(capabilities, feature) {
 }
 
 function applyCapabilities() {
-  // Capabilities are a hiding-only signal (see capabilitiesAllow): an allowed
-  // feature must NOT be shown here. Pane visibility belongs to the sidebar
-  // mode, and removing `hidden` from every allowed pane stacked the memory
-  // and index panes on top of the active one whenever this answer arrived
-  // after setSidebarMode.
   document.querySelectorAll("[data-feature]").forEach((element) => {
     if (!capabilitiesAllow(state.capabilities, element.dataset.feature)) {
       element.classList.add("hidden");
@@ -105,10 +138,8 @@ function applyCapabilities() {
   });
   const active = document.querySelector("button[data-settings-section].active");
   if (active && active.dataset.feature && !capabilitiesAllow(state.capabilities, active.dataset.feature)) {
-    setSettingsSection("connection");
+    setSettingsSection("general");
   }
-  // The activity shell builds its buttons before this answer arrives; it uses
-  // the same event to leave a pane that is now hidden.
   window.dispatchEvent(new CustomEvent("sarthi:capabilities"));
 }
 
@@ -171,65 +202,96 @@ function renderAccentPicker() {
 }
 
 function setupSettingsNav() {
-  $("settingsNav").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-settings-section]");
-    if (button) setSettingsSection(button.dataset.settingsSection);
-  });
-  $("permAdd").addEventListener("click", () => void addPermissionRule());
-  $("permRefresh").addEventListener("click", () => void loadPermissions());
+  if ($("settingsNav")) {
+    $("settingsNav").addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-settings-section]");
+      if (button) setSettingsSection(button.dataset.settingsSection);
+    });
+  }
+  if ($("permAdd")) $("permAdd").addEventListener("click", () => void addPermissionRule());
+  if ($("permRefresh")) $("permRefresh").addEventListener("click", () => void loadPermissions());
   if ($("extensionsRefresh")) $("extensionsRefresh").addEventListener("click", () => void loadExtensions());
   if ($("extensionInstall")) $("extensionInstall").addEventListener("click", () => void installExtension());
-  // The MCP panel points at Permissions where a rule would go; the link moves
-  // the panel instead of navigating away from the app.
-  $("settings-mcp").addEventListener("click", (event) => {
-    const link = event.target.closest("[data-goto-settings]");
-    if (!link) return;
-    event.preventDefault();
-    setSettingsSection(link.dataset.gotoSettings);
-  });
+  if ($("settingsForm")) {
+    $("settingsForm").addEventListener("click", (event) => {
+      const link = event.target.closest("[data-goto-settings]");
+      if (!link) return;
+      event.preventDefault();
+      setSettingsSection(link.dataset.gotoSettings);
+    });
+  }
+  if ($("settingsOpenLocalAi")) $("settingsOpenLocalAi").addEventListener("click", () => setView("local"));
+  if ($("settingsOpenRouter")) $("settingsOpenRouter").addEventListener("click", () => setView("router"));
+  if ($("settingsOpenIntegrations")) $("settingsOpenIntegrations").addEventListener("click", () => setView("integrations"));
+  if ($("settingsOpenPlugins")) $("settingsOpenPlugins").addEventListener("click", () => setView("plugins"));
+  if ($("settingsOpenFullUsage")) $("settingsOpenFullUsage").addEventListener("click", () => setView("usage"));
+  if ($("accountOnboardingBtn")) $("accountOnboardingBtn").addEventListener("click", () => openOnboarding());
+  if ($("archivedRefreshBtn")) $("archivedRefreshBtn").addEventListener("click", () => void loadArchivedItems());
+  if ($("settingsProjectSelect")) {
+    $("settingsProjectSelect").addEventListener("change", () => {
+      const pid = $("settingsProjectSelect").value;
+      if (pid && pid !== state.activeProjectId) void switchProject(pid);
+    });
+  }
+  if ($("settingsProjectRename")) {
+    $("settingsProjectRename").addEventListener("click", async () => {
+      const project = state.activeProject;
+      if (!project) { toast("Select or create a project first."); return; }
+      const next = $("settingsProjectName") ? $("settingsProjectName").value.trim() : "";
+      if (!next) { toast("Enter a project name."); return; }
+      await updateProject(project, { name: next });
+      toast("Project updated.");
+    });
+  }
+  if ($("settingsProjectOpenFolder")) $("settingsProjectOpenFolder").addEventListener("click", openFolderDialog);
+  if ($("settingsProjectNewBtn")) $("settingsProjectNewBtn").addEventListener("click", createProject);
   if ($("integrationsRefresh")) $("integrationsRefresh").addEventListener("click", () => void loadIntegrations());
   if ($("integrationLogsRefresh")) $("integrationLogsRefresh").addEventListener("click", () => void loadIntegrationLogs());
   if ($("integrationSearch")) $("integrationSearch").addEventListener("input", renderIntegrations);
-  if ($("integrationCategory")) $("integrationCategory").addEventListener("change", renderIntegrations);
+  if ($("integrationCategory")) {
+    $("integrationCategory").addEventListener("change", () => {
+      syncIntegrationCatTabs();
+      renderIntegrations();
+    });
+  }
+  if ($("integrationCatTabs")) {
+    $("integrationCatTabs").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-int-cat]");
+      if (!btn) return;
+      if ($("integrationCategory")) $("integrationCategory").value = btn.dataset.intCat || "";
+      syncIntegrationCatTabs();
+      renderIntegrations();
+    });
+  }
   if ($("integrationKind")) $("integrationKind").addEventListener("change", integrationVisibility);
   if ($("integrationSave")) $("integrationSave").addEventListener("click", () => void saveIntegration());
   if ($("integrationCancel")) $("integrationCancel").addEventListener("click", resetIntegrationForm);
   if ($("integrationClearToken")) $("integrationClearToken").addEventListener("click", () => void forgetIntegrationCredential("token"));
   if ($("integrationClearSecret")) $("integrationClearSecret").addEventListener("click", () => void forgetIntegrationCredential("secret"));
-  $("mcpSave").addEventListener("click", () => void saveMcpServer());
-  $("mcpRefresh").addEventListener("click", () => void loadMcp());
-  $("mcpCall").addEventListener("click", () => void callMcpTool());
-  $("mcpHealth").addEventListener("click", () => void checkMcpHealth());
-  $("diagRefresh").addEventListener("click", () => void loadDiagnostics());
-  $("diagBundle").addEventListener("click", () => void downloadDiagnosticsBundle());
-  $("diagLogRefresh").addEventListener("click", () => void loadProcessLog());
-  $("readyRefresh").addEventListener("click", () => void loadReadiness());
+  if ($("mcpSave")) $("mcpSave").addEventListener("click", () => void saveMcpServer());
+  if ($("mcpRefresh")) $("mcpRefresh").addEventListener("click", () => void loadMcp());
+  if ($("mcpCall")) $("mcpCall").addEventListener("click", () => void callMcpTool());
+  if ($("mcpHealth")) $("mcpHealth").addEventListener("click", () => void checkMcpHealth());
+  if ($("diagRefresh")) $("diagRefresh").addEventListener("click", () => void loadDiagnostics());
+  if ($("diagBundle")) $("diagBundle").addEventListener("click", () => void downloadDiagnosticsBundle());
+  if ($("diagLogRefresh")) $("diagLogRefresh").addEventListener("click", () => void loadProcessLog());
+  if ($("readyRefresh")) $("readyRefresh").addEventListener("click", () => void loadReadiness());
   if ($("updateCheck")) $("updateCheck").addEventListener("click", () => void checkForUpdates());
   if ($("updateStage")) $("updateStage").addEventListener("click", () => void stageUpdate());
   if ($("updateDiscard")) $("updateDiscard").addEventListener("click", () => void discardUpdate());
   if ($("updatePrepare")) $("updatePrepare").addEventListener("click", () => void prepareUpdate());
   if ($("updateSwap")) $("updateSwap").addEventListener("click", () => void swapUpdate());
-  if ($("updateRollback")) {
-    $("updateRollback").addEventListener("click", () => void rollbackUpdate());
-  }
-  if ($("uninstallGo")) {
-    $("uninstallGo").addEventListener("click", () => void uninstallStudio());
-  }
-  if ($("updatePreparedDiscard")) {
-    $("updatePreparedDiscard").addEventListener("click", () => void discardPreparedUpdate());
-  }
-  $("diagArea").addEventListener("change", () => void loadDiagnostics());
-  $("themeLightBtn").addEventListener("click", () => applyTheme("light"));
-  $("themeDarkBtn").addEventListener("click", () => applyTheme("dark"));
-  // The theme buttons reflect the live theme without a re-render: listening on
-  // the theme manager's storage key would be enough, but a MutationObserver
-  // on <html data-theme> is the one-liner that covers every writer.
+  if ($("updateRollback")) $("updateRollback").addEventListener("click", () => void rollbackUpdate());
+  if ($("uninstallGo")) $("uninstallGo").addEventListener("click", () => void uninstallStudio());
+  if ($("updatePreparedDiscard")) $("updatePreparedDiscard").addEventListener("click", () => void discardPreparedUpdate());
+  if ($("diagArea")) $("diagArea").addEventListener("change", () => void loadDiagnostics());
+  if ($("themeLightBtn")) $("themeLightBtn").addEventListener("click", () => applyTheme("light"));
+  if ($("themeDarkBtn")) $("themeDarkBtn").addEventListener("click", () => applyTheme("dark"));
   new MutationObserver(() => {
     const theme = document.documentElement.dataset.theme;
-    $("themeLightBtn").classList.toggle("active", theme === "light");
-    $("themeDarkBtn").classList.toggle("active", theme === "dark");
+    if ($("themeLightBtn")) $("themeLightBtn").classList.toggle("active", theme === "light");
+    if ($("themeDarkBtn")) $("themeDarkBtn").classList.toggle("active", theme === "dark");
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  // applyAccent mutates data-accent, which the accent buttons mirror below.
   new MutationObserver(() => renderAccentPicker()).observe(
     document.documentElement, { attributes: true, attributeFilter: ["data-accent"] }
   );
@@ -242,7 +304,7 @@ function setupSettingsNav() {
 async function loadProjects() {
   const result = await api("/api/projects");
   if (!result.ok) {
-    $("projectName").textContent = "Projects unavailable";
+    if ($("projectName")) $("projectName").textContent = "Projects unavailable";
     return;
   }
   state.projects = Array.isArray(result.data.projects) ? result.data.projects : [];
@@ -254,6 +316,12 @@ async function loadProjects() {
     state.activeProject = null;
   }
   renderProjectSwitcher();
+  renderWorkspaceTree();
+  syncChatHeader();
+  renderSettingsProject();
+  if (state.view === "home") void renderHome();
+  if (state.view === "workspaces") void renderWorkspaces();
+  void refreshRightPanel();
 }
 
 function activeProjectName() {
@@ -262,8 +330,9 @@ function activeProjectName() {
 }
 
 function renderProjectSwitcher() {
-  $("projectName").textContent = activeProjectName();
+  if ($("projectName")) $("projectName").textContent = activeProjectName();
   const list = $("projectList");
+  if (!list) return;
   list.replaceChildren();
   if (!state.projects.length) {
     const note = document.createElement("p");
@@ -281,10 +350,10 @@ function renderProjectSwitcher() {
       `<span class="project-menu-actions-row"></span>`;
     item.querySelector("strong").textContent = project.name;
     item.querySelector("small").textContent = [
-      project.folder_path || "no folder",
+      project.folder_path || project.folder || "no folder",
       project.model ? `model: ${project.model}` : "",
     ].filter(Boolean).join(" · ");
-    item.title = project.folder_path || project.name;
+    item.title = project.folder_path || project.folder || project.name;
     const actions = document.createElement("span");
     actions.className = "project-menu-actions-row";
     const rename = document.createElement("button");
@@ -294,15 +363,14 @@ function renderProjectSwitcher() {
       event.stopPropagation();
       renameProject(project);
     });
+    const isArchived = Boolean(project.archived || project.archived_at);
     const archive = document.createElement("button");
     archive.className = "tree-tool";
-    archive.textContent = project.archived_at ? "Unarchive" : "Archive";
+    archive.textContent = isArchived ? "Unarchive" : "Archive";
     archive.addEventListener("click", (event) => {
       event.stopPropagation();
-      updateProject(project, { archived: !project.archived_at });
+      updateProject(project, { archived: !isArchived });
     });
-    // Per-project model default: this projects's turns use it unless the
-    // composer or an agent run names a model of its own.
     const model = document.createElement("button");
     model.className = "tree-tool";
     model.textContent = project.model ? `Model: ${project.model}` : "Set model";
@@ -319,8 +387,6 @@ function renderProjectSwitcher() {
     });
     actions.append(rename, model, archive, remove);
     item.appendChild(actions);
-    // The item itself switches the project — previously only the action
-    // buttons worked, so the picker looked broken.
     item.addEventListener("click", () => {
       if (project.id === state.activeProjectId) {
         closeProjectMenu();
@@ -333,13 +399,13 @@ function renderProjectSwitcher() {
 }
 
 function openProjectMenu() {
-  $("projectMenu").classList.remove("hidden");
-  $("projectSwitcher").setAttribute("aria-expanded", "true");
+  if ($("projectMenu")) $("projectMenu").classList.remove("hidden");
+  if ($("projectSwitcher")) $("projectSwitcher").setAttribute("aria-expanded", "true");
 }
 
 function closeProjectMenu() {
-  $("projectMenu").classList.add("hidden");
-  $("projectSwitcher").setAttribute("aria-expanded", "false");
+  if ($("projectMenu")) $("projectMenu").classList.add("hidden");
+  if ($("projectSwitcher")) $("projectSwitcher").setAttribute("aria-expanded", "false");
 }
 
 async function switchProject(id) {
@@ -349,40 +415,40 @@ async function switchProject(id) {
     toast(result.data.error || "Could not switch projects.");
     return;
   }
-  await applyProjectSwitch({ id: result.data.id, name: result.data.name });
+  const match = state.projects.find((p) => p.id === id);
+  await applyProjectSwitch(match || { id: result.data.id, name: result.data.name });
 }
 
 /* After the server activates a project, everything it scopes reloads: the
-   conversation list comes from the NEW selection, so history really changes. */
+   conversation list refreshes and opens the project's latest thread cleanly. */
 async function applyProjectSwitch(project) {
   state.activeProject = project;
   state.activeProjectId = project ? project.id : null;
-  // Close local chat state the old project owns.
-  state.currentId = null;
-  state.currentTitle = "New thread";
-  $("messages").replaceChildren();
-  $("welcome").classList.remove("hidden");
-  closeAllFileTabs(true);
-  state.chatContext = null;
+  if (project && project.id) setProjectExpanded(project.id, true);
   renderProjectSwitcher();
-  // The file tree and terminal follow the project's own folder, so operations
-  // never touch one project's files while another's chat is open.
-  if (project && project.folder_path && (!state.workspace || state.workspace.absolute_path !== project.folder_path)) {
+  renderSettingsProject();
+  if (project && (project.folder_path || project.folder) && (!state.workspace || state.workspace.absolute_path !== (project.folder_path || project.folder))) {
     const opened = await api("/api/workspace/open", {
       method: "POST",
-      body: JSON.stringify({ path: project.folder_path }),
+      body: JSON.stringify({ path: project.folder_path || project.folder }),
     });
     if (opened.ok && opened.data.ok) {
       await loadWorkspace();
-    } else {
-      toast(opened.data.error || "Could not open that project's folder.");
     }
   }
   await loadConversations();
-  if (state.conversations.length) {
-    await openConversation(state.conversations[0].id);
+  const projectThreads = state.conversations.filter((c) => c.project_id === (project ? project.id : null));
+  if (projectThreads.length) {
+    await openConversation(projectThreads[0].id);
+  } else {
+    state.currentId = null;
+    state.currentTitle = "New chat";
+    $("messages").replaceChildren();
+    $("welcome").classList.remove("hidden");
+    syncChatHeader();
   }
-  activateTab(chatTabKey());
+  renderWorkspaceTree();
+  void refreshRightPanel();
   toast(`Switched to ${activeProjectName()}.`);
 }
 
@@ -480,10 +546,7 @@ async function updateProject(project, patch) {
     return;
   }
   await loadProjects();
-  if (state.activeProjectId === project.id) {
-    state.activeProject = state.projects.find((item) => item.id === project.id) || null;
-    renderProjectSwitcher();
-  }
+  if (state.view === "settings") void loadArchivedItems();
 }
 
 async function deleteProject(project) {
@@ -494,11 +557,12 @@ async function deleteProject(project) {
     toast(result.data.error || "Could not delete that project.");
     return;
   }
+  await loadProjects();
+  await loadConversations();
   if (state.activeProjectId === project.id) {
     await applyProjectSwitch(result.data.project ? result.data.project : null);
   }
-  await loadProjects();
-  renderProjectSwitcher();
+  if (state.view === "settings") void loadArchivedItems();
 }
 
 /* ------------------------------------------------------------------ */
@@ -2753,6 +2817,7 @@ function renderTabs() {
 }
 
 const VIEWS = [
+  "home",
   "chat",
   "editor",
   "settings",
@@ -2781,7 +2846,6 @@ const VIEWS = [
 
 function setView(view) {
   state.view = view;
-  // Live mission status is polled only while the page is open.
   if (view !== "missions") stopMissionPolling();
   if (view !== "collab") stopCollabLive();
   if (view !== "engineering") stopEngineeringPolling();
@@ -2793,7 +2857,11 @@ function setView(view) {
   });
   document.body.classList.remove("nav-open");
   $("scrim").classList.add("hidden");
-  if (view === "chat") setTimeout(() => $("prompt").focus(), 30);
+  if (view === "home") void renderHome();
+  if (view === "chat") {
+    syncChatHeader();
+    setTimeout(() => { if ($("prompt")) $("prompt").focus(); }, 30);
+  }
   if (view === "usage") loadUsage();
   if (view === "router") {
     loadConsoleStatus();
@@ -2802,10 +2870,10 @@ function setView(view) {
   if (view === "local") void loadLocal();
   if (view === "skills") renderSkillsOverview();
   if (view === "plugins") void loadPlugins();
-  if (view === "workspaces") renderWorkspaces();
+  if (view === "workspaces") void renderWorkspaces();
   if (view === "agents") renderAgents();
-  if (view === "integrations") loadIntegrations();
-  if (view === "artifacts") renderArtifacts();
+  if (view === "integrations") void loadIntegrations();
+  if (view === "artifacts") void renderArtifacts();
   if (view === "automation") loadWorkflows();
   if (view === "runs") void loadRuns();
   if (view === "missions") void loadMissions();
@@ -3003,8 +3071,85 @@ async function copyText(text, message) {
   }
 }
 
+function loadExpandedProjects() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("freeai-open-projects") || "[]");
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveExpandedProjects(set) {
+  try { localStorage.setItem("freeai-open-projects", JSON.stringify([...set])); } catch { /* private mode */ }
+}
+
+function setProjectExpanded(projectId, open) {
+  if (!projectId) return;
+  const set = loadExpandedProjects();
+  if (open) set.add(projectId);
+  else set.delete(projectId);
+  saveExpandedProjects(set);
+}
+
+function showInlineContextMenu(anchorOrEvent, items) {
+  const existing = $("inlineContextMenu");
+  if (existing) existing.remove();
+  const menu = document.createElement("div");
+  menu.id = "inlineContextMenu";
+  menu.className = "context-menu";
+  menu.setAttribute("role", "menu");
+  items.forEach((item) => {
+    if (item.separator) {
+      const sep = document.createElement("div");
+      sep.className = "menu-sep";
+      menu.appendChild(sep);
+      return;
+    }
+    if (item.label && !item.run) {
+      const lbl = document.createElement("div");
+      lbl.className = "menu-label";
+      lbl.textContent = item.label;
+      menu.appendChild(lbl);
+      return;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    if (item.danger) button.className = "danger";
+    button.textContent = item.title;
+    button.setAttribute("role", "menuitem");
+    button.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      menu.remove();
+      item.run();
+    });
+    menu.appendChild(button);
+  });
+  document.body.appendChild(menu);
+  let x = 24;
+  let y = 24;
+  if (anchorOrEvent && typeof anchorOrEvent.getBoundingClientRect === "function") {
+    const r = anchorOrEvent.getBoundingClientRect();
+    x = r.left;
+    y = r.bottom + 4;
+  } else if (anchorOrEvent && anchorOrEvent.clientX != null) {
+    x = anchorOrEvent.clientX;
+    y = anchorOrEvent.clientY;
+  }
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  const dismiss = (ev) => {
+    if (!ev || !ev.target || !ev.target.closest("#inlineContextMenu")) {
+      menu.remove();
+      document.removeEventListener("click", dismiss, true);
+    }
+  };
+  setTimeout(() => document.addEventListener("click", dismiss, true), 0);
+}
+
 async function loadConversations() {
-  const result = await api(`/api/conversations${state.threadScope === "all" ? "?scope=all" : ""}`);
+  const result = await api("/api/conversations?scope=all");
   if (!result.ok) {
     toast(result.data.error || "Could not load history.");
     return;
@@ -3012,24 +3157,19 @@ async function loadConversations() {
   state.conversations = Array.isArray(result.data) ? result.data : [];
   renderThreadPaneHead();
   renderConversations();
+  renderWorkspaceTree();
+  syncChatHeader();
+  if (state.view === "home") void renderHome();
+  void refreshRightPanel();
 }
 
-/* The pane header names the thread's context so sidebar threads always read
-   as "this project's threads" or "recent threads across projects". */
 function renderThreadPaneHead() {
   const label = $("threadPaneLabel");
   if (!label) return;
-  if (state.threadScope === "all") {
-    label.textContent = "Recent — all projects";
-  } else {
-    const project = activeProjectName();
-    label.textContent = `Recent in ${project}`;
+  label.textContent = "Workspace";
+  if ($("threadScopeBtn")) {
+    $("threadScopeBtn").textContent = state.threadScope === "all" ? "This project" : "All projects";
   }
-  $("threadScopeBtn").textContent = state.threadScope === "all" ? "This project" : "All projects";
-  $("threadScopeBtn").title =
-    state.threadScope === "all"
-      ? "Back to showing this project's threads only"
-      : "Show recent threads from every project";
 }
 
 /* "3m ago" style badge for thread rows. Unknown timestamps stay blank. */
@@ -3055,73 +3195,228 @@ function filterConversations(conversations, query) {
   );
 }
 
+function threadActionItems(conversation) {
+  const activeProjects = (state.projects || []).filter((p) => !p.archived && !p.archived_at);
+  const moveTargets = [];
+  if (conversation.project_id) {
+    moveTargets.push({
+      title: "Move to Independent chats",
+      run: () => void moveConversationToProject(conversation.id, null),
+    });
+  }
+  activeProjects.forEach((proj) => {
+    if (proj.id !== conversation.project_id) {
+      moveTargets.push({
+        title: `Move to ${proj.name}`,
+        run: () => void moveConversationToProject(conversation.id, proj.id),
+      });
+    }
+  });
+  return [
+    { title: "Open chat", run: () => void openConversation(conversation.id) },
+    { title: "Rename chat", run: () => void renameConversation(conversation) },
+    { title: "Token budget", run: () => void setThreadTokenBudget(conversation) },
+    ...(moveTargets.length ? [{ separator: true }, { label: "Move thread" }, ...moveTargets] : []),
+    { separator: true },
+    { title: "Archive chat", run: () => void archiveConversation(conversation, true) },
+    { title: "Delete chat", danger: true, run: () => void deleteConversationById(conversation) },
+  ];
+}
+
+function buildTreeThreadRow(conversation) {
+  const isOpen = conversation.id === state.currentId;
+  const row = document.createElement("div");
+  row.className = "ws-thread-row" + (isOpen ? " active" : "");
+  row.dataset.threadId = conversation.id;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ws-thread-btn";
+  btn.innerHTML = `${icon("chat")}<span class="ws-thread-name"></span><span class="ws-thread-time"></span>`;
+  btn.querySelector(".ws-thread-name").textContent = conversation.title || "Untitled";
+  btn.querySelector(".ws-thread-time").textContent = relativeTime(conversation.updated_at);
+  btn.title = conversation.title || "Untitled";
+  btn.addEventListener("click", () => void openConversation(conversation.id));
+
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "ctx-menu-btn";
+  more.title = "Chat options";
+  more.setAttribute("aria-label", `Actions for ${conversation.title || "chat"}`);
+  more.innerHTML = icon("more");
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    showInlineContextMenu(more, threadActionItems(conversation));
+  });
+
+  row.append(btn, more);
+  return row;
+}
+
+function renderWorkspaceTree() {
+  const host = $("workspaceTreeHost");
+  if (!host) return;
+  host.replaceChildren();
+
+  const filterInput = $("threadFilter");
+  const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
+  const activeProjects = (state.projects || []).filter((p) => !p.archived && !p.archived_at);
+  const activeConversations = (state.conversations || []).filter((c) => c.archived !== true);
+  const expanded = loadExpandedProjects();
+  if (state.activeProjectId && !localStorage.getItem("freeai-open-projects")) {
+    expanded.add(state.activeProjectId);
+  }
+
+  /* ---- Projects Section ---- */
+  const projHeader = document.createElement("div");
+  projHeader.className = "ws-section-head";
+  const projTitle = document.createElement("span");
+  projTitle.textContent = "Projects";
+  const projAdd = document.createElement("button");
+  projAdd.type = "button";
+  projAdd.className = "icon-btn tiny";
+  projAdd.title = "New project";
+  projAdd.setAttribute("aria-label", "New project");
+  projAdd.innerHTML = icon("plus");
+  projAdd.addEventListener("click", () => void createProject());
+  projHeader.append(projTitle, projAdd);
+  host.appendChild(projHeader);
+
+  let visibleProjects = 0;
+  activeProjects.forEach((project) => {
+    const projectThreads = activeConversations.filter((c) => c.project_id === project.id);
+    const matchingThreads = query
+      ? projectThreads.filter((c) => `${c.title || ""} ${project.name}`.toLowerCase().includes(query))
+      : projectThreads;
+    const projectMatches = !query || project.name.toLowerCase().includes(query) || matchingThreads.length > 0;
+    if (!projectMatches) return;
+    visibleProjects += 1;
+
+    const isOpen = Boolean(query) || expanded.has(project.id) || (state.activeProjectId === project.id && expanded.size === 0);
+    const group = document.createElement("div");
+    group.className = "ws-project-group" + (isOpen ? " open" : "");
+    group.dataset.projectId = project.id;
+
+    const row = document.createElement("div");
+    row.className = "ws-project-row" + (project.id === state.activeProjectId ? " active" : "");
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "ws-project-toggle";
+    toggle.setAttribute("aria-expanded", String(isOpen));
+    toggle.innerHTML = `${icon("chevron", "ws-chev")}${icon("folder", "ws-folder")}<span class="ws-project-name"></span><span class="ws-project-count num"></span>`;
+    toggle.querySelector(".ws-project-name").textContent = project.name;
+    toggle.querySelector(".ws-project-count").textContent = String(projectThreads.length);
+    toggle.addEventListener("click", () => {
+      const nextOpen = !group.classList.contains("open");
+      group.classList.toggle("open", nextOpen);
+      toggle.setAttribute("aria-expanded", String(nextOpen));
+      setProjectExpanded(project.id, nextOpen);
+    });
+
+    const newInProj = document.createElement("button");
+    newInProj.type = "button";
+    newInProj.className = "ctx-menu-btn";
+    newInProj.title = `New chat in ${project.name}`;
+    newInProj.setAttribute("aria-label", `New chat in ${project.name}`);
+    newInProj.innerHTML = icon("plus");
+    newInProj.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setProjectExpanded(project.id, true);
+      void newConversationInProject(project.id);
+    });
+
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "ctx-menu-btn";
+    more.title = "Project options";
+    more.setAttribute("aria-label", `Actions for project ${project.name}`);
+    more.innerHTML = icon("more");
+    more.addEventListener("click", (event) => {
+      event.stopPropagation();
+      showInlineContextMenu(more, [
+        { title: "New chat in project", run: () => { setProjectExpanded(project.id, true); void newConversationInProject(project.id); } },
+        { title: "Open project view", run: () => { void switchProject(project.id); setView("workspaces"); } },
+        { separator: true },
+        { title: "Rename project", run: () => void renameProject(project) },
+        { title: "Token budget", run: () => void setProjectTokenBudget(project) },
+        { title: "Archive project", run: () => void updateProject(project, { archived: true }) },
+        { title: "Delete project", danger: true, run: () => void deleteProject(project) },
+      ]);
+    });
+
+    row.append(toggle, newInProj, more);
+    group.appendChild(row);
+
+    const children = document.createElement("div");
+    children.className = "ws-project-children";
+    if (!matchingThreads.length) {
+      const empty = document.createElement("p");
+      empty.className = "ws-empty-sub";
+      empty.textContent = query ? "No matching threads." : "No threads yet.";
+      children.appendChild(empty);
+    } else {
+      matchingThreads.forEach((conv) => children.appendChild(buildTreeThreadRow(conv)));
+    }
+    group.appendChild(children);
+    host.appendChild(group);
+  });
+
+  if (!visibleProjects) {
+    const emptyProj = document.createElement("p");
+    emptyProj.className = "ws-empty-sub";
+    emptyProj.textContent = query ? "No projects match that search." : "No projects yet. Create one to group threads.";
+    host.appendChild(emptyProj);
+  }
+
+  /* ---- Independent Chats Section ---- */
+  const chatHeader = document.createElement("div");
+  chatHeader.className = "ws-section-head";
+  const chatTitle = document.createElement("span");
+  chatTitle.textContent = "Chats";
+  const chatAdd = document.createElement("button");
+  chatAdd.type = "button";
+  chatAdd.className = "icon-btn tiny";
+  chatAdd.title = "New independent chat";
+  chatAdd.setAttribute("aria-label", "New independent chat");
+  chatAdd.innerHTML = icon("plus");
+  chatAdd.addEventListener("click", () => void newConversationInProject(null));
+  chatHeader.append(chatTitle, chatAdd);
+  host.appendChild(chatHeader);
+
+  const projectIds = new Set(activeProjects.map((p) => p.id));
+  const independent = activeConversations.filter((c) => !c.project_id || !projectIds.has(c.project_id));
+  const visibleChats = query ? filterConversations(independent, query) : independent;
+  if (!visibleChats.length) {
+    const emptyChats = document.createElement("p");
+    emptyChats.className = "ws-empty-sub";
+    emptyChats.textContent = query ? "No chats match that search." : "No independent chats yet.";
+    host.appendChild(emptyChats);
+  } else {
+    visibleChats.forEach((conv) => host.appendChild(buildTreeThreadRow(conv)));
+  }
+}
+
 function renderConversations() {
   const box = $("conversationList");
-  box.replaceChildren();
-  if (!state.conversations.length) {
-    const note = document.createElement("p");
-    note.className = "empty-note";
-    note.textContent = "No threads yet. Ask something to start one.";
-    box.appendChild(note);
-    return;
+  if (box) {
+    box.replaceChildren();
+    if (!state.conversations.length) {
+      const note = document.createElement("p");
+      note.className = "empty-note";
+      note.textContent = "No threads yet. Ask something to start one.";
+      box.appendChild(note);
+    } else {
+      const filterInput = $("threadFilter");
+      const conversations = filterConversations(state.conversations, filterInput ? filterInput.value : "");
+      conversations.forEach((conversation) => box.appendChild(buildTreeThreadRow(conversation)));
+    }
   }
-  const filterInput = $("threadFilter");
-  const conversations = filterConversations(state.conversations, filterInput ? filterInput.value : "");
-  if (!conversations.length) {
-    const note = document.createElement("p");
-    note.className = "empty-note";
-    note.textContent = "No threads match that filter.";
-    box.appendChild(note);
-    return;
-  }
-  conversations.forEach((conversation) => {
-    const item = document.createElement("div");
-    const isOpen = conversation.id === state.currentId;
-    item.className = "thread-item" + (isOpen ? " active" : "");
-    item.innerHTML = `${icon("chat", "thread-icon")}<span class="thread-title"></span>` +
-      (state.threadScope === "all"
-        ? `<span class="thread-project" title="This thread belongs to this project"></span>`
-        : "") +
-      `<button class="thread-budget" title="Token budget for this thread" aria-label="Token budget for this thread">${icon("chart")}</button>` +
-      `<button class="thread-delete" title="Delete thread" aria-label="Delete thread">${icon("close")}</button>` +
-      `<span class="thread-time"></span>` +
-      (isOpen ? `<span class="thread-open" title="This thread is open in the chat view">open</span>` : "");
-    item.querySelector(".thread-title").textContent = conversation.title;
-    const projectChip = item.querySelector(".thread-project");
-    if (projectChip) projectChip.textContent = conversation.project || "";
-    item.querySelector(".thread-time").textContent = relativeTime(conversation.updated_at);
-    item.title = `${conversation.title} — ${relativeTime(conversation.updated_at)}`;
-    item.addEventListener("click", (event) => {
-      if (event.target.closest(".thread-delete, .thread-budget")) return;
-      openConversation(conversation.id);
-    });
-    item.querySelector(".thread-budget").addEventListener("click", async (event) => {
-      event.stopPropagation();
-      await setThreadTokenBudget(conversation);
-    });
-    item.querySelector(".thread-delete").addEventListener("click", async (event) => {
-      event.stopPropagation();
-      if (!confirm(`Delete "${conversation.title}" and its local history?`)) return;
-      await api(`/api/conversations/${encodeURIComponent(conversation.id)}/delete`, { method: "POST", body: "{}" });
-      if (state.currentId === conversation.id) {
-        state.currentId = null;
-        state.currentTitle = "New thread";
-        rememberThread(null);
-        $("messages").replaceChildren();
-        $("welcome").classList.remove("hidden");
-        renderTabs();
-      }
-      await loadConversations();
-      toast("Thread deleted.");
-    });
-    box.appendChild(item);
-  });
+  renderWorkspaceTree();
 }
 
 /* Live thread mirroring: the server pushes a tiny refresh hint whenever a
-   conversation changes (another tab sent a message, a stream finished, a
-   thread was created or deleted). The affected tab refetches just that
-   thread — no full reload, no invented content. */
+   conversation or workspace artifact changes. */
 let mirrorTimer = null;
 
 function setupMirroring() {
@@ -3130,7 +3425,7 @@ function setupMirroring() {
   try {
     source = new EventSource("/api/events");
   } catch {
-    return; // SSE unavailable in this embedding.
+    return;
   }
   source.addEventListener("conversation-changed", (ev) => {
     let data = null;
@@ -3140,16 +3435,11 @@ function setupMirroring() {
       return;
     }
     if (data && data.type === "notice") {
-      // A failure somewhere the person is not looking (a scheduled workflow,
-      // another view). The existing toast is the notification channel.
       const line = [data.title, data.detail].filter(Boolean).join(": ");
       if (line) toast(line);
       return;
     }
     if (data && data.type === "agent-run-changed") {
-      // `state.view` is the left rail (explorer/search/...), never "runs", so a
-      // gate on it meant the panel only ever changed on a manual Refresh - and an
-      // async pause (the run parks at its next step boundary) never showed up.
       void refreshRunsPanel(data.run_id);
       return;
     }
@@ -3157,14 +3447,24 @@ function setupMirroring() {
       handleLocalEvent(data);
       return;
     }
+    if (data && data.type === "artifacts-changed") {
+      if (state.view === "artifacts") void renderArtifacts();
+      if (state.view === "home") void renderHome();
+      void refreshRightPanel();
+      return;
+    }
     if (!data || !data.conversation_id) return;
-    // This tab already shows the live streaming row for that thread.
     if (state.busy && streamTargetId === data.conversation_id) return;
     clearTimeout(mirrorTimer);
     mirrorTimer = setTimeout(() => {
       if (state.currentId === data.conversation_id) void openConversation(data.conversation_id);
       void loadConversations();
     }, 250);
+  });
+  source.addEventListener("artifacts-changed", () => {
+    if (state.view === "artifacts") void renderArtifacts();
+    if (state.view === "home") void renderHome();
+    void refreshRightPanel();
   });
 }
 
@@ -3256,6 +3556,113 @@ function addEarlierMessagesControl(messages, remaining) {
   $("messages").prepend(button);
 }
 
+function syncChatHeader() {
+  const titleInput = $("chatTitleInput");
+  if (titleInput && document.activeElement !== titleInput) {
+    titleInput.value = state.currentTitle || "New chat";
+  }
+  const select = $("chatProjectSelect");
+  if (select) {
+    const activeConv = state.currentId
+      ? state.conversations.find((c) => c.id === state.currentId)
+      : null;
+    const currentProjectId = activeConv ? (activeConv.project_id || "") : (state.activeProjectId || "");
+    select.replaceChildren();
+    const indOpt = document.createElement("option");
+    indOpt.value = "";
+    indOpt.textContent = "Independent chat";
+    select.appendChild(indOpt);
+    (state.projects || [])
+      .filter((p) => !p.archived && !p.archived_at)
+      .forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.name;
+        select.appendChild(opt);
+      });
+    select.value = currentProjectId;
+  }
+  if ($("chatModelBadge")) {
+    $("chatModelBadge").textContent = state.chatModel || state.model || "auto";
+  }
+}
+
+async function renameConversation(conversation) {
+  if (!conversation) return;
+  const next = await askName({
+    title: "Rename chat",
+    label: "Chat title",
+    value: conversation.title || "",
+    submitLabel: "Save",
+  });
+  if (!next || next === conversation.title) return;
+  const result = await api(`/api/conversations/${encodeURIComponent(conversation.id)}/update`, {
+    method: "POST",
+    body: JSON.stringify({ title: next }),
+  });
+  if (!result.ok) {
+    toast(result.data.error || "Could not rename chat.");
+    return;
+  }
+  if (state.currentId === conversation.id) state.currentTitle = next;
+  await loadConversations();
+  syncChatHeader();
+  toast("Chat renamed.");
+}
+
+async function moveConversationToProject(conversationId, projectId) {
+  const result = await api(`/api/conversations/${encodeURIComponent(conversationId)}/update`, {
+    method: "POST",
+    body: JSON.stringify({ project_id: projectId || null }),
+  });
+  if (!result.ok) {
+    toast(result.data.error || "Could not move chat.");
+    return;
+  }
+  if (projectId) setProjectExpanded(projectId, true);
+  await loadConversations();
+  syncChatHeader();
+  toast(projectId ? "Chat moved to project." : "Moved to Independent chats.");
+}
+
+async function archiveConversation(conversation, archived) {
+  const result = await api(`/api/conversations/${encodeURIComponent(conversation.id)}/update`, {
+    method: "POST",
+    body: JSON.stringify({ archived: Boolean(archived) }),
+  });
+  if (!result.ok) {
+    toast(result.data.error || "Could not update chat.");
+    return;
+  }
+  if (archived && state.currentId === conversation.id) {
+    state.currentId = null;
+    state.currentTitle = "New chat";
+    rememberThread(null);
+    $("messages").replaceChildren();
+    $("welcome").classList.remove("hidden");
+  }
+  await loadConversations();
+  if (state.view === "settings") void loadArchivedItems();
+  toast(archived ? "Chat archived." : "Chat restored.");
+}
+
+async function deleteConversationById(conversation) {
+  if (!conversation) return;
+  if (!confirm(`Delete "${conversation.title}" and its local history?`)) return;
+  await api(`/api/conversations/${encodeURIComponent(conversation.id)}/delete`, { method: "POST", body: "{}" });
+  if (state.currentId === conversation.id) {
+    state.currentId = null;
+    state.currentTitle = "New chat";
+    rememberThread(null);
+    $("messages").replaceChildren();
+    $("welcome").classList.remove("hidden");
+    renderTabs();
+  }
+  await loadConversations();
+  if (state.view === "settings") void loadArchivedItems();
+  toast("Chat deleted.");
+}
+
 async function openConversation(id) {
   const result = await api(`/api/conversations/${encodeURIComponent(id)}/messages`);
   if (!result.ok) {
@@ -3267,14 +3674,15 @@ async function openConversation(id) {
   revealChatDock();
   const match = state.conversations.find((entry) => entry.id === id);
   state.currentTitle = match ? match.title : "Thread";
-  // The thread stores the model that answered it, so reopening it restores that
-  // choice instead of silently switching to today's default.
+  if (match && match.project_id) {
+    state.activeProjectId = match.project_id;
+    state.activeProject = state.projects.find((p) => p.id === match.project_id) || state.activeProject;
+    setProjectExpanded(match.project_id, true);
+  }
   if (match && match.model) {
     state.model = match.model;
-    $("modelChip").textContent = state.model;
+    renderModelChipLabel();
   }
-  // A live streaming row for this thread keeps its place across re-renders:
-  // switching away and back must not hide the in-flight reply.
   const liveRow = state.busy && streamRow && streamRow.isConnected && streamTargetId === id ? streamRow : null;
   $("messages").replaceChildren();
   const messages = Array.isArray(result.data) ? result.data : [];
@@ -3283,14 +3691,18 @@ async function openConversation(id) {
   if (liveRow) $("messages").appendChild(liveRow);
   scrollChat();
   renderConversations();
+  syncChatHeader();
   renderTabs();
   activateTab(chatTabKey());
+  void refreshRightPanel();
 }
 
-async function newConversation() {
+async function newConversationInProject(projectId = undefined) {
+  const payload = { title: "New thread" };
+  if (projectId !== undefined) payload.project_id = projectId;
   const result = await api("/api/conversations", {
     method: "POST",
-    body: JSON.stringify({ title: "New thread" }),
+    body: JSON.stringify(payload),
   });
   if (!result.ok) {
     toast(result.data.error || "Could not create a thread.");
@@ -3298,14 +3710,24 @@ async function newConversation() {
   }
   state.currentId = result.data.id;
   state.currentTitle = result.data.title || "New thread";
+  if (projectId) {
+    state.activeProjectId = projectId;
+    state.activeProject = state.projects.find((p) => p.id === projectId) || state.activeProject;
+    setProjectExpanded(projectId, true);
+  }
   rememberThread(state.currentId);
   revealChatDock();
   $("messages").replaceChildren();
   $("welcome").classList.remove("hidden");
   await loadConversations();
+  syncChatHeader();
   renderTabs();
   activateTab(chatTabKey());
-  $("prompt").focus();
+  if ($("prompt")) $("prompt").focus();
+}
+
+async function newConversation() {
+  return newConversationInProject(state.activeProjectId || null);
 }
 
 /* Streaming chat: one AbortController per request. Stop aborts the fetch —
@@ -3819,11 +4241,11 @@ function writePanelVars() {
    rail, so a first run leaves it closed. The IDE shell docks the conversation in
    that column, so a first run there must open it — inheriting the legacy default
    is what put the chat in a zero-width column. `hasDock` says which shell asked. */
-function defaultPanelShow(stored, hasDock) {
+function defaultPanelShow(stored, _hasDock) {
   const show = stored && typeof stored === "object" ? stored : {};
   return {
     left: show.left == null ? true : Boolean(show.left),
-    right: show.right == null ? Boolean(hasDock) : Boolean(show.right),
+    right: show.right == null ? _hasDock !== false : Boolean(show.right),
     bottom: show.bottom == null ? false : Boolean(show.bottom),
   };
 }
@@ -3837,15 +4259,12 @@ function loadUiShow() {
   }
 }
 
-/* First run centers the conversation, because it is the main surface. A profile
-   that explicitly closed the assistant keeps it closed; a saved placement is
-   always honoured. */
-function loadChatCenter(storedPanelShow) {
+function loadChatCenter(_storedPanelShow) {
   try {
     const raw = localStorage.getItem("freeai-chat-center");
-    if (raw != null) return raw !== "false";
+    if (raw != null) return raw === "true";
   } catch { /* private mode */ }
-  return !(storedPanelShow && storedPanelShow.right === false);
+  return false;
 }
 
 function loadChatMax() {
@@ -3887,54 +4306,30 @@ function syncLayoutControls() {
 }
 
 function applyPanels() {
-  const dock = $("aiDock");
-  // A centered thread has no meaning without the dock; the legacy shell keeps
-  // its own centered chat view and never gets this class.
-  if (dock && state.chatCenter && !state.panelShow.right) state.panelShow.right = true;
-  if (dock && state.chatMax && !state.panelShow.right) state.panelShow.right = true;
   document.body.classList.toggle("no-left", !state.panelShow.left);
   document.body.classList.toggle("no-right", !state.panelShow.right);
   document.body.classList.toggle("no-bottom", !state.panelShow.bottom);
   document.body.classList.toggle("no-activity", !state.uiShow.activity);
   document.body.classList.toggle("no-status", !state.uiShow.status);
-  document.body.classList.toggle("chat-center", Boolean(dock) && state.chatCenter);
-  document.body.classList.toggle("chat-max", Boolean(dock) && state.chatMax && state.panelShow.right);
+  document.body.classList.toggle("chat-center", Boolean(state.chatCenter));
+  document.body.classList.toggle("chat-max", Boolean(state.chatMax));
   for (const name of ["left", "right", "bottom"]) {
     const button = $(`${name}PanelToggle`);
     if (!button) continue;
     button.setAttribute("aria-pressed", String(state.panelShow[name]));
     button.classList.toggle("active", state.panelShow[name]);
   }
-  if (dock) dock.classList.toggle("hidden", !state.panelShow.right);
   if ($("rightPanel")) $("rightPanel").classList.toggle("hidden", !state.panelShow.right);
   if ($("bottomPanel")) $("bottomPanel").classList.toggle("hidden", !state.panelShow.bottom);
-  const centerButton = $("aiDockCenter");
-  if (centerButton) {
-    const centered = Boolean(dock) && state.chatCenter;
-    centerButton.setAttribute("aria-pressed", String(centered));
-    centerButton.title = centered ? "Dock the thread on the right" : "Center the thread";
-    centerButton.setAttribute("aria-label", centerButton.title);
-  }
-  const maxButton = $("aiDockMax");
-  if (maxButton) {
-    const maximized = Boolean(dock) && state.chatMax;
-    maxButton.setAttribute("aria-pressed", String(maximized));
-    maxButton.title = maximized ? "Restore the assistant size" : "Full-screen assistant";
-    maxButton.setAttribute("aria-label", maxButton.title);
-  }
   syncLayoutControls();
 }
 
 function setPanel(name, on) {
   state.panelShow[name] = Boolean(on);
-  // Closing the assistant while centered would leave the editor hidden and the
-  // conversation gone; closing it returns to the editor instead.
-  if (name === "right" && !state.panelShow.right) state.chatCenter = false;
-  if (name === "right" && !state.panelShow.right) state.chatMax = false;
   saveLayout();
   applyPanels();
   if (name === "bottom" && state.panelShow.bottom) showTerminalPanel();
-  if (name === "right" && state.panelShow.right) refreshRightPanel();
+  if (name === "right" && state.panelShow.right) void refreshRightPanel();
 }
 
 function togglePanel(name) {
@@ -3944,7 +4339,6 @@ function togglePanel(name) {
 function setChatCenter(on) {
   if (on) state.chatMax = false;
   state.chatCenter = Boolean(on);
-  if (state.chatCenter) state.panelShow.right = true;
   saveLayout();
   applyPanels();
   if (state.chatCenter && $("prompt")) $("prompt").focus();
@@ -3952,7 +4346,6 @@ function setChatCenter(on) {
 
 function setChatMax(on) {
   state.chatMax = Boolean(on);
-  if (state.chatMax) state.panelShow.right = true;
   saveLayout();
   applyPanels();
   if (state.chatMax && $("prompt")) $("prompt").focus();
@@ -3966,9 +4359,9 @@ function toggleUi(name) {
 
 function resetLayout() {
   state.panelSize = {};
-  state.panelShow = { left: true, right: Boolean($("aiDock")), bottom: false };
+  state.panelShow = { left: true, right: true, bottom: false };
   state.uiShow = { activity: true, status: true };
-  state.chatCenter = true;
+  state.chatCenter = false;
   state.chatMax = false;
   try {
     localStorage.removeItem("freeai-panel-size");
@@ -3977,13 +4370,12 @@ function resetLayout() {
   writePanelVars();
   saveLayout();
   applyPanels();
+  void refreshRightPanel();
 }
 
 function startPanelDrag(event) {
   const side = event.currentTarget.dataset.drag;
   const start = side === "right" || side === "left" ? event.clientX : event.clientY;
-  // Let the assistant grow well past its old 640 px cap. The fixed ceiling was
-  // why a wide monitor could not give the thread more room by dragging.
   const max = side === "right"
     ? Math.max(PANEL_MAX.right, Math.min(1600, Math.round(window.innerWidth * 0.85)))
     : side === "left"
@@ -4019,24 +4411,39 @@ function startPanelDrag(event) {
   document.documentElement.addEventListener("pointercancel", onUp);
 }
 
-/* Right panel content: a glance at the router plus the last requests. Rendered
-   from the same /api/usage data the Usage page already loads. */
+/* Right panel content: workspace stats (/api/stats), active context, and recent activity (/api/usage). */
 let rightPanelTimer = null;
 
 async function refreshRightPanel() {
   if (!state.panelShow.right) return;
-  const result = await api("/api/usage");
-  if (!result.ok) return;
-  const summary = result.data.summary || {};
-  const rows = Array.isArray(result.data.requests) ? result.data.requests : [];
+  const activeConv = state.currentId ? state.conversations.find((c) => c.id === state.currentId) : null;
+  const projMatch = activeConv && activeConv.project_id
+    ? state.projects.find((p) => p.id === activeConv.project_id)
+    : state.activeProject;
+  if ($("rightCurrentProject")) $("rightCurrentProject").textContent = projMatch ? projMatch.name : "Independent";
+  if ($("rightFolder")) $("rightFolder").textContent = state.workspace ? (state.workspace.name || state.workspace.path) : "None open";
+  if ($("rightBudget")) $("rightBudget").textContent = state.contextBudget ? `${formatCount(state.contextBudget)} tok` : "—";
+
+  const [statsRes, usageRes] = await Promise.all([api("/api/stats"), api("/api/usage")]);
+  if (statsRes.ok && statsRes.data) {
+    const s = statsRes.data;
+    if ($("rightTotalChats")) $("rightTotalChats").textContent = String(s.total_chats ?? 0);
+    if ($("rightTotalProjects")) $("rightTotalProjects").textContent = String(s.total_projects ?? 0);
+    if ($("rightTotalThreads")) $("rightTotalThreads").textContent = String(s.total_threads ?? 0);
+    if ($("rightTotalArtifacts")) $("rightTotalArtifacts").textContent = String(s.total_artifacts ?? 0);
+  }
+  if (!usageRes.ok) return;
+  const summary = usageRes.data.summary || {};
+  const rows = Array.isArray(usageRes.data.requests) ? usageRes.data.requests : [];
   const lastOk = rows.find((row) => row.status === "ok");
-  $("rightModel").textContent = lastOk?.model || state.model || "—";
-  $("rightProvider").textContent = lastOk?.provider || "—";
-  $("rightRequests").textContent = String(summary.requests ?? "—");
-  $("rightTokens").textContent = formatCount(Number(summary.total_tokens) || 0);
+  if ($("rightModel")) $("rightModel").textContent = lastOk?.model || state.chatModel || state.model || "auto";
+  if ($("rightProvider")) $("rightProvider").textContent = lastOk?.provider || "—";
+  if ($("rightRequests")) $("rightRequests").textContent = String(summary.requests ?? 0);
+  if ($("rightTokens")) $("rightTokens").textContent = formatCount(Number(summary.total_tokens) || 0);
   const latency = Math.round(Number(summary.avg_latency_ms) || 0);
-  $("rightLatency").textContent = summary.requests ? `${latency} ms` : "—";
+  if ($("rightLatency")) $("rightLatency").textContent = summary.requests ? `${latency} ms` : "—";
   const box = $("rightRecent");
+  if (!box) return;
   box.replaceChildren();
   if (!rows.length) {
     const note = document.createElement("span");
@@ -4057,7 +4464,7 @@ async function refreshRightPanel() {
       box.appendChild(line);
     });
   }
-  }
+}
 
 function scheduleRightPanelTimer() {
   if (rightPanelTimer) clearInterval(rightPanelTimer);
@@ -4079,8 +4486,10 @@ function setSidebarMode(mode) {
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
   });
-  $("threadsPane").classList.toggle("hidden", mode !== "threads");
-  $("filesPane").classList.toggle("hidden", mode !== "files");
+  if ($("threadsPane")) $("threadsPane").classList.toggle("hidden", mode !== "threads");
+  if ($("filesPane") && typeof $("filesPane").closest === "function" && $("filesPane").closest("#sidebar")) {
+    $("filesPane").classList.toggle("hidden", mode !== "files");
+  }
   if ($("skillsPane")) $("skillsPane").classList.toggle("hidden", mode !== "skills");
   if ($("indexPane")) $("indexPane").classList.toggle("hidden", mode !== "index");
   if ($("memoryPane")) $("memoryPane").classList.toggle("hidden", mode !== "memory");
@@ -6083,10 +6492,14 @@ async function loadModels() {
 }
 
 function renderModelChipLabel() {
+  const value = state.chatModel || state.model || "auto";
   const chip = $("modelChip");
-  if (!chip) return;
-  chip.textContent = state.chatModel || state.model || "auto";
-  chip.title = state.chatModel || state.model || "auto";
+  if (chip) {
+    chip.textContent = value;
+    chip.title = value;
+  }
+  if ($("chatModelBadge")) $("chatModelBadge").textContent = value;
+  if ($("statusModel")) $("statusModel").textContent = value;
 }
 
 function toggleModelMenu(force) {
@@ -6679,6 +7092,17 @@ async function loadSettings() {
   $("maxConcurrentRuns").value = String(result.data.max_concurrent_runs || 2);
   $("commandPresets").value = formatCommandPresets(result.data.command_presets || []);
   $("languageServers").value = formatLanguageServers(result.data.language_servers || []);
+  const notifications = result.data.notifications || {};
+  if ($("notifyCompletions")) $("notifyCompletions").checked = notifications.desktop_alerts !== false && notifications.desktop_alerts !== undefined ? Boolean(notifications.desktop_alerts) : true;
+  if ($("notifyErrors")) $("notifyErrors").checked = notifications.stream_errors !== false;
+  if ($("notifyApprovals")) $("notifyApprovals").checked = notifications.workflow_notices !== false;
+  const account = result.data.account || {};
+  if ($("accountDisplayName")) $("accountDisplayName").value = account.display_name || "";
+  if ($("accountEmail")) $("accountEmail").value = account.email || "";
+  if ($("terminalDefaultShell")) $("terminalDefaultShell").value = result.data.terminal_shell || "";
+  if ($("terminalScrollback")) {
+    try { $("terminalScrollback").value = localStorage.getItem("freeai-terminal-scrollback") || "1500"; } catch { /* private mode */ }
+  }
   void loadThinkingLevels();
   $("searchApiKey").value = "";
   $("searchApiKey").placeholder = result.data.has_search_key ? "Saved key (leave blank to keep it)" : "Paste an Exa or Tavily key";
@@ -10850,7 +11274,23 @@ async function saveSettings(event) {
     max_concurrent_runs: Number($("maxConcurrentRuns").value) || 2,
     command_presets: parseCommandPresets($("commandPresets").value),
     language_servers: parseLanguageServers($("languageServers").value),
+    notifications: {
+      desktop_alerts: $("notifyCompletions") ? $("notifyCompletions").checked : true,
+      sound_on_complete: false,
+      stream_errors: $("notifyErrors") ? $("notifyErrors").checked : true,
+      workflow_notices: $("notifyApprovals") ? $("notifyApprovals").checked : true,
+    },
+    account: {
+      display_name: $("accountDisplayName") ? ($("accountDisplayName").value.trim() || "Workspace User") : "Workspace User",
+      email: $("accountEmail") ? $("accountEmail").value.trim() : "",
+      handle: "",
+      role: "Developer",
+    },
+    terminal_shell: $("terminalDefaultShell") ? $("terminalDefaultShell").value.trim() : "",
   };
+  if ($("terminalScrollback")) {
+    try { localStorage.setItem("freeai-terminal-scrollback", String($("terminalScrollback").value || "1500")); } catch { /* private mode */ }
+  }
   $("adaptiveTiersRow").classList.toggle("hidden", !$("adaptiveRouting").checked);
   const key = $("apiKey").value.trim();
   if (key) payload.api_key = key;
@@ -10869,7 +11309,7 @@ async function saveSettings(event) {
   }
   state.model = result.data.model || payload.model;
   state.contextBudget = Number(result.data.context_budget_tokens) || payload.context_budget_tokens;
-  $("modelChip").textContent = state.model;
+  renderModelChipLabel();
   updateContextMeter();
   $("apiKey").value = "";
   $("apiKey").placeholder = "Saved key (leave blank to keep it)";
@@ -10886,6 +11326,7 @@ async function saveSettings(event) {
   settingsNotice("Settings saved locally.", true);
   setConnection("ok", "Settings saved");
   void loadModels();
+  void refreshRightPanel();
   return true;
 }
 
@@ -11030,6 +11471,166 @@ async function renderWorkspaces() {
   });
 }
 
+/* Home workspace summary + quick navigation. */
+async function renderHome() {
+  const stats = await api("/api/stats");
+  if (stats.ok && stats.data) {
+    if ($("homeTotalChats")) $("homeTotalChats").textContent = String(stats.data.total_chats ?? 0);
+    if ($("homeTotalProjects")) $("homeTotalProjects").textContent = String(stats.data.total_projects ?? 0);
+    if ($("homeTotalThreads")) $("homeTotalThreads").textContent = String(stats.data.total_threads ?? 0);
+    if ($("homeTotalArtifacts")) $("homeTotalArtifacts").textContent = String(stats.data.total_artifacts ?? 0);
+  }
+  const projHost = $("homeRecentProjects");
+  if (projHost) {
+    projHost.replaceChildren();
+    const projects = (state.projects || []).filter((p) => !p.archived && !p.archived_at).slice(0, 5);
+    if (!projects.length) {
+      const note = document.createElement("p");
+      note.className = "empty-note";
+      note.textContent = "No projects yet. Create a project to organize threads and files.";
+      projHost.appendChild(note);
+    } else {
+      projects.forEach((proj) => {
+        const count = (state.conversations || []).filter((c) => c.project_id === proj.id && !c.archived).length;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "home-row";
+        row.innerHTML = `<span class="home-row-main"><strong></strong><small></small></span><span class="home-row-meta"></span>`;
+        row.querySelector("strong").textContent = proj.name;
+        row.querySelector("small").textContent = proj.folder_path || proj.folder || "No folder linked";
+        row.querySelector(".home-row-meta").textContent = `${count} thread${count === 1 ? "" : "s"}`;
+        row.addEventListener("click", () => void switchProject(proj.id));
+        projHost.appendChild(row);
+      });
+    }
+  }
+  const chatHost = $("homeRecentChats");
+  if (chatHost) {
+    chatHost.replaceChildren();
+    const chats = (state.conversations || []).filter((c) => !c.archived).slice(0, 6);
+    if (!chats.length) {
+      const note = document.createElement("p");
+      note.className = "empty-note";
+      note.textContent = "No conversations yet. Start a new chat or choose a quick prompt below.";
+      chatHost.appendChild(note);
+    } else {
+      chats.forEach((chat) => {
+        const proj = chat.project_id ? state.projects.find((p) => p.id === chat.project_id) : null;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "home-row";
+        row.innerHTML = `<span class="home-row-main"><strong></strong><small></small></span><span class="home-row-meta"></span>`;
+        row.querySelector("strong").textContent = chat.title || "New thread";
+        row.querySelector("small").textContent = proj ? proj.name : "Independent chat";
+        row.querySelector(".home-row-meta").textContent = relativeTime(chat.updated_at);
+        row.addEventListener("click", () => void openConversation(chat.id));
+        chatHost.appendChild(row);
+      });
+    }
+  }
+}
+
+function renderSettingsShortcuts() {
+  const body = $("settingsShortcutsRows");
+  if (!body) return;
+  body.replaceChildren();
+  shortcutRows().forEach((row) => {
+    const tr = document.createElement("tr");
+    const action = document.createElement("td");
+    action.textContent = row.label;
+    const keys = document.createElement("td");
+    keys.textContent = row.keys;
+    tr.append(action, keys);
+    body.appendChild(tr);
+  });
+}
+
+function renderSettingsProject() {
+  const select = $("settingsProjectSelect");
+  if (!select) return;
+  const activeProjects = (state.projects || []).filter((p) => !p.archived && !p.archived_at);
+  select.replaceChildren();
+  if (!activeProjects.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "No active projects";
+    select.appendChild(opt);
+  } else {
+    activeProjects.forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.name;
+      select.appendChild(opt);
+    });
+    if (state.activeProjectId && activeProjects.some((p) => p.id === state.activeProjectId)) {
+      select.value = state.activeProjectId;
+    }
+  }
+  const current = activeProjects.find((p) => p.id === select.value) || state.activeProject;
+  if ($("settingsProjectName")) $("settingsProjectName").value = current ? current.name : "";
+  if ($("settingsProjectFolder")) $("settingsProjectFolder").value = current ? (current.folder_path || current.folder || "") : (state.workspace ? state.workspace.path : "");
+}
+
+async function loadArchivedItems() {
+  const chatHost = $("archivedChatsList");
+  const projHost = $("archivedProjectsList");
+  if (chatHost) {
+    chatHost.replaceChildren();
+    const res = await api("/api/conversations?scope=all&archived=1");
+    const chats = res.ok && Array.isArray(res.data) ? res.data : [];
+    if (!chats.length) {
+      chatHost.appendChild(pageNote("No archived chats."));
+    } else {
+      chats.forEach((c) => {
+        const row = document.createElement("div");
+        row.className = "project-menu-item";
+        const main = document.createElement("span");
+        main.className = "project-menu-main";
+        const title = document.createElement("strong");
+        title.textContent = c.title || "Untitled";
+        const meta = document.createElement("small");
+        meta.textContent = relativeTime(c.updated_at) || "archived";
+        main.append(title, meta);
+        const actions = document.createElement("span");
+        actions.className = "project-menu-actions-row";
+        actions.append(
+          rowButton("Restore", () => void archiveConversation(c, false)),
+          rowButton("Delete", () => void deleteConversationById(c), "danger"),
+        );
+        row.append(main, actions);
+        chatHost.appendChild(row);
+      });
+    }
+  }
+  if (projHost) {
+    projHost.replaceChildren();
+    const archivedProjects = (state.projects || []).filter((p) => Boolean(p.archived || p.archived_at));
+    if (!archivedProjects.length) {
+      projHost.appendChild(pageNote("No archived projects."));
+    } else {
+      archivedProjects.forEach((p) => {
+        const row = document.createElement("div");
+        row.className = "project-menu-item";
+        const main = document.createElement("span");
+        main.className = "project-menu-main";
+        const title = document.createElement("strong");
+        title.textContent = p.name;
+        const meta = document.createElement("small");
+        meta.textContent = p.folder_path || p.folder || "No folder";
+        main.append(title, meta);
+        const actions = document.createElement("span");
+        actions.className = "project-menu-actions-row";
+        actions.append(
+          rowButton("Restore", () => void updateProject(p, { archived: false })),
+          rowButton("Delete", () => void deleteProject(p), "danger"),
+        );
+        row.append(main, actions);
+        projHost.appendChild(row);
+      });
+    }
+  }
+}
+
 /* A recent path comes from the filesystem, so it is assigned as text instead of
    interpolated into markup: a folder name is not an HTML fragment. */
 function recentFolderRow(path) {
@@ -11054,8 +11655,6 @@ function renderAgents() {
   host.replaceChildren();
   const usable = state.skills.filter((skill) => !skillError(skill) && skill.enabled !== false && skill.compatible !== false);
 
-  // Controls: search box + per-page count, above the list, survive page and
-  // query changes for this session via state.agentsQuery.
   if (state.agentsQuery == null) {
     let perPage = 10;
     try { perPage = Number(localStorage.getItem("freeai-agents-per-page")) || 10; } catch { /* private mode */ }
@@ -11074,7 +11673,6 @@ function renderAgents() {
       state.agentsQuery.query = search.value.trim().toLowerCase();
       state.agentsQuery.page = 1;
       renderAgents();
-      // Keep typing focus sticky despite the re-render.
       const next = host.querySelector(".agents-search");
       if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
     });
@@ -11154,8 +11752,6 @@ function renderAgents() {
         renderAgents();
         toast(state.activeSkillId ? `${skill.name || skill.id} attached to your next message.` : "Skill detached.");
         setView("chat");
-        // On narrow screens navigation closes the dock overlay; attaching an
-        // agent is an explicit request for the chat, so bring it back.
         if (typeof setPanel === "function") setPanel("right", true);
       },
     ));
@@ -11201,146 +11797,146 @@ function renderAgentsPager(pages, page, host) {
   return pager;
 }
 
-/* Integrations: live status of everything Studio talks to, one tester per card. */
-/* Each card: title, status note, then one or more actions (Test, Start, Stop). */
-function integrationCard(title, status, note, actions = []) {
-  const card = document.createElement("div");
-  card.className = "project-menu-item";
-  const main = document.createElement("span");
-  main.className = "project-menu-main";
-  const strong = document.createElement("strong");
-  strong.textContent = title;
-  main.appendChild(strong);
-  const small = document.createElement("small");
-  small.className = status === "ok" ? "ok" : "err";
-  small.textContent = note;
-  main.appendChild(small);
-  card.appendChild(main);
-  const row = document.createElement("span");
-  row.className = "project-menu-actions-row";
-  actions.forEach(([label, handler]) => row.appendChild(rowButton(label, handler)));
-  card.appendChild(row);
-  return card;
+/* Artifacts gallery: categorized workspace files + create/download/attach/delete. */
+const ARTIFACT_UI = { scope: "yours", type: "", view: "grid", files: [], shared: [] };
+
+const ARTIFACT_TYPE_LABELS = {
+  document: "Document",
+  code: "Code",
+  spreadsheet: "Spreadsheet",
+  presentation: "Presentation",
+  website: "Website",
+  design: "Design",
+  other: "Other",
+};
+
+function openNewArtifactModal() {
+  const modal = $("newArtifactModal");
+  if (!modal) return;
+  if ($("newArtifactPath")) $("newArtifactPath").value = "";
+  if ($("newArtifactContent")) $("newArtifactContent").value = "";
+  if ($("newArtifactMessage")) $("newArtifactMessage").className = "notice hidden";
+  showModal(modal);
+  setTimeout(() => { if ($("newArtifactPath")) $("newArtifactPath").focus(); }, 20);
 }
 
-function activeBackendName() {
-  const preset = presetForBaseUrl($("baseUrl").value.trim());
-  return preset ? preset.name : "Custom backend";
+async function saveNewArtifact() {
+  const pathVal = $("newArtifactPath") ? $("newArtifactPath").value.trim() : "";
+  const contentVal = $("newArtifactContent") ? $("newArtifactContent").value : "";
+  const msg = $("newArtifactMessage");
+  if (!pathVal) {
+    if (msg) { msg.textContent = "Enter a file path for the artifact."; msg.className = "notice err"; }
+    return;
+  }
+  const res = await api("/api/workspace/file", {
+    method: "POST",
+    body: JSON.stringify({ path: pathVal, content: contentVal }),
+  });
+  if (!res.ok) {
+    if (msg) { msg.textContent = res.data.error || "Could not save artifact."; msg.className = "notice err"; }
+    return;
+  }
+  hideModal($("newArtifactModal"));
+  toast(`Created artifact ${pathVal}`);
+  await renderArtifacts();
+  void refreshRightPanel();
 }
 
-async function loadIntegrations() {
-  const host = $("integrationInventoryList");
+function renderArtifactCards() {
+  const host = $("artifactsList");
   if (!host) return;
+  host.className = ARTIFACT_UI.view === "list" ? "artifacts-list" : "artifacts-grid";
   host.replaceChildren();
 
-  const router = await api("/api/router");
-  const reachable = router.ok && router.data.reachable;
-  const routerActions = [["Test", () => loadIntegrations()]];
-  if (!reachable && router.ok && router.data.compose_dir) {
-    routerActions.push(["Start", async () => {
-      const started = await api("/api/router/start", { method: "POST", body: "{}" });
-      toast(started.ok ? "Starting FreeLLMAPI…" : started.data.error || "Could not start.");
-      setTimeout(loadIntegrations, 2500);
-    }]);
-  }
-  host.appendChild(integrationCard(
-    `${activeBackendName()} (active backend)`,
-    reachable ? "ok" : "err",
-    reachable ? router.data.message || "reachable" : (router.ok ? router.data.message || "not running" : "status call failed"),
-    routerActions,
-  ));
+  const source = ARTIFACT_UI.scope === "shared" ? ARTIFACT_UI.shared : ARTIFACT_UI.files;
+  const query = normalizeSearch($("artifactSearch") ? $("artifactSearch").value : "");
+  const filtered = source.filter((file) => {
+    if (ARTIFACT_UI.type && (file.category || "other") !== ARTIFACT_UI.type) return false;
+    if (!query) return true;
+    return normalizeSearch(`${file.path} ${file.category || ""} ${file.ext || ""}`).includes(query);
+  });
 
-  const omni = await api("/api/omniroute");
-  const omniUp = omni.ok && omni.data.reachable;
-  const omniActions = [];
-  if (omni.ok && !omniUp) {
-    omniActions.push(["Start", async () => {
-      const started = await api("/api/omniroute/start", { method: "POST", body: "{}" });
-      toast(started.ok ? "Starting OmniRoute…" : started.data.error || "Could not start OmniRoute.");
-      setTimeout(loadIntegrations, 2500);
-    }]);
+  if (!filtered.length) {
+    if (ARTIFACT_UI.scope === "shared") {
+      host.appendChild(pageNote("No artifacts have been shared with you yet."));
+    } else if (source.length) {
+      host.appendChild(pageNote("No artifact matches the active filter or search."));
+    } else {
+      host.appendChild(pageNote("No artifacts found in the open workspace yet. Create one with New artifact."));
+    }
+    return;
   }
-  if (omni.ok && omni.data.owned_by_app) {
-    omniActions.push(["Stop", async () => {
-      const stopped = await api("/api/omniroute/stop", { method: "POST", body: "{}" });
-      toast(stopped.ok ? "Stopping OmniRoute…" : stopped.data.error || "Could not stop OmniRoute.");
-      setTimeout(loadIntegrations, 2500);
-    }]);
-  }
-  omniActions.push(["Test", () => loadIntegrations()]);
-  host.appendChild(integrationCard(
-    "OmniRoute",
-    omniUp ? "ok" : "err",
-    omni.ok ? omni.data.message || (omniUp ? "reachable" : "not running") : "status call failed",
-    omniActions,
-  ));
 
-  host.appendChild(integrationCard(
-    "Workspace filesystem",
-    state.workspace ? "ok" : "err",
-    state.workspace ? `open: ${state.workspace.path}` : "no folder open",
-    [["Test", () => toast(state.workspace ? `Workspace open at ${state.workspace.path}.` : "Open a folder from the Files page first.")]],
-  ));
-  const test = await api("/api/test", { method: "POST", body: "{}" });
-  host.appendChild(integrationCard(
-    "Chat completion round-trip",
-    test.ok && test.data.ok ? "ok" : "err",
-    test.ok && test.data.ok ? test.data.message || "round-trip succeeded" : test.data.error || "test failed",
-    [["Test", testConnection]],
-  ));
+  filtered.forEach((file) => {
+    const card = document.createElement("article");
+    card.className = "artifact-card";
+    const head = document.createElement("div");
+    head.className = "artifact-card-head";
+    head.innerHTML = icon("file");
+    const info = document.createElement("div");
+    info.className = "artifact-card-info";
+    const title = document.createElement("span");
+    title.className = "artifact-card-title";
+    title.textContent = file.path.split("/").pop() || file.path;
+    title.title = file.path;
+    const meta = document.createElement("span");
+    meta.className = "artifact-card-meta";
+    const catLabel = ARTIFACT_TYPE_LABELS[file.category || "other"] || "Other";
+    const when = file.modified_at ? relativeTime(file.modified_at) : "";
+    meta.textContent = [catLabel, file.path, formatBytes(file.size || 0), when].filter(Boolean).join(" · ");
+    info.append(title, meta);
+    head.appendChild(info);
+    card.appendChild(head);
+
+    const actions = document.createElement("div");
+    actions.className = "artifact-card-actions";
+    actions.appendChild(rowButton("Open", () => void openFile(file.path, { switchTo: true })));
+    actions.appendChild(rowButton("Attach", async () => {
+      const fRes = await api(`/api/workspace/file?path=${encodeURIComponent(file.path)}`);
+      if (!fRes.ok) { toast(fRes.data.error || "Could not read file."); return; }
+      state.chatContext = { path: file.path, content: fRes.data.content || "", scratch: false };
+      renderContextChip();
+      updateContextMeter();
+      setView("chat");
+      toast(`Attached ${file.path} to chat.`);
+    }));
+    actions.appendChild(rowButton("Copy path", () => copyText(file.path, "Path copied.")));
+    const dl = document.createElement("a");
+    dl.className = "tree-tool";
+    dl.textContent = "Download";
+    dl.href = `/api/workspace/download?path=${encodeURIComponent(file.path)}`;
+    dl.setAttribute("download", "");
+    actions.appendChild(dl);
+    actions.appendChild(rowButton("Delete", async () => {
+      if (!confirm(`Delete artifact "${file.path}" from workspace?`)) return;
+      const del = await api("/api/workspace/delete", { method: "POST", body: JSON.stringify({ path: file.path }) });
+      if (!del.ok) { toast(del.data.error || "Delete failed."); return; }
+      toast(`Deleted ${file.path}`);
+      await renderArtifacts();
+      void refreshRightPanel();
+    }, "danger"));
+    card.appendChild(actions);
+    host.appendChild(card);
+  });
 }
 
-/* Artifacts: flat file list of the open folder, grouped by extension. */
 async function renderArtifacts() {
   const host = $("artifactsList");
   if (!host) return;
-  host.replaceChildren();
   if (!state.workspace) {
-    host.appendChild(pageNote("Open a folder on the Files page to list its files here."));
+    host.className = "artifacts-list";
+    host.replaceChildren(pageNote("Open a workspace folder under Projects → Files to list and create artifacts."));
     return;
   }
   const result = await api("/api/workspace/files");
   if (!result.ok) {
-    host.appendChild(pageNote(result.data.error || "File listing failed."));
+    host.className = "artifacts-list";
+    host.replaceChildren(pageNote(result.data.error || "Artifact listing failed."));
     return;
   }
-  const groups = new Map();
-  (result.data.files || []).forEach((file) => {
-    const key = file.ext || "(no extension)";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(file);
-  });
-  if (!groups.size) {
-    host.appendChild(pageNote("No readable files in the open folder."));
-    return;
-  }
-  [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([ext, files]) => {
-    const row = document.createElement("div");
-    row.className = "project-menu-item";
-    const main = document.createElement("span");
-    main.className = "project-menu-main";
-    const strong = document.createElement("strong");
-    strong.textContent = ext;
-    main.appendChild(strong);
-    const small = document.createElement("small");
-    small.textContent = `${files.length} file${files.length === 1 ? "" : "s"}`;
-    main.appendChild(small);
-    row.appendChild(main);
-    files.forEach((file) => {
-      const openButton = document.createElement("button");
-      openButton.type = "button";
-      openButton.className = "tree-tool";
-      openButton.textContent = file.path;
-      openButton.title = `${file.path} (${file.size} bytes)`;
-      openButton.addEventListener("click", () => openFile(file.path, { switchTo: true }));
-      row.appendChild(openButton);
-    });
-    host.appendChild(row);
-  });
-  if (result.data.truncated) {
-    const note = pageNote("Listing was cut at the entry limit — use the Files tree for the full picture.");
-    host.appendChild(note);
-  }
+  ARTIFACT_UI.files = Array.isArray(result.data.files) ? result.data.files : [];
+  ARTIFACT_UI.shared = Array.isArray(result.data.shared) ? result.data.shared : [];
+  renderArtifactCards();
 }
 
 /* Automation: CRUD on saved workflows plus a one-button run that loads the
@@ -12152,10 +12748,11 @@ async function loadUsage() {
   $("statLatency").textContent = summary.avg_latency_ms
     ? `${Math.round(summary.avg_latency_ms)} ms`
     : "—";
-  // Spend is a floor, not a total: requests whose provider published no price
-  // are counted next to it rather than silently costing zero.
   const cost = result.data.cost || {};
   $("statSpend").textContent = cost.usd_24h == null ? "—" : `$${Number(cost.usd_24h).toFixed(4)}`;
+  if ($("settingsStatRequests")) $("settingsStatRequests").textContent = String(summary.requests || 0);
+  if ($("settingsStatTokens")) $("settingsStatTokens").textContent = Number(summary.total_tokens || 0).toLocaleString();
+  if ($("settingsStatSpend")) $("settingsStatSpend").textContent = cost.usd_24h == null ? "—" : `$${Number(cost.usd_24h).toFixed(4)}`;
   const budget = Number(cost.budget_usd) || 0;
   const spendParts = [budget > 0 ? `of $${budget.toFixed(2)} budget` : "no budget set"];
   if (cost.unpriced_24h) spendParts.push(`${cost.unpriced_24h} unpriced`);
@@ -13143,8 +13740,8 @@ function renderConsoleModels() {
         return;
       }
       state.model = name;
-      $("model").value = name;
-      $("modelChip").textContent = name;
+      if ($("model")) $("model").value = name;
+      renderModelChipLabel();
       toast(`${name} is now the default model.`);
       renderConsoleModels();
     });
@@ -13304,65 +13901,209 @@ async function loadConsoleBudget() {
 /* ------------------------------------------------------------------ */
 
 function bindEvents() {
-  $("modeThreads").addEventListener("click", () => setSidebarMode("threads"));
-  $("modeFiles").addEventListener("click", () => setSidebarMode("files"));
-  $("modeSkills").addEventListener("click", () => { setSidebarMode("skills"); loadSkills(); });
+  if ($("modeThreads")) $("modeThreads").addEventListener("click", () => setSidebarMode("threads"));
+  if ($("modeFiles")) $("modeFiles").addEventListener("click", () => setSidebarMode("files"));
+  if ($("modeSkills")) $("modeSkills").addEventListener("click", () => { setSidebarMode("skills"); loadSkills(); });
   if ($("modeMemory")) $("modeMemory").addEventListener("click", () => { setSidebarMode("memory"); loadMemory(); });
   if ($("modeIndex")) $("modeIndex").addEventListener("click", () => { setSidebarMode("index"); loadIndex(); });
-  $("newChat").addEventListener("click", newConversation);
-  $("newChatTop").addEventListener("click", newConversation);
-  // Thread pane scope: flip between this-project threads and all-project recents.
-  $("threadScopeBtn").addEventListener("click", async () => {
-    state.threadScope = state.threadScope === "all" ? "project" : "all";
-    try { localStorage.setItem("freeai-thread-scope", state.threadScope); } catch { /* private mode */ }
-    await loadConversations();
-  });
+  if ($("newChat")) $("newChat").addEventListener("click", () => void newConversation());
+  if ($("newChatTop")) $("newChatTop").addEventListener("click", () => void newConversation());
+  if ($("sidebarNewProject")) $("sidebarNewProject").addEventListener("click", () => void createProject());
+  if ($("homeNewChat")) $("homeNewChat").addEventListener("click", () => void newConversation());
+  if ($("homeNewProject")) $("homeNewProject").addEventListener("click", () => void createProject());
+  if ($("homeOpenFolder")) $("homeOpenFolder").addEventListener("click", openFolderDialog);
+  if ($("homeBrowseArtifacts")) $("homeBrowseArtifacts").addEventListener("click", () => setView("artifacts"));
+  if ($("homeConnectIntegration")) $("homeConnectIntegration").addEventListener("click", () => setView("integrations"));
+  if ($("homeViewAllProjects")) $("homeViewAllProjects").addEventListener("click", () => setView("workspaces"));
+  if ($("homeViewAllChats")) $("homeViewAllChats").addEventListener("click", () => setView("chat"));
+  if ($("projectsCreateBtn")) $("projectsCreateBtn").addEventListener("click", () => void createProject());
+  if ($("projectsOpenFolderBtn")) $("projectsOpenFolderBtn").addEventListener("click", openFolderDialog);
+  if ($("projectsRunsBtn")) $("projectsRunsBtn").addEventListener("click", () => setView("runs"));
+
+  /* Chat header actions */
+  if ($("chatTitleInput")) {
+    const commitChatTitle = async () => {
+      const next = $("chatTitleInput").value.trim();
+      if (!next || next === state.currentTitle) {
+        $("chatTitleInput").value = state.currentTitle || "New chat";
+        return;
+      }
+      state.currentTitle = next;
+      if (state.currentId) {
+        const res = await api(`/api/conversations/${encodeURIComponent(state.currentId)}/update`, {
+          method: "POST",
+          body: JSON.stringify({ title: next }),
+        });
+        if (res.ok) await loadConversations();
+      }
+      renderTabs();
+    };
+    $("chatTitleInput").addEventListener("blur", () => void commitChatTitle());
+    $("chatTitleInput").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); $("chatTitleInput").blur(); }
+      if (event.key === "Escape") { $("chatTitleInput").value = state.currentTitle || "New chat"; $("chatTitleInput").blur(); }
+    });
+  }
+  if ($("chatProjectSelect")) {
+    $("chatProjectSelect").addEventListener("change", async () => {
+      const pid = $("chatProjectSelect").value || null;
+      if (state.currentId) {
+        await moveConversationToProject(state.currentId, pid);
+      } else if (pid) {
+        await switchProject(pid);
+      }
+    });
+  }
+  if ($("chatFilesBtn")) {
+    $("chatFilesBtn").addEventListener("click", () => {
+      setView("workspaces");
+      if (typeof window.selectProjectTool === "function") window.selectProjectTool("files");
+    });
+  }
+  if ($("chatTerminalBtn")) $("chatTerminalBtn").addEventListener("click", () => togglePanel("bottom"));
+  if ($("chatActionsBtn")) {
+    $("chatActionsBtn").addEventListener("click", (event) => {
+      event.stopPropagation();
+      const conv = state.currentId ? state.conversations.find((c) => c.id === state.currentId) : null;
+      if (!conv) {
+        showInlineContextMenu($("chatActionsBtn"), [{ title: "New chat", run: () => void newConversation() }]);
+        return;
+      }
+      showInlineContextMenu($("chatActionsBtn"), threadActionItems(conv));
+    });
+  }
+
+  /* Artifacts workspace events */
+  if ($("artifactCreateBtn")) $("artifactCreateBtn").addEventListener("click", openNewArtifactModal);
+  if ($("artifactRefreshBtn")) $("artifactRefreshBtn").addEventListener("click", () => void renderArtifacts());
+  if ($("artifactsTabs")) {
+    $("artifactsTabs").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-artifact-scope]");
+      if (!btn) return;
+      ARTIFACT_UI.scope = btn.dataset.artifactScope || "yours";
+      $("artifactsTabs").querySelectorAll("[data-artifact-scope]").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderArtifactCards();
+    });
+  }
+  if ($("artifactTypeTabs")) {
+    $("artifactTypeTabs").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-artifact-type]");
+      if (!btn) return;
+      ARTIFACT_UI.type = btn.dataset.artifactType || "";
+      $("artifactTypeTabs").querySelectorAll("[data-artifact-type]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderArtifactCards();
+    });
+  }
+  if ($("artifactSearch")) $("artifactSearch").addEventListener("input", renderArtifactCards);
+  if ($("artifactsViewGrid")) {
+    $("artifactsViewGrid").addEventListener("click", () => {
+      ARTIFACT_UI.view = "grid";
+      $("artifactsViewGrid").classList.add("active");
+      $("artifactsViewGrid").setAttribute("aria-pressed", "true");
+      if ($("artifactsViewList")) {
+        $("artifactsViewList").classList.remove("active");
+        $("artifactsViewList").setAttribute("aria-pressed", "false");
+      }
+      renderArtifactCards();
+    });
+  }
+  if ($("artifactsViewList")) {
+    $("artifactsViewList").addEventListener("click", () => {
+      ARTIFACT_UI.view = "list";
+      $("artifactsViewList").classList.add("active");
+      $("artifactsViewList").setAttribute("aria-pressed", "true");
+      if ($("artifactsViewGrid")) {
+        $("artifactsViewGrid").classList.remove("active");
+        $("artifactsViewGrid").setAttribute("aria-pressed", "false");
+      }
+      renderArtifactCards();
+    });
+  }
+  if ($("newArtifactClose")) $("newArtifactClose").addEventListener("click", () => hideModal($("newArtifactModal")));
+  if ($("newArtifactCancel")) $("newArtifactCancel").addEventListener("click", () => hideModal($("newArtifactModal")));
+  if ($("newArtifactSave")) $("newArtifactSave").addEventListener("click", () => void saveNewArtifact());
+  if ($("newArtifactKind")) {
+    $("newArtifactKind").addEventListener("change", () => {
+      const pathInput = $("newArtifactPath");
+      if (!pathInput || pathInput.value.trim()) return;
+      const defaults = {
+        document: "docs/notes.md",
+        code: "src/module.ts",
+        spreadsheet: "data/metrics.csv",
+        presentation: "docs/slides.md",
+        website: "web/index.html",
+        design: "assets/diagram.svg",
+      };
+      pathInput.placeholder = defaults[$("newArtifactKind").value] || "artifact.md";
+    });
+  }
+
+  if ($("threadScopeBtn")) {
+    $("threadScopeBtn").addEventListener("click", async () => {
+      state.threadScope = state.threadScope === "all" ? "project" : "all";
+      try { localStorage.setItem("freeai-thread-scope", state.threadScope); } catch { /* private mode */ }
+      await loadConversations();
+    });
+  }
   if ($("threadFilter")) {
     $("threadFilter").addEventListener("input", renderConversations);
-    // Escape clears the filter without leaving the keyboard behind.
     $("threadFilter").addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       $("threadFilter").value = "";
       renderConversations();
     });
   }
-  $("projectSwitcher").addEventListener("click", (event) => {
-    event.stopPropagation();
-    if ($("projectMenu").classList.contains("hidden")) openProjectMenu();
-    else closeProjectMenu();
-  });
-  $("projectNew").addEventListener("click", () => {
-    closeProjectMenu();
-    createProject();
-  });
-  $("skillsOpenFolder").addEventListener("click", () => setView("skills"));
-  $("skillBack").addEventListener("click", () => {
-    state.openSkillId = null;
-    renderSkills();
-  });
+  if ($("projectSwitcher")) {
+    $("projectSwitcher").addEventListener("click", (event) => {
+      event.stopPropagation();
+      if ($("projectMenu") && $("projectMenu").classList.contains("hidden")) openProjectMenu();
+      else closeProjectMenu();
+    });
+  }
+  if ($("projectNew")) {
+    $("projectNew").addEventListener("click", () => {
+      closeProjectMenu();
+      createProject();
+    });
+  }
+  if ($("skillsOpenFolder")) $("skillsOpenFolder").addEventListener("click", () => setView("skills"));
+  if ($("skillBack")) {
+    $("skillBack").addEventListener("click", () => {
+      state.openSkillId = null;
+      renderSkills();
+    });
+  }
   document.addEventListener("click", (event) => {
-    // Close the project menu on any outside click (the switcher stops its own).
-    if (!$("projectMenu").classList.contains("hidden") && !$("projectMenu").contains(event.target)) {
+    const pm = $("projectMenu");
+    if (pm && !pm.classList.contains("hidden") && !pm.contains(event.target)) {
       closeProjectMenu();
     }
   });
-  $("usageBtn").addEventListener("click", () => setView("usage"));
-  $("settingsBtn").addEventListener("click", () => setView("settings"));
-  $("refreshUsage").addEventListener("click", loadUsage);
-  $("usageApply").addEventListener("click", () => { usageFiltersFromInputs(); state.usageQuery.page = 1; loadUsage(); });
+  if ($("usageBtn")) $("usageBtn").addEventListener("click", () => setView("usage"));
+  if ($("settingsBtn")) $("settingsBtn").addEventListener("click", () => setView("settings"));
+  if ($("refreshUsage")) $("refreshUsage").addEventListener("click", loadUsage);
+  if ($("usageApply")) $("usageApply").addEventListener("click", () => { usageFiltersFromInputs(); state.usageQuery.page = 1; loadUsage(); });
   for (const input of ["usageModelFilter", "usageProviderFilter", "usageFrom", "usageTo"]) {
-    $(input).addEventListener("keydown", (event) => {
-      if (event.key === "Enter") { usageFiltersFromInputs(); state.usageQuery.page = 1; loadUsage(); }
+    if ($(input)) {
+      $(input).addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { usageFiltersFromInputs(); state.usageQuery.page = 1; loadUsage(); }
+      });
+    }
+  }
+  if ($("usageReset")) {
+    $("usageReset").addEventListener("click", () => {
+      if ($("usageModelFilter")) $("usageModelFilter").value = "";
+      if ($("usageProviderFilter")) $("usageProviderFilter").value = "";
+      if ($("usageFrom")) $("usageFrom").value = "";
+      if ($("usageTo")) $("usageTo").value = "";
+      state.usageQuery = { page: 1, sort: "created_at", dir: "desc", model: "", provider: "", from: "", to: "" };
+      loadUsage();
     });
   }
-  $("usageReset").addEventListener("click", () => {
-    $("usageModelFilter").value = "";
-    $("usageProviderFilter").value = "";
-    $("usageFrom").value = "";
-    $("usageTo").value = "";
-    state.usageQuery = { page: 1, sort: "created_at", dir: "desc", model: "", provider: "", from: "", to: "" };
-    loadUsage();
-  });
   document.querySelectorAll("#usageHead th[data-sort]").forEach((th) => {
     th.addEventListener("click", () => {
       const key = th.dataset.sort;
@@ -13374,19 +14115,22 @@ function bindEvents() {
     });
   });
 
-  $("sidebarToggle").addEventListener("click", () => {
-    const open = document.body.classList.toggle("nav-open");
-    $("scrim").classList.toggle("hidden", !open);
-  });
+  if ($("sidebarToggle")) {
+    $("sidebarToggle").addEventListener("click", () => {
+      const open = document.body.classList.toggle("nav-open");
+      $("scrim").classList.toggle("hidden", !open);
+    });
+  }
 
   /* ---- panels: left / right / bottom ------------------------------ */
   /* Sizes and visibility live in localStorage with the same pattern as the
      theme, and drive :root custom properties — no re-render involved. */
   state.panelSize = JSON.parse(localStorage.getItem("freeai-panel-size") || "{}") || {};
   const storedPanelShow = JSON.parse(localStorage.getItem("freeai-panel-show") || "{}") || {};
-  // No dock exists yet (ide.js builds it), so this is the legacy default; the IDE
-  // shell recomputes it with hasDock once the dock is in place.
-  state.panelShow = defaultPanelShow(storedPanelShow, Boolean(document.getElementById("aiDock")));
+  const isWideViewport = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? !window.matchMedia("(max-width: 1100px)").matches
+    : true;
+  state.panelShow = defaultPanelShow(storedPanelShow, isWideViewport);
   state.uiShow = loadUiShow();
   state.chatCenter = loadChatCenter(storedPanelShow);
   state.chatMax = loadChatMax();
@@ -13807,22 +14551,23 @@ function bindEvents() {
     loadWorkflows();
   });
 
-  $("baseUrl").addEventListener("input", markActivePreset);
-  $("settingsForm").addEventListener("submit", saveSettings);
-  $("forgetApiKey").addEventListener("click", () => forgetSavedKey("api_key", $("forgetApiKey"), $("keyStatus")));
-  $("forgetOpenaiKey").addEventListener("click", () => forgetSavedKey("openai_api_key", $("forgetOpenaiKey"), $("openaiKeyStatus")));
-  $("forgetSearchKey").addEventListener("click", () => forgetSavedKey("search_api_key", $("forgetSearchKey"), $("searchKeyStatus")));
-  $("testConnection").addEventListener("click", testConnection);
+  if ($("baseUrl")) $("baseUrl").addEventListener("input", markActivePreset);
+  if ($("settingsForm")) $("settingsForm").addEventListener("submit", saveSettings);
+  if ($("forgetApiKey")) $("forgetApiKey").addEventListener("click", () => forgetSavedKey("api_key", $("forgetApiKey"), $("keyStatus")));
+  if ($("forgetOpenaiKey")) $("forgetOpenaiKey").addEventListener("click", () => forgetSavedKey("openai_api_key", $("forgetOpenaiKey"), $("openaiKeyStatus")));
+  if ($("forgetSearchKey")) $("forgetSearchKey").addEventListener("click", () => forgetSavedKey("search_api_key", $("forgetSearchKey"), $("searchKeyStatus")));
+  if ($("testConnection")) $("testConnection").addEventListener("click", testConnection);
   wireProviders();
-  $("openProviderDashboardSettings").addEventListener("click", openProviderDashboard);
-  $("adaptiveRouting").addEventListener("change", () => {
-    $("adaptiveTiersRow").classList.toggle("hidden", !$("adaptiveRouting").checked);
-  });
+  if ($("openProviderDashboardSettings")) $("openProviderDashboardSettings").addEventListener("click", openProviderDashboard);
+  if ($("adaptiveRouting")) {
+    $("adaptiveRouting").addEventListener("change", () => {
+      $("adaptiveTiersRow").classList.toggle("hidden", !$("adaptiveRouting").checked);
+    });
+  }
 
-  $("routerBtn").addEventListener("click", () => setView("router"));
+  if ($("routerBtn")) $("routerBtn").addEventListener("click", () => setView("router"));
   [["workspacesBtn", "workspaces"], ["agentsBtn", "agents"], ["integrationsBtn", "integrations"], ["artifactsBtn", "artifacts"], ["automationBtn", "automation"], ["localBtn", "local"], ["runsBtn", "runs"], ["engineeringBtn", "engineering"], ["improveBtn", "improve"], ["qualityBtn", "quality"], ["devopsBtn", "devops"], ["collabBtn", "collab"], ["securityBtn", "security"], ["knowledgeBtn", "knowledge"], ["marketplaceBtn", "marketplace"], ["performanceBtn", "performance"]].forEach(([id, view]) => {
-
-    $(id).addEventListener("click", () => setView(view));
+    if ($(id)) $(id).addEventListener("click", () => setView(view));
   });
   $("perfRefresh").addEventListener("click", () => void loadPerformance());
   $("perfSample").addEventListener("click", async () => { await api("/api/performance/sample", { method: "POST", body: "{}" }); await loadPerformance(); });
@@ -15767,22 +16512,25 @@ function executeCommand(id) {
 }
 
 function focusConversationSearch() {
-  setView("chat");
   setSidebarMode("threads");
+  if (state.panelShow && !state.panelShow.left) setPanel("left", true);
   const field = $("threadFilter");
-  field.focus();
-  if (field.select) field.select();
+  if (field) {
+    field.focus();
+    if (field.select) field.select();
+  }
 }
 
 function openSettingsSection(name) {
+  const resolved = resolveSettingsSection(name);
   setView("settings");
-  setSettingsSection(name);
+  setSettingsSection(resolved);
   const search = $("settingsSearch");
   if (search) {
     search.value = "";
     filterSettingsNav("");
   }
-  const nav = document.querySelector(`button[data-settings-section="${name}"]`);
+  const nav = document.querySelector(`button[data-settings-section="${resolved}"]`);
   if (nav && nav.focus) nav.focus();
 }
 
@@ -16218,13 +16966,57 @@ function startCatalogIntegration(entry) {
   integrationFormNotice("Fill in the endpoint and credential, then add the connector.");
 }
 
+function syncIntegrationCatTabs() {
+  const host = $("integrationCatTabs");
+  if (!host) return;
+  const val = $("integrationCategory") ? $("integrationCategory").value : "";
+  host.querySelectorAll("[data-int-cat]").forEach((btn) => {
+    btn.classList.toggle("active", (btn.dataset.intCat || "") === val);
+  });
+}
+
+function integrationMatchesCategory(row, category) {
+  if (!category) return true;
+  const cat = String(row.category || "").toLowerCase();
+  const kind = String(row.kind || "").toLowerCase();
+  if (category === "popular") {
+    return ["ai_provider", "local_model", "mcp", "git_local", "github", "gitlab", "rest", "webhook"].includes(kind);
+  }
+  if (category === "developer") {
+    return cat.includes("source") || cat.includes("tool") || cat.includes("editor") || ["git_local", "github", "gitlab", "bitbucket", "mcp", "extension"].includes(kind);
+  }
+  if (category === "communication") {
+    return cat.includes("event") || cat.includes("api") || ["webhook", "rest"].includes(kind);
+  }
+  if (category === "documents") {
+    return cat.includes("data") || cat.includes("doc") || ["sqlite", "workspace"].includes(kind);
+  }
+  if (category === "ai") {
+    return cat.includes("ai") || cat.includes("model") || ["ai_provider", "local_model"].includes(kind);
+  }
+  return cat === category;
+}
+
 function renderIntegrations() {
   const host = $("integrationInventoryList");
   if (!host) return;
   const query = normalizeSearch($("integrationSearch") ? $("integrationSearch").value : "");
   const category = $("integrationCategory") ? $("integrationCategory").value : "";
+  syncIntegrationCatTabs();
+
+  const connectedHost = $("integrationConnectedList");
+  const connectedSection = $("integrationConnectedSection");
+  const connectedRows = INTEGRATION_ROWS.filter((row) =>
+    (row.status === "connected" || row.status === "installed") && integrationMatchesCategory(row, category)
+  );
+  if (connectedHost && connectedSection) {
+    connectedHost.replaceChildren();
+    connectedSection.classList.toggle("hidden", connectedRows.length === 0);
+    connectedRows.forEach((row) => connectedHost.appendChild(integrationCard(row)));
+  }
+
   const rows = INTEGRATION_ROWS.filter((row) => {
-    if (category && row.category !== category) return false;
+    if (!integrationMatchesCategory(row, category)) return false;
     if (!query) return true;
     const haystack = [row.name, row.id, row.kind, row.kind_label, row.category, row.status, row.status_detail, ...(row.capabilities || [])].join(" ");
     return normalizeSearch(haystack).includes(query);
@@ -16241,9 +17033,7 @@ function renderIntegrations() {
 }
 
 function renderIntegrationSummary(summary) {
-  const host = $("integrationSummary");
-  if (!host) return;
-  host.replaceChildren();
+  const targets = [$("integrationSummary"), $("settingsIntegrationSummary")].filter(Boolean);
   const entries = [
     ["Total", summary.total],
     ["Connected", summary.connected],
@@ -16251,15 +17041,18 @@ function renderIntegrationSummary(summary) {
     ["Needs auth", summary.auth_required],
     ["Failed", summary.failed],
   ];
-  entries.forEach(([label, value]) => {
-    const card = document.createElement("div");
-    card.className = "stat-card";
-    const name = document.createElement("span");
-    name.textContent = label;
-    const count = document.createElement("strong");
-    count.textContent = String(value == null ? 0 : value);
-    card.append(name, count);
-    host.appendChild(card);
+  targets.forEach((host) => {
+    host.replaceChildren();
+    entries.forEach(([label, value]) => {
+      const card = document.createElement("div");
+      card.className = "stat-card";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const count = document.createElement("strong");
+      count.textContent = String(value == null ? 0 : value);
+      card.append(name, count);
+      host.appendChild(card);
+    });
   });
 }
 
@@ -16503,16 +17296,16 @@ async function loadIntegrationLogs(id = "") {
   applyAccent(localStorage.getItem("freeai-accent") || "classic");
   setupSettingsNav();
   renderAccentPicker();
-  setSettingsSection(localStorage.getItem("freeai-settings-section") || "connection");
+  setSettingsSection(localStorage.getItem("freeai-settings-section") || "general");
   void loadCapabilities();
   bindEvents();
   setupUxShell();
   setupLocalControls();
-  $("runsForm").addEventListener("submit", submitRun);
-  $("emergencyStopBtn").addEventListener("click", emergencyStopAll);
+  if ($("runsForm")) $("runsForm").addEventListener("submit", submitRun);
+  if ($("emergencyStopBtn")) $("emergencyStopBtn").addEventListener("click", emergencyStopAll);
   setSidebarMode("threads");
-  setView("chat");
-  autoGrow($("prompt"));
+  setView("home");
+  if ($("prompt")) autoGrow($("prompt"));
   renderTabs();
   renderContextChip();
   renderSkillChip();
@@ -16524,15 +17317,14 @@ async function loadIntegrationLogs(id = "") {
   await Promise.all([loadSkills(), loadCrewTemplates()]);
   probeRouter();
   setupMirroring();
-  // Reopen the thread the user was reading; a first visit (or a thread deleted
-  // since) falls back to the newest, which is what this always did.
   const restore = threadToRestore(state.conversations);
   if (restore) {
     await openConversation(restore);
-  } else if (state.conversations.length) {
-    await openConversation(state.conversations[0].id);
+  } else {
+    syncChatHeader();
+    await renderHome();
   }
-  if (state.workspace) setSidebarMode("files");
+  void refreshRightPanel();
   setupTerminal();
   setupSecurityControls();
   if (state.panelShow.bottom) showTerminalPanel();

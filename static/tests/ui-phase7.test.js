@@ -117,11 +117,11 @@ test("the theme writer updates the document and persists the choice", () => {
   );
 });
 
-test("a phone-width dock leaves the activity rail uncovered", () => {
+test("a phone-width overlay leaves the activity rail uncovered", () => {
   const start = ideCss.indexOf("@media (max-width: 480px)");
-  assert.ok(start >= 0, "the phone dock rule is missing");
+  assert.ok(start >= 0, "the phone overlay rule is missing");
   const block = ideCss.slice(start, ideCss.indexOf("}", start) + 1);
-  assert.match(block, /\.app > \.ai-dock\s*\{[^}]*width:\s*calc\(100vw - var\(--activity-w\)\)/);
+  assert.match(block, /\.app > \.right-panel\s*\{[^}]*width:\s*calc\(100vw - var\(--activity-w\)\)/);
 });
 
 test("streaming status and the thread filter expose accessible semantics", () => {
@@ -131,29 +131,18 @@ test("streaming status and the thread filter expose accessible semantics", () =>
   assert.match(html, /id="threadFilter"[^>]*type="search"/);
 });
 
-test("navigation wires the workbench to the visible view", () => {
-  // The harness keeps `window` separate from the vm global, so ide.js's
-  // `window.setView` wrapper cannot be invoked there the way a browser does.
-  // The behavior is exercised in the browser audit; here the contract is that
-  // both the first paint and later navigation use the same visibility rule.
+test("navigation wires Home as the primary startup destination", () => {
   const ideJs = read("ide.js");
-  assert.match(
-    ideJs,
-    /workbench\.classList\.toggle\("hidden", editorVisible \|\| pageVisible\)/,
-    "the first paint applies the visibility rule"
-  );
-  assert.match(
-    ideJs,
-    /\$\("workbenchEmpty"\)\.classList\.toggle\("hidden", editorVisible \|\| pageVisible\)/,
-    "later setView calls apply the same rule"
-  );
+  assert.match(ideJs, /activity:\s*"home"/, "IDE starts on the home activity");
+  assert.match(ideJs, /VIEW_TO_ACTIVITY\[view\] \|\| "home"/, "setView synchronizes the active rail button");
+  assert.match(html, /id="homeView"[^>]*class="view[^"]*"/, "the Home view exists in index.html");
 });
 
-test("the workbench home exists and is visible at startup", () => {
+test("the Home view exists and boots active in the IDE shell", () => {
   const context = loadIde(loadApp());
-  const visible = evaluate(
+  const homeActive = evaluate(
     context,
-    `!!document.getElementById("workbenchEmpty") && !document.getElementById("workbenchEmpty").classList.contains("hidden")`
+    `Boolean(document.getElementById("homeView")) && state.view === "home"`
   );
-  assert.equal(visible, true, "a blank main column is not an acceptable first screen");
+  assert.equal(homeActive, true, "a blank main column is not an acceptable first screen");
 });

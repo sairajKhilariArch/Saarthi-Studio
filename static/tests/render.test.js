@@ -188,16 +188,15 @@ test("ide.js builds its chrome on top of app.js without throwing", () => {
   assert.ok(ui.created.length > createdBefore, "the IDE shell created elements");
   assert.equal(typeof ui.window.api, "function", "it wrapped the app's api");
 
-  const workbench = ui.created.find((node) => hasClass(node, "workbench-empty"));
-  assert.ok(workbench, "the empty-workbench pane exists");
-  assert.ok(String(workbench.innerHTML).includes("No file open"), workbench.innerHTML);
-  assert.ok(
-    walk(ui.document.querySelector(".main")).some((node) => node === workbench),
-    "the workbench is inside the main pane",
-  );
+  const activityBar = ui.created.find((node) => node.id === "activityBar");
+  assert.ok(activityBar, "the activity bar exists");
+  assert.equal(activityBar.children.length, 6, "activity bar exposes exactly 6 primary destinations");
+  assert.ok(ui.created.some((node) => node.id === "searchPane"), "search pane is mounted");
+  assert.ok(ui.created.some((node) => node.id === "scmPane"), "source control pane is mounted");
+  assert.ok(ui.created.some((node) => node.id === "bottomTabs"), "bottom tabs are built");
 
   // The shell is chrome, not one pane: a real boot builds many elements rather
-  // than the single workbench the assertion above already covers.
+  // than a single widget.
   assert.ok(
     ui.created.length - createdBefore >= 10,
     `the shell built ${ui.created.length - createdBefore} elements`,

@@ -10,11 +10,10 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const LEGACY_PANES = ["threads", "files", "skills"];
 
   const IDE = {
-    activity: "explorer",
-    pane: "threads",
+    activity: "home",
+    projectTool: "overview",
     bottomTab: "terminal",
     problems: [],
     output: [],
@@ -66,13 +65,6 @@
     return `<svg class="icon${cls ? " " + cls : ""}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   }
 
-  function escapeHtml(value) {
-    return String(value == null ? "" : value)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  /* The sprite has no git glyph; add one so the activity bar stays consistent. */
   function injectBranchSymbol() {
     if ($("i-branch")) return;
     const sprite = document.querySelector(".icon-sprite");
@@ -85,18 +77,52 @@
   }
 
   const ACTIVITIES = [
-    { id: "explorer", icon: "folder", label: "Explorer", pane: "files" },
-    { id: "search", icon: "search", label: "Search", pane: "search" },
-    { id: "scm", icon: "branch", label: "Source control", pane: "scm", feature: "git" },
-    { id: "run", icon: "play", label: "Run and task history", view: "runs" },
-    { id: "modules", icon: "cube", label: "Modules and connections", view: "integrations" },
-    { id: "agents", icon: "user", label: "Agents", view: "agents" },
-    { id: "missions", icon: "spark", label: "Mission control", view: "missions" },
-    { id: "skills", icon: "spark", label: "Skills", view: "skills" },
-    { id: "plugins", icon: "cube", label: "Plugins", view: "plugins" },
-    { id: "projects", icon: "layers", label: "Projects and workspaces", view: "workspaces" },
+    { id: "home", icon: "home", label: "Home", view: "home" },
+    { id: "chats", icon: "chat", label: "Chats", view: "chat" },
+    { id: "projects", icon: "folder", label: "Projects", view: "workspaces" },
+    { id: "artifacts", icon: "file", label: "Artifacts", view: "artifacts" },
+    { id: "integrations", icon: "cube", label: "Integrations", view: "integrations" },
     { id: "settings", icon: "gear", label: "Settings", view: "settings" },
   ];
+
+  const VIEW_TO_ACTIVITY = {
+    home: "home",
+    chat: "chats",
+    editor: "chats",
+    workspaces: "projects",
+    runs: "projects",
+    agents: "projects",
+    automation: "projects",
+    missions: "projects",
+    engineering: "projects",
+    improve: "projects",
+    quality: "projects",
+    devops: "projects",
+    collab: "projects",
+    security: "projects",
+    knowledge: "projects",
+    artifacts: "artifacts",
+    integrations: "integrations",
+    settings: "settings",
+    usage: "settings",
+    router: "settings",
+    local: "settings",
+    skills: "settings",
+    plugins: "settings",
+    marketplace: "settings",
+    performance: "settings",
+  };
+
+  function syncActivityButtons(id) {
+    IDE.activity = id;
+    document.querySelectorAll(".activity-btn").forEach((button) => {
+      const active = button.dataset.activity === id;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+  }
 
   function buildActivityBar() {
     const bar = el("nav", "activity-bar");
@@ -105,91 +131,87 @@
     const app = $("app");
     app.insertBefore(bar, app.firstElementChild);
 
-    ACTIVITIES.forEach((activity) => {
+    ACTIVITIES.forEach((activity, idx) => {
       const button = el("button", "activity-btn", svg(activity.icon));
       button.type = "button";
       button.dataset.activity = activity.id;
-      // The capability layer hides this button when the connected server has
-      // no git routes (the VS Code extension's built-in server).
-      if (activity.feature) button.dataset.feature = activity.feature;
       button.title = activity.label;
       button.setAttribute("aria-label", activity.label);
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => openActivity(activity.id));
+      button.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const btns = Array.from(bar.querySelectorAll(".activity-btn"));
+          const next = btns[(idx + (event.key === "ArrowDown" ? 1 : -1) + btns.length) % btns.length];
+          if (next) next.focus();
+        }
+      });
       bar.appendChild(button);
     });
   }
 
   function openActivity(id) {
-    IDE.activity = id;
-    document.querySelectorAll(".activity-btn").forEach((button) => {
-      const active = button.dataset.activity === id;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", String(active));
-    });
     const activity = ACTIVITIES.find((item) => item.id === id);
     if (!activity) return;
-    // The centered layout hides the workbench so the chat can sit in the
-    // middle of the window. Any activity click asks for a workbench surface,
-    // so leave the focused layout first instead of silently doing nothing.
-    if ((activity.pane || activity.view) && typeof setChatCenter === "function") {
+    syncActivityButtons(id);
+    if (typeof setChatCenter === "function" && state.chatCenter) {
       setChatCenter(false);
     }
-    // Below 1100 px the dock is a fixed overlay, not a column. Leaving it open
-    // would cover the page the activity just asked for, so navigation takes
-    // the whole narrow screen and the AI panel can be reopened on demand.
-    if ((activity.pane || activity.view)
-      && window.matchMedia("(max-width: 1100px)").matches
+    if (window.matchMedia("(max-width: 1100px)").matches
       && state.panelShow && state.panelShow.right
       && typeof setPanel === "function") {
       setPanel("right", false);
     }
-    if (activity.pane) {
-      // Explorer, Search and Source control are workbench surfaces. When a
-      // full-page view (Settings, Runs, Agents…) owns the main column, clicking
-      // one of them returns to the workbench instead of leaving that page on
-      // screen with no visible way back. An open editor is left alone.
-      const pageOpen = ["settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
-        "integrations", "artifacts", "automation", "runs"]
-        .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
-      const editorOpen = $("editorView") && !$("editorView").classList.contains("hidden");
-      if (pageOpen && !editorOpen && typeof window.setView === "function") {
-        window.setView("chat");
-      }
-      showSidebar(activity.pane);
-      if (document.body.classList.contains("no-left")) setPanel("left", true);
-      // At narrow widths the sidebar is a fixed overlay driven by nav-open,
-      // not by the no-left panel flag. Opening a pane from the rail must also
-      // reveal that overlay, or the click appears to do nothing.
-      if (window.matchMedia("(max-width: 980px)").matches) {
-        document.body.classList.add("nav-open");
-        if ($("scrim")) $("scrim").classList.remove("hidden");
-      }
-      if (activity.pane === "search") $("searchInput").focus();
-      if (activity.pane === "scm") refreshScm();
+    if (typeof window.setView === "function") {
+      window.setView(activity.view);
     }
-    if (activity.view) setView(activity.view);
   }
 
-  function showSidebar(pane) {
-    IDE.pane = pane;
-    LEGACY_PANES.forEach((name) => {
-      const section = $(`${name}Pane`);
-      if (section) section.classList.toggle("hidden", pane !== name);
+  function selectProjectTool(tool) {
+    IDE.projectTool = tool || "overview";
+    const overviewProjects = $("workspaceProjects");
+    const overviewOpen = $("workspaceOpen");
+    const overviewHead = $("projectsOverviewSection");
+    const toolsHost = $("projectsToolsHost");
+    if (overviewHead) overviewHead.classList.toggle("hidden", IDE.projectTool !== "overview");
+    if (overviewProjects && !overviewHead) overviewProjects.classList.toggle("hidden", IDE.projectTool !== "overview");
+    if (overviewOpen && !overviewHead) overviewOpen.classList.toggle("hidden", IDE.projectTool !== "overview");
+    if (toolsHost) toolsHost.classList.toggle("hidden", IDE.projectTool === "overview");
+    ["filesPane", "searchPane", "scmPane"].forEach((paneId) => {
+      const pane = $(paneId);
+      if (!pane) return;
+      const key = paneId.replace("Pane", "");
+      pane.classList.toggle("hidden", IDE.projectTool !== key);
     });
-    if ($("searchPane")) $("searchPane").classList.toggle("hidden", pane !== "search");
-    if ($("scmPane")) $("scmPane").classList.toggle("hidden", pane !== "scm");
-    ["threads", "files", "skills"].forEach((name) => {
-      const button = $(`mode${name.charAt(0).toUpperCase()}${name.slice(1)}`);
-      if (!button) return;
-      button.classList.toggle("active", pane === name);
-      button.setAttribute("aria-selected", String(pane === name));
+    document.querySelectorAll("[data-project-tool]").forEach((btn) => {
+      const active = btn.dataset.projectTool === IDE.projectTool;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
     });
+    if (IDE.projectTool === "search" && $("searchInput")) $("searchInput").focus();
+    if (IDE.projectTool === "scm") void refreshScm();
+  }
+  window.selectProjectTool = selectProjectTool;
+
+  function showSidebar() {
+    if (document.body.classList.contains("no-left") && typeof setPanel === "function") {
+      setPanel("left", true);
+    }
   }
 
   function buildSidebarPanes() {
     const sidebar = $("sidebar");
-    const foot = sidebar.querySelector(".sidebar-foot");
+    const resizer = el("div", "sidebar-resizer");
+    resizer.title = "Drag to resize the sidebar";
+    sidebar.appendChild(resizer);
+
+    const toolsHost = $("projectsToolsHost");
+    const targetParent = toolsHost || sidebar;
+    const filesPane = $("filesPane");
+    if (filesPane && toolsHost && filesPane.parentElement !== toolsHost) {
+      toolsHost.appendChild(filesPane);
+    }
 
     const search = el("section", "pane hidden pane-search");
     search.id = "searchPane";
@@ -198,7 +220,7 @@
       '<p class="search-meta" id="searchMeta">Type at least two characters. Build output and binary files are skipped.</p>',
       '<div class="search-results" id="searchResults"><p class="empty-note">Matches appear here.</p></div>',
     ].join("");
-    sidebar.insertBefore(search, foot);
+    targetParent.appendChild(search);
 
     const scm = el("section", "pane hidden scm-pane");
     scm.id = "scmPane";
@@ -253,59 +275,11 @@
       '<p class="scm-hint" id="scmHint"></p>',
       "</div>",
     ].join("");
-    sidebar.insertBefore(scm, foot);
+    targetParent.appendChild(scm);
 
-    const resizer = el("div", "sidebar-resizer");
-    resizer.title = "Drag to resize the sidebar";
-    sidebar.appendChild(resizer);
-  }
-
-  /* ---------- docked AI panel ---------- */
-  function buildDock() {
-    const dock = el("aside", "ai-dock");
-    dock.id = "aiDock";
-    dock.setAttribute("aria-label", "AI assistant");
-    dock.innerHTML = [
-      '<div class="dock-resizer" data-drag="right" role="separator" aria-orientation="vertical" aria-label="Resize assistant panel"></div>',
-      '<header class="ai-dock-head">',
-      `<span class="ai-dock-title">${svg("spark")}AI</span>`,
-      '<span class="status-pill" id="aiDockModel">auto</span>',
-      '<div class="ai-dock-tabs" role="tablist" aria-label="AI panel tabs">',
-      '<button type="button" class="ai-dock-tab active" data-dock="chat" role="tab" aria-selected="true">Assistant</button>',
-      '<button type="button" class="ai-dock-tab" data-dock="router" role="tab" aria-selected="false">Router</button>',
-      "</div>",
-      '<div class="ai-dock-actions">',
-      `<button type="button" class="icon-btn" id="aiDockMax" title="Full-screen assistant" aria-label="Full-screen assistant" aria-pressed="false">${svg("maximize")}</button>`,
-      `<button type="button" class="icon-btn" id="aiDockCenter" title="Center the thread" aria-label="Center the thread" aria-pressed="false">${svg("panel-right")}</button>`,
-      `<button type="button" class="icon-btn" id="aiDockClose" title="Hide the AI panel" aria-label="Hide the AI panel">${svg("close")}</button>`,
-      "</div></header>",
-      '<div class="ai-dock-body"><div class="ai-chat-host" id="aiChatHost"></div>',
-      '<div class="ai-router-host hidden" id="aiRouterHost"></div></div>',
-    ].join("");
-    $("app").insertBefore(dock, $("bottomPanel"));
-    // Move the existing chat view and router panel in; their ids do not change.
-    $("aiChatHost").appendChild($("chatView"));
-    $("aiRouterHost").appendChild($("rightPanel"));
-
-    dock.querySelectorAll(".ai-dock-tab").forEach((tab) => {
-      tab.addEventListener("click", () => selectDockTab(tab.dataset.dock));
+    document.querySelectorAll("[data-project-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => selectProjectTool(btn.dataset.projectTool));
     });
-    $("aiDockCenter").addEventListener("click", () => setChatCenter(!state.chatCenter));
-    $("aiDockMax").addEventListener("click", () => setChatMax(!state.chatMax));
-    $("aiDockClose").addEventListener("click", () => togglePanel("right"));
-    const dockResizer = dock.querySelector(".dock-resizer");
-    if (dockResizer) dockResizer.addEventListener("pointerdown", startPanelDrag);
-  }
-
-  function selectDockTab(name) {
-    document.querySelectorAll(".ai-dock-tab").forEach((tab) => {
-      const active = tab.dataset.dock === name;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-selected", String(active));
-    });
-    $("aiChatHost").classList.toggle("hidden", name !== "chat");
-    $("aiRouterHost").classList.toggle("hidden", name !== "router");
-    if (name === "router") refreshRightPanel();
   }
 
   /* ---------- bottom panel ---------- */
@@ -387,7 +361,7 @@
     $("outputClear").addEventListener("click", () => { IDE.output = []; renderOutput(); });
     $("runsRefresh").addEventListener("click", () => void loadRunsPane());
     $("tasksRefresh").addEventListener("click", () => void loadTasksPane());
-    selectBottomTab("terminal");
+    selectBottomTab("terminal", true);
   }
 
   function makePane(paneId, bodyId, tools, empty) {
@@ -398,7 +372,7 @@
     return pane;
   }
 
-  function selectBottomTab(id) {
+  function selectBottomTab(id, silent = false) {
     IDE.bottomTab = id;
     document.querySelectorAll(".bottom-tab").forEach((button) => {
       const active = button.dataset.bottom === id;
@@ -410,8 +384,8 @@
       const pane = $(paneId);
       if (pane) pane.classList.toggle("hidden", name !== id);
     });
-    if (state.panelShow && !state.panelShow.bottom) togglePanel("bottom");
-    if (id === "terminal") showTerminalPanel();
+    if (!silent && state.panelShow && !state.panelShow.bottom) togglePanel("bottom");
+    if (id === "terminal" && !silent) showTerminalPanel();
     if (id === "problems") { renderProblems(); void loadRunnerPresets(); void loadWatchStatus(); }
     if (id === "debug") { void openDebugPane(); } else { stopDebugPolling(); }
     if (id === "runs") void loadRunsPane();
@@ -588,8 +562,8 @@
     const source = file ? file.path : "";
     const program = override || source;
     if (!program) { toast("Open the program's source file first."); return; }
-    const argsInput = $("#debugArgs");
-    const args = argsInput.value
+    const argsInput = $("debugArgs");
+    const args = (argsInput ? argsInput.value : "")
       .split(/\s+/)
       .filter(Boolean)
       .map((arg) => arg.replace(/^"(.*)"$/, "$1"));
@@ -599,8 +573,8 @@
         path: source || program,
         program,
         args,
-        cwd: $("#debugCwd").value.trim(),
-        stopOnEntry: $("#debugStopEntry").checked,
+        cwd: $("debugCwd") ? $("debugCwd").value.trim() : "",
+        stopOnEntry: Boolean($("debugStopEntry") && $("debugStopEntry").checked),
       }),
       confirmApproval: true,
     });
@@ -851,8 +825,8 @@
     ].join("");
     $("app").appendChild(bar);
 
-    $("statusProjectBtn").addEventListener("click", () => openActivity("projects"));
-    $("statusBranchBtn").addEventListener("click", () => openActivity("scm"));
+    $("statusProjectBtn").addEventListener("click", () => { openActivity("projects"); selectProjectTool("overview"); });
+    $("statusBranchBtn").addEventListener("click", () => { openActivity("projects"); selectProjectTool("scm"); });
     $("statusProblemsBtn").addEventListener("click", () => selectBottomTab("problems"));
   }
 
@@ -2523,7 +2497,7 @@
     }
     const model = state.model || "auto";
     if ($("statusModel")) $("statusModel").textContent = model;
-    if ($("aiDockModel")) $("aiDockModel").textContent = model;
+    if ($("chatModelBadge")) $("chatModelBadge").textContent = model;
     const connText = ($("connText") && $("connText").textContent) || "";
     if ($("statusConn")) $("statusConn").textContent = connectionStatusLabel(connText);
     if ($("statusConnDot")) {
@@ -2682,7 +2656,7 @@
       const crumb = el("button", `crumb${last ? " current" : ""}`, escapeHtml(part));
       crumb.type = "button";
       crumb.title = parts.slice(0, index + 1).join("/");
-      if (!last) crumb.addEventListener("click", () => openActivity("explorer"));
+      if (!last) crumb.addEventListener("click", () => { openActivity("projects"); selectProjectTool("files"); });
       box.appendChild(crumb);
     });
   }
@@ -2864,7 +2838,7 @@
       { title: "Attach to chat", run: () => { activateTab(entry.key); attachActiveToChat(); } },
       { title: "Copy path", run: () => { if (path) copyText(path, "Path copied."); } },
       { separator: true },
-      { title: "Reveal in Explorer", run: () => openActivity("explorer") },
+      { title: "Reveal in Files", run: () => { openActivity("projects"); selectProjectTool("files"); } },
     ]);
     return file;
   }
@@ -2884,73 +2858,40 @@
       if (entry) { event.preventDefault(); closeTab(entry.key); }
     });
   }
-  function regroupSettings() {
-    const nav = $("settingsNav");
-    if (!nav) return;
-    const labels = {
-      connection: "AI providers & router", appearance: "Editor & appearance",
-      context: "Workspace & context", search: "Deep search",
-      privacy: "Privacy & security", about: "About",
-    };
-    nav.querySelectorAll("button[data-settings-section]").forEach((button) => {
-      const label = labels[button.dataset.settingsSection];
-      if (label) button.textContent = label;
-    });
-    [["Local AI", "local"], ["Agents", "agents"], ["Skills", "skills"], ["Plugins", "plugins"]].forEach(([label, view]) => {
-      const button = el("button", "", label);
-      button.type = "button";
-      button.dataset.goto = view;
-      button.title = `Open the ${label} page`;
-      button.addEventListener("click", () => setView(view));
-      nav.appendChild(button);
-    });
-    const section = $("settings-appearance");
-    if (!section || $("editorPrefs")) return;
-    const block = el("div", "field");
-    block.id = "editorPrefs";
-    block.innerHTML = '<span>Editor</span><div class="pref-row">' +
-      '<label class="field"><span>Font size</span><input id="prefFontSize" type="number" min="10" max="22" step="0.5"></label>' +
-      '<label class="field"><span>Tab size</span><input id="prefTabSize" type="number" min="1" max="8" step="1"></label>' +
-      '</div><label class="field checkbox-field"><input id="prefWrap" type="checkbox"><span>Wrap long lines</span></label>';
-    section.appendChild(block);
-    $("prefFontSize").value = String(IDE.prefs.fontSize);
-    $("prefTabSize").value = String(IDE.prefs.tabSize);
-    $("prefWrap").checked = Boolean(IDE.prefs.wrap);
-    $("prefFontSize").addEventListener("change", (event) => {
-      IDE.prefs.fontSize = Math.max(10, Math.min(22, Number(event.target.value) || 12.5));
-      savePrefs();
-    });
-    $("prefTabSize").addEventListener("change", (event) => {
-      IDE.prefs.tabSize = Math.max(1, Math.min(8, Number(event.target.value) || 2));
-      savePrefs();
-    });
-    $("prefWrap").addEventListener("change", (event) => {
-      IDE.prefs.wrap = event.target.checked;
-      savePrefs();
-    });
+
+  function wireEditorPrefs() {
+    const font = $("prefFontSize");
+    const tab = $("prefTabSize");
+    const wrap = $("prefWrap");
+    if (font) {
+      font.value = String(IDE.prefs.fontSize);
+      font.addEventListener("change", (event) => {
+        IDE.prefs.fontSize = Math.max(10, Math.min(22, Number(event.target.value) || 12.5));
+        savePrefs();
+      });
+    }
+    if (tab) {
+      tab.value = String(IDE.prefs.tabSize);
+      tab.addEventListener("change", (event) => {
+        IDE.prefs.tabSize = Math.max(1, Math.min(8, Number(event.target.value) || 2));
+        savePrefs();
+      });
+    }
+    if (wrap) {
+      wrap.checked = Boolean(IDE.prefs.wrap);
+      wrap.addEventListener("change", (event) => {
+        IDE.prefs.wrap = event.target.checked;
+        savePrefs();
+      });
+    }
   }
 
   function patchGlobals() {
     const baseSetView = window.setView;
     window.setView = function (view) {
       baseSetView(view);
-      if ($("chatView") && $("aiDock") && !$("aiDock").classList.contains("hidden")) {
-        $("chatView").classList.remove("hidden");
-      }
-      const editorVisible = !$("editorView").classList.contains("hidden");
-      const pageVisible = ["settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
-        "integrations", "artifacts", "automation", "runs"]
-        .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
-      if ($("workbenchEmpty")) $("workbenchEmpty").classList.toggle("hidden", editorVisible || pageVisible);
+      syncActivityButtons(VIEW_TO_ACTIVITY[view] || "home");
       updateStatus();
-    };
-
-    const baseSetSidebarMode = window.setSidebarMode;
-    window.setSidebarMode = function (mode) {
-      baseSetSidebarMode(mode);
-      if ($("searchPane")) $("searchPane").classList.add("hidden");
-      if ($("scmPane")) $("scmPane").classList.add("hidden");
-      IDE.pane = mode;
     };
 
     const baseRenderTabs = window.renderTabs;
@@ -2982,8 +2923,7 @@
     window.applyPanels = function () {
       baseApplyPanels();
       const shown = state.panelShow ? state.panelShow.right : true;
-      if ($("aiDock")) $("aiDock").classList.toggle("hidden", !shown);
-      if (shown && $("chatView")) $("chatView").classList.remove("hidden");
+      if ($("rightPanel")) $("rightPanel").classList.toggle("hidden", !shown);
     };
 
     const baseApi = window.api;
@@ -3012,20 +2952,21 @@
     { label: "Editor: Find references", hint: "Shift+F12", run: () => { void findReferences(); } },
     { label: "File: Find in file", hint: "Ctrl+F", run: () => openFind() },
     { label: "File: Open folder…", run: () => openFolderDialog() },
-    { label: "File: New file in Explorer", run: () => { openActivity("explorer"); if ($("newFileBtn")) $("newFileBtn").click(); } },
-    { label: "Search: Find in files", hint: "Ctrl+Shift+F", run: () => openActivity("search") },
-    { label: "View: Explorer", run: () => openActivity("explorer") },
-    { label: "View: Source control", run: () => openActivity("scm") },
-    { label: "View: Agent runs", run: () => openActivity("run") },
+    { label: "File: New file in Project", run: () => { openActivity("projects"); selectProjectTool("files"); if ($("newFileBtn")) $("newFileBtn").click(); } },
+    { label: "Search: Find in files", hint: "Ctrl+Shift+F", run: () => { openActivity("projects"); selectProjectTool("search"); } },
+    { label: "View: Home", run: () => openActivity("home") },
+    { label: "View: Chats", run: () => openActivity("chats") },
+    { label: "View: Projects", run: () => openActivity("projects") },
+    { label: "View: Artifacts", run: () => openActivity("artifacts") },
+    { label: "View: Integrations", run: () => openActivity("integrations") },
+    { label: "View: Source control", run: () => { openActivity("projects"); selectProjectTool("scm"); } },
     { label: "View: Problems", run: () => selectBottomTab("problems") },
-    { label: "View: Tasks", run: () => selectBottomTab("tasks") },
     { label: "View: Terminal", hint: "Ctrl+J", run: () => selectBottomTab("terminal") },
-    { label: "View: Toggle AI panel", run: () => togglePanel("right") },
-    { label: "View: Full-screen assistant", run: () => setChatMax(!state.chatMax) },
+    { label: "View: Toggle info panel", run: () => togglePanel("right") },
+    { label: "View: Full-screen workspace", run: () => setChatMax(!state.chatMax) },
     { label: "View: Toggle sidebar", hint: "Ctrl+B", run: () => togglePanel("left") },
-    { label: "AI: New thread", run: () => { if ($("newChat")) $("newChat").click(); } },
+    { label: "AI: New chat", run: () => { if ($("newChat")) $("newChat").click(); } },
     { label: "Preferences: Open settings", run: () => openActivity("settings") },
-    { label: "Preferences: Local AI", run: () => openActivity("local") },
     { label: "Preferences: Toggle theme", run: () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light") },
   ];
 
@@ -3075,7 +3016,7 @@
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (mod && event.shiftKey && key === "p") { event.preventDefault(); openPalette(); return; }
-      if (mod && event.shiftKey && key === "f") { event.preventDefault(); openActivity("search"); return; }
+      if (mod && event.shiftKey && key === "f") { event.preventDefault(); openActivity("projects"); selectProjectTool("search"); return; }
       if (mod && key === "f" && activeFile()) { event.preventDefault(); openFind(); return; }
       if (mod && key === "h" && activeFile()) { event.preventDefault(); openFind(true); return; }
       if (mod && key === "s") { event.preventDefault(); void saveActiveFile(); return; }
@@ -3094,8 +3035,6 @@
   function setupResizer() {
     const handle = document.querySelector(".sidebar-resizer");
     if (!handle) return;
-    // Use the same panel-drag path as the dock and bottom handles so every
-    // panel shares one clamp, one save key and one reset behaviour.
     try {
       const stored = localStorage.getItem("freeai-sidebar-w");
       const width = parseInt(stored, 10);
@@ -3122,15 +3061,7 @@
   function boot() {
     injectBranchSymbol();
     buildActivityBar();
-    // Capabilities arrive after this shell is built, so a pane that becomes
-    // unavailable leaves the activity it was showing instead of staying open
-    // with no button to come back to.
-    window.addEventListener("sarthi:capabilities", () => {
-      const active = document.querySelector(`.activity-btn[data-activity="${IDE.activity}"]`);
-      if (active && active.classList.contains("hidden")) openActivity("explorer");
-    });
     buildSidebarPanes();
-    buildDock();
     buildBottom();
     buildStatusBar();
     buildBreadcrumbs();
@@ -3141,56 +3072,19 @@
     setupTabMenus();
     setupKeyboard();
     setupResizer();
-    regroupSettings();
+    wireEditorPrefs();
     patchGlobals();
 
-    // The Assistant is this shell's main surface, so a first run opens the dock.
-    // An explicit choice (closed included) is honoured — only the default changes.
     state.panelShow = defaultPanelShow((() => {
       try {
         return JSON.parse(localStorage.getItem("freeai-panel-show") || "{}") || {};
       } catch {
         return {};
       }
-    })(), true);
-    try {
-      localStorage.setItem("freeai-panel-show", JSON.stringify(state.panelShow));
-    } catch {
-      /* private mode: the dock is shown for this session */
-    }
-    // The dock is built after app.js first applied the panels, so apply them again
-    // now that it exists: a closed dock must be hidden, not laid out at 0 px.
+    })(), !window.matchMedia("(max-width: 1100px)").matches);
     applyPanels();
-
-    const workbench = el("div", "workbench-empty hidden");
-    workbench.id = "workbenchEmpty";
-    workbench.innerHTML = "<h2>No file open</h2><p>Open a folder, pick a file in the Explorer, or ask the assistant on the right. Everything runs on this machine.</p>";
-    const actions = el("div", "empty-actions");
-    [["Open folder…", () => openFolderDialog()], ["New thread", () => $("newChat").click()], ["Search files", () => openActivity("search")]].forEach(([label, run]) => {
-      const button = el("button", "btn btn-quiet btn-small", label);
-      button.type = "button";
-      button.addEventListener("click", run);
-      actions.appendChild(button);
-    });
-    workbench.appendChild(actions);
-    document.querySelector(".main").appendChild(workbench);
-    // app.js applied its first view before this element existed, and the
-    // Explorer activity does not call setView. Show the home surface now when
-    // no editor or page owns the main column, instead of leaving it blank.
-    const editorVisible = !$("editorView").classList.contains("hidden");
-    const pageVisible = ["settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
-      "integrations", "artifacts", "automation", "runs"]
-      .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
-    workbench.classList.toggle("hidden", editorVisible || pageVisible);
-
-    openActivity("explorer");
-    // An AI-first workbench starts with the assistant docked open unless the
-    // user explicitly closed it in a previous session.
-    if (state.panelShow && !state.panelShow.right) {
-      let saved = null;
-      try { saved = localStorage.getItem("freeai-panel-show"); } catch { saved = null; }
-      if (!saved) togglePanel("right");
-    }
+    selectProjectTool("overview");
+    syncActivityButtons(VIEW_TO_ACTIVITY[state.view || "home"] || "home");
     applyPrefs();
     updateStatus();
     updateProblemCounts();

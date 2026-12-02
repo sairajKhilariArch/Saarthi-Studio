@@ -29,6 +29,9 @@ import { PERMIT_ACTIONS, PermissionStore } from "./permissions";
 import type { PermitAction } from "./permissions";
 import type { GitContext, GitExecution } from "./git";
 import { status, commit, log as gitLog, branches, reflog, undo, merge, mergeAbort, rebase, push, fetch as gitFetch, pull, remotes } from "./git";
+import { ProviderStore } from "./providers";
+import { IntegrationRegistry } from "./integrations";
+import { TerminalManager } from "./terminal";
 // Re-exported so `node --test` can exercise the permission action set.
 export { ENFORCED_ACTIONS, PermissionStore, PERMIT_ACTIONS } from "./permissions";
 // Re-exported so `node --test` can exercise the MCP argument check directly.
@@ -64,6 +67,20 @@ export interface StudioConfig {
   dailyBudgetUsd?: number;
   commandPresets?: unknown[];
   languageServers?: unknown[];
+  notifications?: {
+    desktop_alerts?: boolean;
+    sound_on_complete?: boolean;
+    stream_errors?: boolean;
+    workflow_notices?: boolean;
+  };
+  account?: {
+    display_name?: string;
+    handle?: string;
+    email?: string;
+    role?: string;
+  };
+  terminalShell?: string;
+  terminalCwd?: string;
 }
 
 export const CHARS_PER_TOKEN = 4;
@@ -401,6 +418,8 @@ export interface Conversation {
   updated_at: number;
   /** Owning project (desktop parity); absent on threads stored before projects existed. */
   project_id?: string;
+  archived?: boolean;
+  token_budget?: number;
 }
 
 export interface AttachmentRef {
@@ -467,9 +486,16 @@ export class ConversationStore {
     fs.renameSync(temp, this.file);
   }
 
-  list(projectId?: string | null): Conversation[] {
+  list(projectId?: string | null, opts?: { includeArchived?: boolean; archivedOnly?: boolean }): Conversation[] {
+    const includeArchived = Boolean(opts?.includeArchived);
+    const archivedOnly = Boolean(opts?.archivedOnly);
     return [...this.data.conversations]
       .filter((entry) => !projectId || entry.project_id === projectId)
+      .filter((entry) => {
+        if (archivedOnly) return entry.archived === true;
+        if (includeArchived) return true;
+        return entry.archived !== true;
+      })
       .sort((a, b) => b.updated_at - a.updated_at);
   }
 
@@ -480,6 +506,7 @@ export class ConversationStore {
       title: cleanTitle(title) || "New thread",
       created_at: now,
       updated_at: now,
+      archived: false,
       ...(projectId ? { project_id: projectId } : {}),
     };
     this.data.conversations.push(conversation);
@@ -520,10 +547,34 @@ export class ConversationStore {
   }
 
   rename(id: string, title: string): Conversation | null {
+    return this.update(id, { title });
+  }
+
+  update(
+    id: string,
+    patch: { title?: string; project_id?: string | null; archived?: boolean; token_budget?: number | null },
+  ): Conversation | null {
     const conversation = this.data.conversations.find((entry) => entry.id === id);
     if (!conversation) return null;
-    const cleaned = cleanTitle(title);
-    if (cleaned) conversation.title = cleaned;
+    if (typeof patch.title === "string") {
+      const cleaned = cleanTitle(patch.title);
+      if (cleaned) conversation.title = cleaned;
+    }
+    if (patch.project_id !== undefined) {
+      if (patch.project_id === null || patch.project_id === "") {
+        delete conversation.project_id;
+      } else {
+        conversation.project_id = String(patch.project_id);
+      }
+    }
+    if (typeof patch.archived === "boolean") {
+      conversation.archived = patch.archived;
+    }
+    if (patch.token_budget !== undefined) {
+      const budget = Number(patch.token_budget);
+      if (Number.isFinite(budget) && budget > 0) conversation.token_budget = Math.round(budget);
+      else delete conversation.token_budget;
+    }
     conversation.updated_at = Date.now() / 1000;
     this.save();
     return conversation;
@@ -810,13 +861,37 @@ export function discoverSkills(roots: Array<{ source: string; dir: string }>): D
   return skills;
 }
 
+export type ArtifactCategory =
+  | "document"
+  | "code"
+  | "spreadsheet"
+  | "presentation"
+  | "website"
+  | "design"
+  | "other";
+
+export function artifactCategoryFor(ext: string): ArtifactCategory {
+  const clean = ext.toLowerCase();
+  if (["md", "txt", "doc", "docx", "pdf", "rtf", "odt", "org"].includes(clean)) return "document";
+  if ([
+    "ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "java", "kt",
+    "c", "h", "cpp", "hpp", "cs", "rb", "php", "swift", "sh", "bash", "zsh",
+    "json", "yaml", "yml", "toml", "sql", "xml", "ini", "gradle",
+  ].includes(clean)) return "code";
+  if (["csv", "tsv", "xlsx", "xls", "ods", "numbers"].includes(clean)) return "spreadsheet";
+  if (["ppt", "pptx", "key", "odp"].includes(clean)) return "presentation";
+  if (["html", "htm", "css", "scss", "sass", "astro"].includes(clean)) return "website";
+  if (["svg", "png", "jpg", "jpeg", "webp", "gif", "fig", "sketch", "xd"].includes(clean)) return "design";
+  return "other";
+}
+
 /** Bound walk of every file under `root` for the Artifacts view. */
 export function listArtifacts(root: string): {
-  files: Array<{ name: string; path: string; size: number; ext: string }>;
+  files: Array<{ name: string; path: string; size: number; ext: string; modified: number; category: ArtifactCategory }>;
   truncated: boolean;
   count: number;
 } {
-  const files: Array<{ name: string; path: string; size: number; ext: string }> = [];
+  const files: Array<{ name: string; path: string; size: number; ext: string; modified: number; category: ArtifactCategory }> = [];
   let truncated = false;
   const skip = new Set(["node_modules", ".git", "target", "dist", "build", ".next"]);
   const walk = (dir: string, depth: number) => {
@@ -840,11 +915,14 @@ export function listArtifacts(root: string): {
         const stat = fs.statSync(full);
         const name = entry.name;
         const dot = name.lastIndexOf(".");
+        const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
         files.push({
           name,
           path: path.relative(root, full).split(path.sep).join("/"),
           size: stat.size,
-          ext: dot > 0 ? name.slice(dot + 1).toLowerCase() : "",
+          ext,
+          modified: stat.mtimeMs / 1000,
+          category: artifactCategoryFor(ext),
         });
       } catch {
         // Unreadable file: skip it rather than failing the whole listing.
@@ -852,7 +930,7 @@ export function listArtifacts(root: string): {
     }
   };
   walk(root, 0);
-  files.sort((a, b) => a.ext.localeCompare(b.ext) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  files.sort((a, b) => b.modified - a.modified || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   return { files, truncated, count: files.length };
 }
 
@@ -976,7 +1054,7 @@ export function embeddedCapabilities(): CapabilityContract {
       projects: true,
       workflows: true,
       models: true,
-      terminal: false,
+      terminal: true,
       workspace_files: true,
       usage: true,
       attachments: true,
@@ -1362,6 +1440,9 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
   // The three actions this server can enforce (agent writes, agent commands,
   // MCP tool calls); the desktop owns the full policy engine.
   const permissions = new PermissionStore(path.join(path.dirname(options.storeFile), "permissions.json"));
+  const providerStore = new ProviderStore(path.join(path.dirname(options.storeFile), "providers.json"));
+  const integrationRegistry = new IntegrationRegistry(path.join(path.dirname(options.storeFile), "integrations.json"));
+  const terminalManager = new TerminalManager();
 
   function skillRoots(): Array<{ source: string; dir: string }> {
     const roots = [{ source: "built-in", dir: path.join(options.uiDir, "skills") }];
@@ -1810,6 +1891,20 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
       has_search_key: Boolean(config.searchApiKey),
       command_presets: config.commandPresets || [],
       language_servers: config.languageServers || [],
+      notifications: config.notifications || {
+        desktop_alerts: false,
+        sound_on_complete: false,
+        stream_errors: true,
+        workflow_notices: true,
+      },
+      account: config.account || {
+        display_name: "Workspace User",
+        handle: "",
+        email: "",
+        role: "Developer",
+      },
+      terminal_shell: config.terminalShell || "",
+      terminal_cwd: config.terminalCwd || "",
       keychain: "off",
       embedded: true,
     });
@@ -1882,7 +1977,200 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
       }
 
       if (routePath === "/api/providers" && method === "GET") {
-        sendJson(response, 200, { ok: true, providers: [], active: "default" });
+        sendJson(response, 200, { ok: true, ...providerStore.list() });
+        return;
+      }
+      if (routePath === "/api/providers" && method === "POST") {
+        const body = await readBody(request);
+        try {
+          const provider = providerStore.create({
+            name: typeof body.name === "string" ? body.name : "",
+            base_url: typeof body.base_url === "string" ? body.base_url : "",
+            api_key: typeof body.api_key === "string" ? body.api_key : "",
+            model: typeof body.model === "string" ? body.model : "",
+          });
+          sendJson(response, 200, { ok: true, provider });
+        } catch (error) {
+          sendJson(response, 400, { ok: false, error: (error as Error).message });
+        }
+        return;
+      }
+      const providerActionMatch = routePath.match(/^\/api\/providers\/([^/]+)\/(activate|test|delete)$/);
+      if (providerActionMatch && method === "POST") {
+        const id = decodeURIComponent(providerActionMatch[1]);
+        const action = providerActionMatch[2];
+        if (action === "activate") {
+          const activated = providerStore.activate(id);
+          if (!activated) {
+            sendJson(response, 404, { ok: false, error: "Provider not found." });
+            return;
+          }
+          if (options.updateConfig) {
+            options.updateConfig({
+              base_url: activated.base_url,
+              model: activated.model || "auto",
+              ...(activated.api_key ? { api_key: activated.api_key } : {}),
+            });
+          }
+          sendJson(response, 200, { ok: true, id, active: id });
+          return;
+        }
+        if (action === "test") {
+          try {
+            const result = await providerStore.test(id, fetchImpl);
+            sendJson(response, result.ok ? 200 : 502, result);
+          } catch (error) {
+            sendJson(response, 404, { ok: false, error: (error as Error).message });
+          }
+          return;
+        }
+        if (action === "delete") {
+          const removed = providerStore.remove(id);
+          sendJson(response, removed ? 200 : 404, removed ? { ok: true } : { ok: false, error: "Provider not found." });
+          return;
+        }
+      }
+      const providerUpdateMatch = routePath.match(/^\/api\/providers\/([^/]+)$/);
+      if (providerUpdateMatch && method === "POST") {
+        const id = decodeURIComponent(providerUpdateMatch[1]);
+        const body = await readBody(request);
+        const updated = providerStore.update(id, {
+          name: typeof body.name === "string" ? body.name : undefined,
+          base_url: typeof body.base_url === "string" ? body.base_url : undefined,
+          api_key: typeof body.api_key === "string" ? body.api_key : undefined,
+          model: typeof body.model === "string" ? body.model : undefined,
+        });
+        sendJson(response, updated ? 200 : 404, updated ? { ok: true, provider: updated } : { ok: false, error: "Provider not found." });
+        return;
+      }
+
+      /* integrations ------------------------------------------------ */
+      if (routePath === "/api/integrations" && method === "GET") {
+        const cfg = options.getConfig();
+        const data = await integrationRegistry.inventory(
+          {
+            routerBaseUrl: cfg.routerBaseUrl,
+            hasRouterKey: Boolean(cfg.apiKey),
+            model: cfg.model,
+            hasOpenaiKey: Boolean(cfg.openaiApiKey),
+            openaiBaseUrl: cfg.openaiBaseUrl || "https://api.openai.com/v1",
+            searchProvider: cfg.searchProvider || "",
+            hasSearchKey: Boolean(cfg.searchApiKey),
+            workspaceRoot: options.workspaceRoot,
+            mcpServers: mcp.list().map((s) => ({
+              name: String(s.name || ""),
+              transport: String(s.transport || "stdio"),
+              tools: Number(s.tools) || 0,
+              connected: Boolean(s.connected),
+            })),
+            providers: providerStore.list().providers,
+          },
+          fetchImpl,
+        );
+        sendJson(response, 200, { ok: true, ...data });
+        return;
+      }
+      if (routePath === "/api/integrations" && method === "POST") {
+        try {
+          const integration = integrationRegistry.upsert(await readBody(request));
+          sendJson(response, 200, { ok: true, integration: { ...integration, token: undefined, webhook_secret: undefined, auth: { configured: Boolean(integration.token || integration.webhook_secret) } } });
+        } catch (error) {
+          sendJson(response, 400, { ok: false, error: (error as Error).message });
+        }
+        return;
+      }
+      if (routePath === "/api/integrations/logs" && method === "GET") {
+        const filterId = url.searchParams.get("integration") || "";
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get("limit")) || 100));
+        sendJson(response, 200, { ok: true, entries: integrationRegistry.logs(filterId, limit) });
+        return;
+      }
+      const intCredMatch = routePath.match(/^\/api\/integrations\/([^/]+)\/(token|secret)\/forget$/);
+      if (intCredMatch && method === "POST") {
+        try {
+          integrationRegistry.forgetCredential(
+            decodeURIComponent(intCredMatch[1]),
+            intCredMatch[2] === "token" ? "token" : "webhook_secret",
+          );
+          sendJson(response, 200, { ok: true });
+        } catch (error) {
+          sendJson(response, 404, { ok: false, error: (error as Error).message });
+        }
+        return;
+      }
+      const intWebhookMatch = routePath.match(/^\/api\/integrations\/([^/]+)\/webhook\/test$/);
+      if (intWebhookMatch && method === "POST") {
+        try {
+          const result = await integrationRegistry.testWebhook(decodeURIComponent(intWebhookMatch[1]), fetchImpl);
+          sendJson(response, result.ok ? 200 : 502, { ok: result.ok, detail: result.detail, error: result.ok ? undefined : result.detail });
+        } catch (error) {
+          sendJson(response, 400, { ok: false, error: (error as Error).message });
+        }
+        return;
+      }
+      const intSqliteMatch = routePath.match(/^\/api\/integrations\/([^/]+)\/sqlite\/schema$/);
+      if (intSqliteMatch && method === "GET") {
+        try {
+          const schema = await integrationRegistry.sqliteSchema(decodeURIComponent(intSqliteMatch[1]), options.workspaceRoot);
+          sendJson(response, 200, { ok: true, schema });
+        } catch (error) {
+          sendJson(response, 400, { ok: false, error: (error as Error).message });
+        }
+        return;
+      }
+      const intActionMatch = routePath.match(/^\/api\/integrations\/([^/]+)\/(test|enable|remove)$/);
+      if (intActionMatch && method === "POST") {
+        const id = decodeURIComponent(intActionMatch[1]);
+        const action = intActionMatch[2];
+        if (action === "test") {
+          try {
+            const result = await integrationRegistry.test(id, fetchImpl, options.workspaceRoot);
+            sendJson(response, result.ok ? 200 : 502, { ok: result.ok, detail: result.detail, error: result.ok ? undefined : result.detail });
+          } catch (error) {
+            sendJson(response, 400, { ok: false, error: (error as Error).message });
+          }
+          return;
+        }
+        if (action === "enable") {
+          const body = await readBody(request);
+          try {
+            const entry = integrationRegistry.setEnabled(id, body.enabled !== false);
+            sendJson(response, 200, { ok: true, enabled: entry.enabled });
+          } catch (error) {
+            sendJson(response, 404, { ok: false, error: (error as Error).message });
+          }
+          return;
+        }
+        if (action === "remove") {
+          const removed = integrationRegistry.remove(id);
+          sendJson(response, removed ? 200 : 404, removed ? { ok: true } : { ok: false, error: "Integration not found." });
+          return;
+        }
+      }
+
+      /* stats ------------------------------------------------------- */
+      if (routePath === "/api/stats" && method === "GET") {
+        const allConversations = store.list(null, { includeArchived: true });
+        const activeConversations = allConversations.filter((c) => c.archived !== true);
+        const archivedConversations = allConversations.filter((c) => c.archived === true);
+        const allProjects = projectsStore.read().projects;
+        const activeProjects = allProjects.filter((p) => !p.archived);
+        const archivedProjects = allProjects.filter((p) => p.archived);
+        const totalThreads = activeConversations.filter((c) => Boolean(c.project_id)).length;
+        const totalIndependentChats = activeConversations.filter((c) => !c.project_id).length;
+        const artifactCount = options.workspaceRoot && fs.existsSync(options.workspaceRoot)
+          ? listArtifacts(options.workspaceRoot).count
+          : 0;
+        sendJson(response, 200, {
+          ok: true,
+          total_chats: activeConversations.length,
+          total_projects: activeProjects.length,
+          total_threads: totalThreads,
+          total_independent_chats: totalIndependentChats,
+          total_artifacts: artifactCount,
+          archived_chats: archivedConversations.length,
+          archived_projects: archivedProjects.length,
+        });
         return;
       }
 
@@ -1893,18 +2181,34 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
 
       if (routePath === "/api/conversations" && method === "GET") {
         const scope = url.searchParams.get("scope");
-        sendJson(response, 200, store.list(scope === "all" ? null : activeProject()));
+        const includeArchived = url.searchParams.get("include_archived") === "1";
+        const archivedOnly = url.searchParams.get("archived") === "1";
+        sendJson(
+          response,
+          200,
+          store.list(scope === "all" ? null : activeProject(), { includeArchived, archivedOnly }),
+        );
         return;
       }
       if (routePath === "/api/conversations" && method === "POST") {
         const body = await readBody(request);
-        sendJson(response, 200, store.create(String(body.title || "New thread"), activeProject()));
+        const requestedProject = body.project_id === undefined
+          ? activeProject()
+          : body.project_id === null || body.project_id === ""
+            ? null
+            : String(body.project_id);
+        sendJson(response, 200, store.create(String(body.title || "New thread"), requestedProject));
         return;
       }
       const convUpdateMatch = routePath.match(/^\/api\/conversations\/([^/]+)\/update$/);
       if (convUpdateMatch && method === "POST") {
         const body = await readBody(request);
-        const updated = store.rename(decodeURIComponent(convUpdateMatch[1]), String(body.title || ""));
+        const updated = store.update(decodeURIComponent(convUpdateMatch[1]), {
+          title: typeof body.title === "string" ? body.title : undefined,
+          project_id: body.project_id === undefined ? undefined : (body.project_id === null ? null : String(body.project_id)),
+          archived: typeof body.archived === "boolean" ? body.archived : undefined,
+          token_budget: body.token_budget === undefined ? undefined : (body.token_budget === null ? null : Number(body.token_budget)),
+        });
         sendJson(response, updated ? 200 : 404, updated ? { ok: true, conversation: updated } : { ok: false, error: "Conversation not found." });
         return;
       }
@@ -2622,21 +2926,80 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
       /* artifacts: every readable file in the open folder -------------- */
       if (routePath === "/api/workspace/files" && method === "GET") {
         const listing = listArtifacts(requireRoot(options));
-        // A file a saved fs_read deny covers is not offered as an artifact
-        // either — the point of denying a read is that nothing opens it.
         const files = listing.files.filter((file) =>
           !policyDenial("fs_read", file.path, false),
         );
-        sendJson(response, 200, { ...listing, files, count: files.length });
+        sendJson(response, 200, { ...listing, files, shared: [], count: files.length, shared_count: 0 });
         return;
       }
 
-      /* terminal: no PTY in the extension host — fail loudly, not silently */
-      if (routePath.startsWith("/api/terminal/")) {
-        sendJson(response, 501, {
-          ok: false,
-          error: "The built-in terminal is not available in VS Code's built-in server. Use VS Code's own terminal, or the Sarthi Studio desktop app for the project terminal.",
+      if (routePath === "/api/workspace/download" && method === "GET") {
+        const root = requireRoot(options);
+        const wanted = url.searchParams.get("path") || "";
+        const denial = policyDenial("fs_read", wanted);
+        if (denial) {
+          sendJson(response, 403, { ok: false, error: denial });
+          return;
+        }
+        const resolved = resolveInside(root, wanted);
+        if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
+          sendJson(response, 404, { ok: false, error: "File not found." });
+          return;
+        }
+        const bytes = fs.readFileSync(resolved);
+        const filename = path.basename(resolved).replace(/["\r\n]/g, "_");
+        response.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "X-Content-Type-Options": "nosniff",
         });
+        response.end(bytes);
+        return;
+      }
+
+      /* terminal: workspace-scoped interactive shell ------------------ */
+      if (routePath === "/api/terminal/open" && method === "POST") {
+        const body = await readBody(request);
+        const baseRoot = requireRoot(options);
+        const cfg = options.getConfig();
+        const requested = String(body.cwd || cfg.terminalCwd || baseRoot).trim() || baseRoot;
+        const resolvedBase = path.resolve(baseRoot);
+        const target = path.resolve(resolvedBase, requested);
+        if (target !== resolvedBase && !target.startsWith(resolvedBase + path.sep)) {
+          sendJson(response, 403, { ok: false, error: "Terminal folder must remain inside the workspace." });
+          return;
+        }
+        try {
+          const opened = terminalManager.open(target, cfg.terminalShell || undefined);
+          sendJson(response, 200, { ok: true, ...opened });
+        } catch (error) {
+          sendJson(response, 400, { ok: false, error: (error as Error).message });
+        }
+        return;
+      }
+      const termStreamMatch = routePath.match(/^\/api\/terminal\/([^/]+)\/stream$/);
+      if (termStreamMatch && method === "GET") {
+        const ok = terminalManager.stream(decodeURIComponent(termStreamMatch[1]), request, response);
+        if (!ok) sendJson(response, 404, { ok: false, error: "Terminal session not found." });
+        return;
+      }
+      const termInputMatch = routePath.match(/^\/api\/terminal\/([^/]+)\/input$/);
+      if (termInputMatch && method === "POST") {
+        const body = await readBody(request);
+        const ok = terminalManager.write(decodeURIComponent(termInputMatch[1]), String(body.data || ""));
+        sendJson(response, ok ? 200 : 404, ok ? { ok: true } : { ok: false, error: "Terminal session not found." });
+        return;
+      }
+      const termResizeMatch = routePath.match(/^\/api\/terminal\/([^/]+)\/resize$/);
+      if (termResizeMatch && method === "POST") {
+        await readBody(request);
+        sendJson(response, 200, { ok: true });
+        return;
+      }
+      const termCloseMatch = routePath.match(/^\/api\/terminal\/([^/]+)\/close$/);
+      if (termCloseMatch && method === "POST") {
+        terminalManager.close(decodeURIComponent(termCloseMatch[1]));
+        sendJson(response, 200, { ok: true });
         return;
       }
 
@@ -2890,7 +3253,9 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
             sendJson(response, 403, { ok: false, error: denial });
             return;
           }
-          sendJson(response, 200, writeTextFile(root, wanted, String(body.content ?? "")));
+          const saved = writeTextFile(root, wanted, String(body.content ?? ""));
+          notifyListeners({ type: "artifacts-changed", path: wanted, at: Date.now() / 1000 });
+          sendJson(response, 200, saved);
           return;
         }
       }
@@ -2904,7 +3269,9 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
           sendJson(response, 403, { ok: false, error: denial });
           return;
         }
-        sendJson(response, 200, createEntry(root, wanted, body.dir === true));
+        const created = createEntry(root, wanted, body.dir === true);
+        notifyListeners({ type: "artifacts-changed", path: wanted, at: Date.now() / 1000 });
+        sendJson(response, 200, created);
         return;
       }
 
@@ -3137,7 +3504,9 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
           sendJson(response, 403, { ok: false, error: denial });
           return;
         }
-        sendJson(response, 200, deleteEntry(root, wanted));
+        const deleted = deleteEntry(root, wanted);
+        notifyListeners({ type: "artifacts-changed", path: wanted, at: Date.now() / 1000 });
+        sendJson(response, 200, deleted);
         return;
       }
 
@@ -3170,7 +3539,8 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
     port,
     url: `http://${listenHost === "0.0.0.0" ? "127.0.0.1" : listenHost}:${port}`,
     close: async () => {
-      // Every warm MCP child belongs to this server; none outlives it.
+      // Every warm MCP child and terminal belongs to this server; none outlives it.
+      terminalManager.closeAll();
       await mcp.shutdown();
       await new Promise<void>((resolve) => {
         // Keep-alive sockets would otherwise hold the port until they time out.

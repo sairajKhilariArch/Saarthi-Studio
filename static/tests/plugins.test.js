@@ -47,5 +47,5 @@ test("the page exists, is a view, and has no invented listings", () => {
   assert.match(app, /\$\{plugin\.kind\}\/\$\{encodeURIComponent\(plugin\.id\)\}\/state/);
   assert.match(app, /\/api\/plugins\/marketplace\/install/);
   const ide = read("ide.js");
-  assert.match(ide, /\{ id: "plugins", icon: "cube", label: "Plugins", view: "plugins" \}/);
+  assert.match(ide, /plugins:\s*"settings"/);
 });

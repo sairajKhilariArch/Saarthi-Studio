@@ -40,6 +40,20 @@ function defaultConfig(): StudioConfig {
     dailyBudgetUsd: 0,
     commandPresets: [],
     languageServers: [],
+    notifications: {
+      desktop_alerts: false,
+      sound_on_complete: false,
+      stream_errors: true,
+      workflow_notices: true,
+    },
+    account: {
+      display_name: "Workspace User",
+      handle: "",
+      email: "",
+      role: "Developer",
+    },
+    terminalShell: "",
+    terminalCwd: "",
   };
 }
 
@@ -117,6 +131,26 @@ function updateConfig(patch: Record<string, unknown>): StudioConfig {
   }
   if (Array.isArray(patch.command_presets)) next.commandPresets = patch.command_presets;
   if (Array.isArray(patch.language_servers)) next.languageServers = patch.language_servers;
+  if (patch.notifications && typeof patch.notifications === "object" && !Array.isArray(patch.notifications)) {
+    const n = patch.notifications as Record<string, unknown>;
+    next.notifications = {
+      desktop_alerts: Boolean(n.desktop_alerts),
+      sound_on_complete: Boolean(n.sound_on_complete),
+      stream_errors: n.stream_errors !== false,
+      workflow_notices: n.workflow_notices !== false,
+    };
+  }
+  if (patch.account && typeof patch.account === "object" && !Array.isArray(patch.account)) {
+    const a = patch.account as Record<string, unknown>;
+    next.account = {
+      display_name: String(a.display_name || "Workspace User").trim().slice(0, 80),
+      handle: String(a.handle || "").trim().slice(0, 60),
+      email: String(a.email || "").trim().slice(0, 120),
+      role: String(a.role || "Developer").trim().slice(0, 60),
+    };
+  }
+  if (typeof patch.terminal_shell === "string") next.terminalShell = patch.terminal_shell.trim();
+  if (typeof patch.terminal_cwd === "string") next.terminalCwd = patch.terminal_cwd.trim();
   return saveConfig(next);
 }
 

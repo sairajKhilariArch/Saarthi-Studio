@@ -50,202 +50,54 @@
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="M8 5L4 9l4 4"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l9-9a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.6-7.6"/></symbol>
   <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18" cy="12" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 19h16"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-microphone" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 4 2 6 2 6H4s2-2 2-6"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="M11 11l9-9M16 6l3 3M18.5 3.5l2 2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--bg)"/><circle cx="15" cy="12" r="2" fill="var(--bg)"/><circle cx="10" cy="17" r="2" fill="var(--bg)"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7L13 18"/></symbol>
 </svg>
 
 <div id="app" class="app">
-  <aside id="sidebar" class="sidebar">
+  <aside id="sidebar" class="sidebar" aria-label="Workspace navigation">
     <div class="brand">
       <div class="brand-mark"><img src="/static/brand/logo.svg" alt="" width="32" height="32"></div>
       <div class="brand-text">
         <strong>Sarthi Studio</strong>
-        <span>local coding agent</span>
+        <span>AI workspace</span>
       </div>
     </div>
 
-    <button id="projectSwitcher" class="project-switcher" title="Switch project" aria-haspopup="listbox" aria-expanded="false">
-      <svg class="icon"><use href="#i-layers"/></svg>
-      <span class="project-switcher-text">
-        <small>Project</small>
-        <strong id="projectName">Loading…</strong>
-      </span>
-      <svg class="icon project-switcher-chevron"><use href="#i-chevron"/></svg>
-    </button>
-    <div id="projectMenu" class="project-menu hidden" role="listbox" aria-label="Projects">
-      <div id="projectList" class="project-menu-items"></div>
-      <button id="projectNew" class="project-menu-new"><svg class="icon"><use href="#i-plus"/></svg><span>New project…</span></button>
+    <div class="sidebar-actions">
+      <button id="newChat" type="button" class="btn btn-accent">
+        <svg class="icon"><use href="#i-plus"/></svg><span>New chat</span>
+      </button>
+      <button id="sidebarNewProject" type="button" class="btn btn-quiet" title="Create a new project">
+        <svg class="icon"><use href="#i-folder"/></svg><span>New project</span>
+      </button>
     </div>
 
-    <div class="segmented" role="tablist" aria-label="Sidebar view">
-      <button id="modeThreads" class="segmented-btn active" role="tab" aria-selected="true">Threads</button>
-      <button id="modeFiles" class="segmented-btn" role="tab" aria-selected="false">Files</button>
-      <button id="modeIndex" class="segmented-btn" role="tab" aria-selected="false" data-feature="code_index">Index</button>
-      <button id="modeSkills" class="segmented-btn" role="tab" aria-selected="false">Skills</button>
-      <button id="modeMemory" class="segmented-btn" role="tab" aria-selected="false" data-feature="memory">Memory</button>
-    </div>
+    <label class="thread-filter">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="threadFilter" type="search" placeholder="Search projects and chats…" autocomplete="off" aria-label="Filter conversations by title">
+    </label>
 
     <section id="threadsPane" class="pane">
-      <button id="newChat" class="btn btn-accent btn-block">
-        <svg class="icon"><use href="#i-plus"/></svg><span>New thread</span>
-      </button>
-      <div class="pane-head">
-        <p class="pane-label" id="threadPaneLabel">Recent</p>
-        <button id="threadScopeBtn" class="tiny-toggle" title="Show recent threads from every project">All projects</button>
-      </div>
-      <label class="thread-filter">
-        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="threadFilter" type="search" placeholder="Filter threads…" autocomplete="off" aria-label="Filter conversations by title">
-      </label>
-      <div id="conversationList" class="thread-list">
+      <div id="workspaceTreeHost" class="workspace-tree"></div>
+      <div id="conversationList" class="thread-list hidden">
         <p class="empty-note">Loading history…</p>
       </div>
-    </section>
-
-    <section id="skillsPane" class="pane hidden">
-      <button id="skillsOpenFolder" class="btn btn-quiet btn-small btn-block" title="Open this project's skills folder">Skills folder…</button>
-      <p class="pane-label">Available in this project</p>
-      <div id="skillList" class="skill-list">
-        <p class="empty-note">Loading skills…</p>
-      </div>
-      <details id="skillInstall" class="skill-install">
-        <summary>Install a skill…</summary>
-        <label class="field"><span>Name</span><input id="skillInstallName" type="text" placeholder="code-review" autocomplete="off"></label>
-        <label class="field"><span>Version</span><input id="skillInstallVersion" type="text" placeholder="0.1.0" autocomplete="off"></label>
-        <label class="field"><span>Description</span><input id="skillInstallDescription" type="text" placeholder="Review a file for bugs." autocomplete="off"></label>
-        <label class="field"><span>Instructions</span><textarea id="skillInstallBody" rows="6" placeholder="What this skill should make the assistant do."></textarea></label>
-        <div class="form-actions"><button type="button" id="skillInstallBtn" class="btn btn-accent btn-small">Install</button></div>
-        <small class="muted">Installed into your user skills folder. Nothing runs: the instructions only ride along when you pick the skill.</small>
-      </details>
-      <details id="skillImport" class="skill-install">
-        <summary>Import from Git or a folder…</summary>
-        <label class="field"><span>Repository or folder</span><input id="skillImportSource" type="text" placeholder="https://github.com/owner/skill or C:\skills\mine" autocomplete="off"></label>
-        <label class="field"><span>Branch or tag</span><input id="skillImportRef" type="text" placeholder="Optional, only for a Git repository" autocomplete="off"></label>
-        <div class="form-actions"><button type="button" id="skillImportBtn" class="btn btn-accent btn-small">Import</button></div>
-        <small class="muted">Installs into your user skills folder and refuses a folder that already exists. A Git source is cloned and can be refreshed later; a local folder without <code>.git</code> is copied. Either needs a SKILL.md at its root, and remote sources must be https.</small>
-      </details>
-      <div id="skillDetail" class="skill-detail hidden">
-        <div class="skill-detail-head">
-          <button id="skillBack" class="icon-btn tiny" aria-label="Back to the skill list"><svg class="icon"><use href="#i-chevron"/></svg></button>
-          <strong id="skillDetailName">Skill</strong>
-        </div>
-        <div id="skillDetailBody" class="skill-detail-body"></div>
-      </div>
-    </section>
-
-    <section id="memoryPane" class="pane hidden" data-feature="memory">
-      <p class="pane-label">Remembered for this project</p>
-      <div id="memoryList" class="skill-list">
-        <p class="empty-note">Loading memory…</p>
-      </div>
-      <details id="memoryAdd" class="skill-install">
-        <summary>Remember something…</summary>
-        <label class="field"><span>Kind</span>
-          <select id="memoryKind">
-            <option value="decision">Decision</option>
-            <option value="preference">Preference</option>
-            <option value="task">Task</option>
-            <option value="fact">Fact</option>
-          </select>
-        </label>
-        <label class="field"><span>Title</span><input id="memoryTitle" type="text" placeholder="Auth uses local sessions" autocomplete="off"></label>
-        <label class="field"><span>Details</span><textarea id="memoryBody" rows="3" placeholder="What the assistant should know next time."></textarea></label>
-        <label class="field"><span>Scope</span>
-          <select id="memoryScope">
-            <option value="project">This project</option>
-            <option value="global">Every project</option>
-          </select>
-        </label>
-        <div class="form-actions"><button type="button" id="memorySave" class="btn btn-accent btn-small">Remember</button></div>
-        <small class="muted">A record reaches a message only when they share words, and the reply says which records it was given.</small>
-      </details>
-    </section>
-
-    <section id="indexPane" class="pane hidden" data-feature="code_index">
-      <div class="pane-head">
-        <p class="pane-label" id="indexStatus">Index not read yet</p>
-        <button id="indexRefreshBtn" class="tiny-toggle" title="Walk the open folder again and re-read changed files">Refresh</button>
-      </div>
-      <label class="field"><span>Search the index</span>
-        <input id="indexQuery" type="text" placeholder="login, charge, session handling" autocomplete="off">
-      </label>
-      <label class="field"><span>Files indexed at most</span>
-        <input id="indexMaxFiles" type="number" min="100" max="200000" step="1000" value="20000">
-      </label>
-      <div class="form-actions"><button type="button" id="indexMaxFilesSave" class="btn btn-quiet btn-small">Save limit</button></div>
-      <small class="muted">Test files are indexed first, then source, so a limit never hides what a quality assessment reads. Raising it only adds documentation, data and assets.</small>
-      <div class="form-actions">
-        <button type="button" id="indexWordsBtn" class="btn btn-quiet btn-small">By words</button>
-        <button type="button" id="indexMeaningBtn" class="btn btn-accent btn-small">By meaning</button>
-      </div>
-      <label class="field"><span>Embedding model</span>
-        <input id="indexEmbeddingModel" type="text" placeholder="text-embedding-3-small or local:nomic-embed-text" autocomplete="off">
-      </label>
-      <div class="form-actions"><button type="button" id="indexEmbeddingSave" class="btn btn-quiet btn-small">Save model</button></div>
-      <small class="muted">Searching by meaning needs an embedding model; symbols are embedded once and cached. A <code>local:</code> prefix embeds through the runtime on this machine instead of the router, so no router key is needed. Empty turns it off, and the word search always works.</small>
-      <div id="indexResults" class="skill-list">
-        <p class="empty-note">Enter a query to search the indexed symbols.</p>
-      </div>
-    </section>
-
-    <section id="filesPane" class="pane hidden">
-      <div class="ws-card">
-        <div class="ws-title-row">
-          <svg class="icon ws-icon"><use href="#i-folder"/></svg>
-          <div class="ws-title-text">
-            <strong id="wsName">No folder open</strong>
-            <span id="wsPath">Open a folder to browse and edit files.</span>
-          </div>
-          <button id="wsClose" class="icon-btn tiny hidden" title="Close folder" aria-label="Close folder">
-            <svg class="icon"><use href="#i-close"/></svg>
-          </button>
-        </div>
-        <div class="ws-actions">
-          <button id="openFolderBtn" class="btn btn-quiet btn-small">Open folder…</button>
-          <button id="scratchBtn" class="btn btn-quiet btn-small">Scratch pad</button>
-        </div>
-        <div id="wsRecent" class="ws-recent hidden"></div>
-      </div>
-      <div id="recovered" class="recovered hidden">
-        <div class="recovered-head">
-          <span id="recoveredTitle">Recovered buffers</span>
-          <button id="recoveredDiscard" class="tree-tool danger" title="Delete every recovered buffer in this folder">Discard all</button>
-        </div>
-        <div id="recoveredList" class="recovered-list"></div>
-      </div>
-      <div class="tree-tools hidden" id="treeTools">
-        <button id="newFileBtn" class="tree-tool" title="New file">+ File</button>
-        <button id="newFolderBtn" class="tree-tool" title="New folder">+ Folder</button>
-        <button id="renameBtn" class="tree-tool" title="Rename selected">Rename</button>
-        <button id="deleteBtn" class="tree-tool danger" title="Delete selected">Delete</button>
-      </div>
-      <div id="fileTree" class="tree" role="tree" aria-label="Workspace files"></div>
     </section>
 
     <footer class="sidebar-foot">
       <div class="conn-row">
         <span id="connDot" class="conn-dot"></span>
         <span id="connText">Checking router…</span>
-      </div>
-      <div class="foot-actions">
-        <button id="localBtn" class="foot-btn" title="Local AI — run models on this machine"><svg class="icon"><use href="#i-cpu"/></svg><span>Local AI</span></button>
-        <button id="routerBtn" class="foot-btn" title="Router console"><svg class="icon"><use href="#i-spark"/></svg><span>Router</span></button>
-        <button id="usageBtn" class="foot-btn" title="Usage analytics"><svg class="icon"><use href="#i-chart"/></svg><span>Usage</span></button>
-        <button id="settingsBtn" class="foot-btn" title="Settings"><svg class="icon"><use href="#i-gear"/></svg><span>Settings</span></button>
-        <button id="workspacesBtn" class="foot-btn" title="Spaces — projects"><svg class="icon"><use href="#i-layers"/></svg><span>Spaces</span></button>
-        <button id="agentsBtn" class="foot-btn" title="Agents"><svg class="icon"><use href="#i-user"/></svg><span>Agents</span></button>
-        <button id="integrationsBtn" class="foot-btn" title="Connections"><svg class="icon"><use href="#i-cube"/></svg><span>Connections</span></button>
-        <button id="artifactsBtn" class="foot-btn" title="Files"><svg class="icon"><use href="#i-file"/></svg><span>Files</span></button>
-        <button id="automationBtn" class="foot-btn" title="Automation"><svg class="icon"><use href="#i-undo"/></svg><span>Auto</span></button>
-        <button id="runsBtn" class="foot-btn" title="Agent runs"><svg class="icon"><use href="#i-play"/></svg><span>Runs</span></button>
-        <button id="engineeringBtn" class="foot-btn" title="Autonomous engineering"><svg class="icon"><use href="#i-spark"/></svg><span>Engineering</span></button>
-        <button id="improveBtn" class="foot-btn" title="Self-improvement"><svg class="icon"><use href="#i-chart"/></svg><span>Improve</span></button>
-        <button id="qualityBtn" class="foot-btn" title="Software quality"><svg class="icon"><use href="#i-layers"/></svg><span>Quality</span></button>
-        <button id="devopsBtn" class="foot-btn" title="DevOps and delivery"><svg class="icon"><use href="#i-cube"/></svg><span>DevOps</span></button>
-        <button id="collabBtn" class="foot-btn" title="Team collaboration"><svg class="icon"><use href="#i-user"/></svg><span>Team</span></button>
-        <button id="securityBtn" class="foot-btn" title="Security and compliance"><svg class="icon"><use href="#i-shield"/></svg><span>Security</span></button>
-        <button id="knowledgeBtn" class="foot-btn" title="Knowledge and memory"><svg class="icon"><use href="#i-spark"/></svg><span>Knowledge</span></button>
-        <button id="pluginsBtn" class="foot-btn" title="Plugins — extensions, skills and registries"><svg class="icon"><use href="#i-cube"/></svg><span>Plugins</span></button>
-        <button id="marketplaceBtn" class="foot-btn" title="Ecosystem marketplace"><svg class="icon"><use href="#i-cube"/></svg><span>Market</span></button>
-        <button id="performanceBtn" class="foot-btn" title="Performance and resources"><svg class="icon"><use href="#i-chart"/></svg><span>Performance</span></button>
       </div>
       <p class="foot-note">Chats stay in local SQLite. Files stay on this computer.</p>
     </footer>
@@ -260,7 +112,7 @@
       </button>
       <div id="tabs" class="tabs" role="tablist" aria-label="Open views"></div>
       <div class="tabbar-tools">
-        <button id="newChatTop" class="icon-btn" title="New thread" aria-label="New thread">
+        <button id="newChatTop" class="icon-btn" title="New chat" aria-label="New chat">
           <svg class="icon"><use href="#i-plus"/></svg>
         </button>
         <button id="paletteBtn" class="icon-btn" title="Command palette (Ctrl/Cmd+K)" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K">
@@ -268,13 +120,13 @@
         </button>
         <span id="connPill" class="status-pill"><span class="conn-dot"></span><span id="connPillText">checking…</span></span>
         <span class="panel-toggles" role="group" aria-label="Panels">
-          <button id="leftPanelToggle" class="icon-btn panel-toggle" title="Left panel: threads, files, skills" aria-label="Toggle left panel" aria-pressed="false">
+          <button id="leftPanelToggle" class="icon-btn panel-toggle" title="Left panel: navigation" aria-label="Toggle left panel" aria-pressed="false">
             <svg class="icon"><use href="#i-panel-left"/></svg>
           </button>
-          <button id="rightPanelToggle" class="icon-btn panel-toggle" title="Right panel: router status and usage" aria-label="Toggle right panel" aria-pressed="false">
+          <button id="rightPanelToggle" class="icon-btn panel-toggle" title="Info panel: workspace stats and context" aria-label="Toggle info panel" aria-pressed="false">
             <svg class="icon"><use href="#i-panel-right"/></svg>
           </button>
-          <button id="bottomPanelToggle" class="icon-btn panel-toggle" title="Bottom panel: terminal in the project folder" aria-label="Toggle bottom panel" aria-pressed="false">
+          <button id="bottomPanelToggle" class="icon-btn panel-toggle" title="Terminal panel" aria-label="Toggle bottom panel" aria-pressed="false">
             <svg class="icon"><use href="#i-terminal"/></svg>
           </button>
         </span>
@@ -286,12 +138,12 @@
             <p class="layout-head">Show</p>
             <label class="layout-item"><input type="checkbox" data-layout="activity" checked><span>Activity bar</span></label>
             <label class="layout-item"><input type="checkbox" data-layout="left" checked><span>Left panel</span></label>
-            <label class="layout-item"><input type="checkbox" data-layout="right" checked><span>Assistant panel</span></label>
+            <label class="layout-item"><input type="checkbox" data-layout="right" checked><span>Info panel</span></label>
             <label class="layout-item"><input type="checkbox" data-layout="bottom"><span>Bottom panel</span></label>
             <label class="layout-item"><input type="checkbox" data-layout="status" checked><span>Status bar</span></label>
-            <p class="layout-head">Assistant</p>
-            <label class="layout-item"><input type="checkbox" data-layout="center" checked><span>Center thread</span></label>
-            <label class="layout-item"><input type="checkbox" data-layout="maximize"><span>Full-screen assistant</span></label>
+            <p class="layout-head">Workspace</p>
+            <label class="layout-item"><input type="checkbox" data-layout="center"><span>Focus thread</span></label>
+            <label class="layout-item"><input type="checkbox" data-layout="maximize"><span>Full-screen workspace</span></label>
             <button id="layoutReset" class="layout-reset" type="button">Reset layout</button>
           </div>
         </div>
@@ -301,7 +153,96 @@
       </div>
     </div>
 
+    <section id="homeView" class="view page-view hidden" role="tabpanel" aria-label="Home">
+      <div class="page home-page">
+        <header class="home-hero">
+          <div class="home-hero-brand">
+            <img src="/static/brand/logo.svg" alt="" width="40" height="40">
+            <div>
+              <p class="eyebrow">Saarthi Studio</p>
+              <h1>Your local-first AI workspace</h1>
+            </div>
+          </div>
+          <p class="home-subtitle">Organize conversations into projects, inspect code and generated artifacts, connect real external tools, and keep your data on your machine.</p>
+          <div class="home-actions">
+            <button type="button" id="homeNewChat" class="btn btn-accent"><svg class="icon"><use href="#i-plus"/></svg><span>New chat</span></button>
+            <button type="button" id="homeNewProject" class="btn btn-quiet"><svg class="icon"><use href="#i-folder"/></svg><span>New project</span></button>
+            <button type="button" id="homeOpenFolder" class="btn btn-quiet"><svg class="icon"><use href="#i-layers"/></svg><span>Open folder</span></button>
+            <button type="button" id="homeBrowseArtifacts" class="btn btn-quiet"><svg class="icon"><use href="#i-file"/></svg><span>Artifacts</span></button>
+            <button type="button" id="homeConnectIntegration" class="btn btn-quiet"><svg class="icon"><use href="#i-cube"/></svg><span>Integrations</span></button>
+          </div>
+        </header>
+
+        <div class="home-metrics" aria-label="Workspace statistics">
+          <div class="stat-card"><span>Total chats</span><strong id="homeTotalChats" class="num">0</strong></div>
+          <div class="stat-card"><span>Total projects</span><strong id="homeTotalProjects" class="num">0</strong></div>
+          <div class="stat-card"><span>Project threads</span><strong id="homeTotalThreads" class="num">0</strong></div>
+          <div class="stat-card"><span>Total artifacts</span><strong id="homeTotalArtifacts" class="num">0</strong></div>
+        </div>
+
+        <div class="home-grid">
+          <section class="card home-section" aria-labelledby="homeProjectsHeading">
+            <div class="home-section-head">
+              <h2 id="homeProjectsHeading">Recent projects</h2>
+              <button type="button" id="homeViewAllProjects" class="btn btn-link btn-small">View all</button>
+            </div>
+            <div id="homeRecentProjects" class="home-list"><p class="empty-note">No projects yet.</p></div>
+          </section>
+
+          <section class="card home-section" aria-labelledby="homeChatsHeading">
+            <div class="home-section-head">
+              <h2 id="homeChatsHeading">Recent chats</h2>
+              <button type="button" id="homeViewAllChats" class="btn btn-link btn-small">Open chat</button>
+            </div>
+            <div id="homeRecentChats" class="home-list"><p class="empty-note">No chats yet.</p></div>
+          </section>
+        </div>
+
+        <section class="home-starters" aria-label="Starter prompts">
+          <h2 class="section-title">Quick prompts</h2>
+          <div class="suggestions">
+            <button type="button" class="suggestion" data-prompt="Explain the architecture of the project in the open folder. Start with the entry points and how the pieces fit together.">
+              <span class="suggestion-icon"><svg class="icon"><use href="#i-file"/></svg></span>
+              <span><strong>Explain this codebase</strong><small>Map entry points and data flow</small></span>
+            </button>
+            <button type="button" class="suggestion" data-prompt="Help me debug an error. Ask for the error text if I have not shared it, then explain the likely cause and the fix.">
+              <span class="suggestion-icon"><svg class="icon"><use href="#i-spark"/></svg></span>
+              <span><strong>Debug an error</strong><small>Trace a failure to its cause</small></span>
+            </button>
+            <button type="button" class="suggestion" data-prompt="Review the file I attach for bugs, security problems, and readability. Suggest a concrete improved version.">
+              <span class="suggestion-icon"><svg class="icon"><use href="#i-spark"/></svg></span>
+              <span><strong>Review my open file</strong><small>Attach a file, then ask</small></span>
+            </button>
+            <button type="button" class="suggestion" data-prompt="Write focused tests for the code I attach, covering edge cases and failure paths.">
+              <span class="suggestion-icon"><svg class="icon"><use href="#i-copy"/></svg></span>
+              <span><strong>Write tests</strong><small>Cover edges and failures</small></span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+
     <section id="chatView" class="view chat-view" role="tabpanel" aria-label="Chat" tabindex="-1">
+      <header id="chatHeader" class="chat-header">
+        <div class="chat-header-main">
+          <input id="chatTitleInput" class="chat-title-input" type="text" value="New chat" aria-label="Conversation title" maxlength="120" spellcheck="false">
+          <select id="chatProjectSelect" class="chat-project-select" aria-label="Conversation project">
+            <option value="">Independent chat</option>
+          </select>
+        </div>
+        <div class="chat-header-tools">
+          <span id="chatModelBadge" class="chat-model-label" title="Active model">auto</span>
+          <button type="button" id="chatFilesBtn" class="btn btn-quiet btn-small" title="Browse project files">
+            <svg class="icon"><use href="#i-folder"/></svg><span>Files</span>
+          </button>
+          <button type="button" id="chatTerminalBtn" class="btn btn-quiet btn-small" title="Toggle terminal">
+            <svg class="icon"><use href="#i-terminal"/></svg><span>Terminal</span>
+          </button>
+          <button type="button" id="chatActionsBtn" class="icon-btn" title="Conversation actions" aria-label="Conversation actions">
+            <svg class="icon"><use href="#i-more"/></svg>
+          </button>
+        </div>
+      </header>
       <div id="chatScroll" class="chat-scroll">
         <div class="chat-column">
           <div id="welcome" class="welcome">
@@ -460,16 +401,69 @@
       </div>
     </section>
 
-    <section id="workspacesView" class="view page-view hidden" role="tabpanel" aria-label="Workspaces">
+    <section id="workspacesView" class="view page-view hidden" role="tabpanel" aria-label="Projects">
       <div class="page">
-        <header class="page-head">
-          <p class="eyebrow">Projects, folders and threads</p>
-          <h1>Spaces</h1>
-          <p>A space is a project: one folder on disk with its own threads, files and settings. Pick a space in the sidebar to switch everything below, or open a folder to work outside any project. The lists show real server-side state — nothing here is a mockup.</p>
+        <header class="page-head projects-header">
+          <div>
+            <p class="eyebrow">Workspaces &amp; codebase</p>
+            <h1>Projects</h1>
+            <p>Each project organizes conversations, files, search, and source control around one local workspace folder.</p>
+          </div>
+          <div class="projects-header-actions">
+            <button type="button" id="projectsCreateBtn" class="btn btn-accent"><svg class="icon"><use href="#i-plus"/></svg><span>New project</span></button>
+            <button type="button" id="projectsOpenFolderBtn" class="btn btn-quiet"><svg class="icon"><use href="#i-folder"/></svg><span>Open folder…</span></button>
+          </div>
         </header>
-        <div id="workspaceProjects" class="list-block"></div>
-        <h2 class="section-title">Open folder</h2>
-        <div id="workspaceOpen" class="list-block"></div>
+
+        <div class="projects-subtabs" role="tablist" aria-label="Project tools">
+          <button type="button" class="subtab-btn active" data-project-tool="overview" role="tab" aria-selected="true">Projects</button>
+          <button type="button" class="subtab-btn" data-project-tool="files" role="tab" aria-selected="false">Files</button>
+          <button type="button" class="subtab-btn" data-project-tool="search" role="tab" aria-selected="false">Search</button>
+          <button type="button" class="subtab-btn" data-project-tool="scm" role="tab" aria-selected="false">Source Control</button>
+          <button type="button" id="projectsRunsBtn" class="subtab-btn">Agent Runs</button>
+        </div>
+
+        <div id="projectsOverviewSection">
+          <div id="workspaceProjects" class="list-block"></div>
+          <h2 class="section-title">Open folder</h2>
+          <div id="workspaceOpen" class="list-block"></div>
+        </div>
+
+        <div id="projectsToolsHost" class="projects-tools-host hidden">
+          <section id="filesPane" class="pane">
+            <div class="ws-card">
+              <div class="ws-title-row">
+                <svg class="icon ws-icon"><use href="#i-folder"/></svg>
+                <div class="ws-title-text">
+                  <strong id="wsName">No folder open</strong>
+                  <span id="wsPath">Open a folder to browse and edit files.</span>
+                </div>
+                <button id="wsClose" class="icon-btn tiny hidden" title="Close folder" aria-label="Close folder">
+                  <svg class="icon"><use href="#i-close"/></svg>
+                </button>
+              </div>
+              <div class="ws-actions">
+                <button id="openFolderBtn" class="btn btn-quiet btn-small">Open folder…</button>
+                <button id="scratchBtn" class="btn btn-quiet btn-small">Scratch pad</button>
+              </div>
+              <div id="wsRecent" class="ws-recent hidden"></div>
+            </div>
+            <div id="recovered" class="recovered hidden">
+              <div class="recovered-head">
+                <span id="recoveredTitle">Recovered buffers</span>
+                <button id="recoveredDiscard" class="tree-tool danger" title="Delete every recovered buffer in this folder">Discard all</button>
+              </div>
+              <div id="recoveredList" class="recovered-list"></div>
+            </div>
+            <div class="tree-tools hidden" id="treeTools">
+              <button id="newFileBtn" class="tree-tool" title="New file">+ File</button>
+              <button id="newFolderBtn" class="tree-tool" title="New folder">+ Folder</button>
+              <button id="renameBtn" class="tree-tool" title="Rename selected">Rename</button>
+              <button id="deleteBtn" class="tree-tool danger" title="Delete selected">Delete</button>
+            </div>
+            <div id="fileTree" class="tree" role="tree" aria-label="Workspace files"></div>
+          </section>
+        </div>
       </div>
     </section>
 
@@ -486,23 +480,259 @@
 
     <section id="integrationsView" class="view page-view hidden" role="tabpanel" aria-label="Integrations">
       <div class="page">
-        <header class="page-head">
-          <p class="eyebrow">What Studio is talking to right now</p>
-          <h1>Connections</h1>
-          <p>One row per backend connection — the AI router, OmniRoute, the remote host and this machine's status — with a live Test button beside each so the answer is always fresh. If a connector is red, start it there.</p>
+        <header class="page-head projects-header">
+          <div>
+            <p class="eyebrow">External tools &amp; providers</p>
+            <h1>Integrations</h1>
+            <p>Connect real AI routers, local runtimes, MCP servers, Git repositories, databases, and webhooks. Connected status only appears after a verified check.</p>
+          </div>
+          <div class="projects-header-actions">
+            <button type="button" id="integrationsRefresh" class="btn btn-quiet"><svg class="icon"><use href="#i-arrow"/></svg><span>Refresh</span></button>
+          </div>
         </header>
-        <div id="integrationsList" class="list-block"></div>
+
+        <div id="integrationSummary" class="stats-grid"></div>
+
+        <div class="integrations-toolbar">
+          <label class="field integrations-search-field">
+            <span class="sr-only">Search integrations</span>
+            <input id="integrationSearch" type="search" placeholder="Search integrations by name, capability, or status…" autocomplete="off">
+          </label>
+          <select id="integrationCategory" aria-label="Integration category">
+            <option value="">All categories</option>
+            <option value="popular">Popular</option>
+            <option value="developer">Developer Tools</option>
+            <option value="communication">Communication</option>
+            <option value="documents">Documents and Projects</option>
+            <option value="ai">AI &amp; Models</option>
+          </select>
+        </div>
+
+        <div id="integrationCatTabs" class="integration-cat-tabs" role="tablist" aria-label="Integration categories">
+          <button type="button" class="subtab-btn active" data-int-cat="">All</button>
+          <button type="button" class="subtab-btn" data-int-cat="popular">Popular</button>
+          <button type="button" class="subtab-btn" data-int-cat="developer">Developer Tools</button>
+          <button type="button" class="subtab-btn" data-int-cat="communication">Communication</button>
+          <button type="button" class="subtab-btn" data-int-cat="documents">Documents and Projects</button>
+          <button type="button" class="subtab-btn" data-int-cat="ai">AI &amp; Models</button>
+        </div>
+
+        <p id="integrationNotice" class="notice hidden" role="status"></p>
+
+        <div id="integrationConnectedSection" class="hidden">
+          <h2 class="section-title">Connected integrations</h2>
+          <div id="integrationConnectedList" class="integration-list" role="list" aria-label="Connected integrations"></div>
+        </div>
+
+        <h2 class="section-title">All integrations</h2>
+        <div id="integrationInventoryList" class="integration-list" role="list" aria-label="Integrations"></div>
+        <div id="integrationsList" class="list-block hidden"></div>
+
+        <h2 class="section-title">Available connector types</h2>
+        <p class="field-note">Supported types can be configured below. Unsupported types remain unavailable until a real implementation exists.</p>
+        <div id="integrationCatalog" class="integration-list" role="list" aria-label="Available connector types"></div>
+
+        <div class="card form-card">
+          <h2 class="form-group-title">Add or edit a connector</h2>
+          <p class="field-note">Credentials are stored in the local credential store and never exposed in logs or lists.</p>
+          <div class="form-row">
+            <label class="field">
+              <span>Name</span>
+              <input id="integrationName" type="text" placeholder="Production API" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Kind</span>
+              <select id="integrationKind">
+                <option value="rest">REST API</option>
+                <option value="github">GitHub</option>
+                <option value="gitlab">GitLab</option>
+                <option value="bitbucket">Bitbucket</option>
+                <option value="sqlite">SQLite (read-only)</option>
+                <option value="webhook">Signed webhook</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest github gitlab bitbucket">
+            <label class="field">
+              <span>Base URL</span>
+              <input id="integrationBaseUrl" type="url" placeholder="https://api.example.com/v1" autocomplete="off">
+              <small>HTTPS is required off this machine. GitHub/GitLab/Bitbucket may leave this blank to use their public API.</small>
+            </label>
+            <label class="field" data-integration-for="rest">
+              <span>Test path</span>
+              <input id="integrationTestPath" type="text" placeholder="health" autocomplete="off">
+              <small>Relative to the base URL. A 2xx or 3xx answer records a successful connection.</small>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="github bitbucket">
+            <label class="field">
+              <span>Owner / workspace</span>
+              <input id="integrationOwner" type="text" placeholder="acme" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Repository</span>
+              <input id="integrationRepo" type="text" placeholder="studio" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="gitlab">
+            <label class="field">
+              <span>Project path</span>
+              <input id="integrationProject" type="text" placeholder="group/project" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Repository name</span>
+              <input id="integrationGitlabRepo" type="text" placeholder="project" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="sqlite">
+            <label class="field field-wide">
+              <span>Database file</span>
+              <input id="integrationDbPath" type="text" placeholder="/home/you/data/app.db" autocomplete="off">
+              <small>Absolute path. Opened read-only; writes are refused.</small>
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest">
+            <label class="field">
+              <span>Authentication</span>
+              <select id="integrationAuth">
+                <option value="none">None</option>
+                <option value="bearer">Bearer token</option>
+                <option value="header">Custom header</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Header name</span>
+              <input id="integrationHeader" type="text" placeholder="X-API-Key" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest github gitlab bitbucket">
+            <label class="field field-wide">
+              <span>Token / API key</span>
+              <input id="integrationToken" type="password" placeholder="Leave blank to keep the saved credential" autocomplete="new-password">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="webhook">
+            <label class="field">
+              <span>Destination URL</span>
+              <input id="integrationWebhookUrl" type="url" placeholder="https://hooks.example.com/sarthi" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Events</span>
+              <input id="integrationEvents" type="text" value="*" placeholder="* or project.created,agent.run.completed" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="webhook">
+            <label class="field field-wide">
+              <span>Signing secret</span>
+              <input id="integrationSecret" type="password" placeholder="Leave blank to keep the saved secret" autocomplete="new-password">
+            </label>
+          </div>
+          <div class="form-row" data-integration-for="rest github gitlab bitbucket webhook">
+            <label class="field">
+              <span>Timeout (seconds)</span>
+              <input id="integrationTimeout" type="number" min="1" max="60" value="15" autocomplete="off">
+            </label>
+            <label class="field" data-integration-for="rest">
+              <span>GET retries</span>
+              <input id="integrationRetries" type="number" min="0" max="3" value="0" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="button" id="integrationSave" class="btn btn-accent">Add integration</button>
+            <button type="button" id="integrationCancel" class="btn btn-quiet hidden">Cancel edit</button>
+          </div>
+          <p id="integrationFormNotice" class="notice hidden" role="status"></p>
+          <div class="form-actions">
+            <button type="button" id="integrationClearToken" class="btn btn-quiet btn-small danger hidden">Remove saved token</button>
+            <button type="button" id="integrationClearSecret" class="btn btn-quiet btn-small danger hidden">Remove signing secret</button>
+          </div>
+        </div>
+
+        <div class="card form-card">
+          <div class="home-section-head">
+            <h2 class="form-group-title">Recent integration activity</h2>
+            <button type="button" id="integrationLogsRefresh" class="btn btn-quiet btn-small">Refresh activity</button>
+          </div>
+          <div id="integrationLogs" class="list-block"></div>
+        </div>
       </div>
     </section>
 
     <section id="artifactsView" class="view page-view hidden" role="tabpanel" aria-label="Artifacts">
       <div class="page">
-        <header class="page-head">
-          <p class="eyebrow">Files in the open folder</p>
-          <h1>Artifacts</h1>
-          <p>Everything in the workspace you opened, grouped by type. Click a file to open it in the editor.</p>
+        <header class="page-head projects-header">
+          <div>
+            <p class="eyebrow">Generated &amp; workspace files</p>
+            <h1>Artifacts</h1>
+            <p>Browse, preview, create, download, and attach documents, code, spreadsheets, presentations, websites, and designs in the open workspace.</p>
+          </div>
+          <div class="projects-header-actions">
+            <button type="button" id="artifactCreateBtn" class="btn btn-accent"><svg class="icon"><use href="#i-plus"/></svg><span>New artifact</span></button>
+            <button type="button" id="artifactRefreshBtn" class="btn btn-quiet">Refresh</button>
+          </div>
         </header>
-        <div id="artifactsList" class="list-block"></div>
+
+        <div class="artifacts-toolbar">
+          <div id="artifactsTabs" class="projects-subtabs" role="tablist" aria-label="Artifact ownership">
+            <button type="button" class="subtab-btn active" data-artifact-scope="yours" role="tab" aria-selected="true">Your Artifacts</button>
+            <button type="button" class="subtab-btn" data-artifact-scope="shared" role="tab" aria-selected="false">Shared with You</button>
+          </div>
+          <div class="artifacts-view-controls">
+            <input id="artifactSearch" type="search" class="artifact-search" placeholder="Search artifacts…" autocomplete="off" aria-label="Search artifacts">
+            <div class="view-mode-group" role="group" aria-label="View layout">
+              <button type="button" id="artifactsViewGrid" class="icon-btn active" title="Grid view" aria-label="Grid view" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg></button>
+              <button type="button" id="artifactsViewList" class="icon-btn" title="List view" aria-label="List view" aria-pressed="false"><svg class="icon"><use href="#i-list"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="artifactTypeTabs" class="integration-cat-tabs" role="tablist" aria-label="Artifact types">
+          <button type="button" class="subtab-btn active" data-artifact-type="">All</button>
+          <button type="button" class="subtab-btn" data-artifact-type="document">Documents</button>
+          <button type="button" class="subtab-btn" data-artifact-type="code">Code</button>
+          <button type="button" class="subtab-btn" data-artifact-type="spreadsheet">Spreadsheets</button>
+          <button type="button" class="subtab-btn" data-artifact-type="presentation">Presentations</button>
+          <button type="button" class="subtab-btn" data-artifact-type="website">Websites</button>
+          <button type="button" class="subtab-btn" data-artifact-type="design">Designs</button>
+          <button type="button" class="subtab-btn" data-artifact-type="other">Other</button>
+        </div>
+
+        <div id="artifactsList" class="artifacts-grid"></div>
+      </div>
+
+      <div id="newArtifactModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="newArtifactTitle">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="newArtifactTitle">New artifact</h2>
+            <button type="button" id="newArtifactClose" class="icon-btn" aria-label="Close dialog"><svg class="icon"><use href="#i-close"/></svg></button>
+          </header>
+          <div class="form-row">
+            <label class="field">
+              <span>File path</span>
+              <input id="newArtifactPath" type="text" placeholder="docs/architecture.md" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Format</span>
+              <select id="newArtifactKind">
+                <option value="document">Document (.md)</option>
+                <option value="code">Code (.ts)</option>
+                <option value="spreadsheet">Spreadsheet (.csv)</option>
+                <option value="presentation">Presentation (.md)</option>
+                <option value="website">Website (.html)</option>
+                <option value="design">Design (.svg)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Initial content</span>
+            <textarea id="newArtifactContent" rows="6" placeholder="# Document title"></textarea>
+          </label>
+          <div id="newArtifactMessage" class="notice hidden"></div>
+          <footer class="modal-foot">
+            <button type="button" id="newArtifactCancel" class="btn btn-quiet">Cancel</button>
+            <button type="button" id="newArtifactSave" class="btn btn-accent">Create artifact</button>
+          </footer>
+        </div>
       </div>
     </section>
 
@@ -1599,687 +1829,565 @@
     </section>
 
     <section id="settingsView" class="view page-view hidden" role="tabpanel" aria-label="Settings">
-      <div class="page">
+      <div class="page settings-page">
         <header class="page-head">
-          <p class="eyebrow">Preferences</p>
+          <p class="eyebrow">Workspace settings</p>
           <h1>Settings</h1>
-          <p>Connection, appearance, chat context, deep search and privacy — one place, saved to this computer.</p>
+          <p>All application preferences, providers, integrations, terminal defaults, skills, usage, and archives in one place.</p>
         </header>
         <label class="settings-search">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <span class="sr-only">Search settings</span>
           <input id="settingsSearch" type="search" placeholder="Search settings…" autocomplete="off" aria-controls="settingsNav">
         </label>
-        <p id="settingsSearchEmpty" class="empty-note hidden" role="status">No setting matches that search. Try “provider”, “theme”, “agent” or “privacy”.</p>
-        <nav id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
-          <button type="button" data-settings-section="connection" class="active" aria-selected="true">Connection</button>
-          <button type="button" data-settings-section="integrations" aria-selected="false">Integrations</button>
-          <button type="button" data-settings-section="appearance" aria-selected="false">Appearance</button>
-          <button type="button" data-settings-section="context" aria-selected="false">Chat context</button>
-          <button type="button" data-settings-section="search" data-feature="deep_search" aria-selected="false">Deep search</button>
-          <button type="button" data-settings-section="openai" data-feature="openai_platform" aria-selected="false">OpenAI Platform</button>
-          <button type="button" data-settings-section="permissions" data-feature="permissions" aria-selected="false">Permissions</button>
-          <button type="button" data-settings-section="mcp" data-feature="mcp" aria-selected="false">MCP</button>
-          <button type="button" data-settings-section="diagnostics" data-feature="diagnostics" aria-selected="false">Diagnostics</button>
-          <button type="button" data-settings-section="extensions" data-feature="extensions" aria-selected="false">Extensions</button>
-          <button type="button" data-settings-section="privacy" aria-selected="false">Privacy</button>
-          <button type="button" data-settings-section="about" aria-selected="false">Privacy &amp; about</button>
-        </nav>
-        <form id="settingsForm" class="form-card">
-          <section id="settings-connection" class="settings-section card form-card-inner">
-          <h2 class="form-group-title">Connection</h2>
-          <div class="field preset-field">
-            <span>Backend platform</span>
-            <div id="backendPresets" class="preset-grid" role="listbox" aria-label="Backend presets"></div>
-            <small id="presetNote">Pick a platform to fill the fields below, or type any OpenAI-compatible URL yourself.</small>
-            <a id="presetKeyLink" class="preset-keylink hidden" target="_blank" rel="noopener noreferrer">Get a key ↗</a>
-          </div>
-          <label class="field">
-            <span>Router base URL</span>
-            <input id="baseUrl" type="url" placeholder="http://localhost:3001/v1" required>
-            <small>FreeLLMAPI default: <code>http://localhost:3001/v1</code> · OmniRoute: <code>http://localhost:20128/v1</code></small>
-          </label>
-          <label class="field">
-            <span>Router API key</span>
-            <input id="apiKey" type="password" placeholder="Paste your router API key" autocomplete="new-password">
-            <small id="keyStatus">Stored in the OS credential store, not in config.json.</small>
-          </label>
-          <div class="form-actions">
-            <button type="button" id="forgetApiKey" class="btn btn-quiet btn-small danger">Remove saved router key</button>
-          </div>
-          <label class="field">
-            <span>Model</span>
-            <input id="model" type="text" value="auto" placeholder="auto">
-            <small>Use <code>auto</code> when the router handles model selection and fallback.</small>
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-accent">Save settings</button>
-            <button type="button" id="testConnection" class="btn btn-quiet">Test connection</button>
-            <button type="button" id="openProviderDashboardSettings" class="btn btn-link">Open router dashboard ↗</button>
-          </div>
-          <h3 class="form-group-title">Providers</h3>
-          <p class="field-note">Named endpoints, each with its own key and models. Chat, agent runs and the model list use the active one; the Router fields above stay as the built-in default, so switching never loses either setting. A test also caches the endpoint's model list.</p>
-          <div id="providerList" class="provider-list" role="list" aria-label="Providers"></div>
-          <div class="provider-form">
-            <label class="field">
-              <span>Name</span>
-              <input id="providerName" type="text" placeholder="Groq" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Base URL</span>
-              <input id="providerBaseUrl" type="url" placeholder="https://api.groq.com/openai/v1" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>API key</span>
-              <input id="providerKey" type="password" placeholder="Key for this provider" autocomplete="new-password">
-            </label>
-            <label class="field">
-              <span>Default model</span>
-              <input id="providerModel" type="text" placeholder="auto" autocomplete="off">
-            </label>
-            <div class="form-actions">
-              <button type="button" id="providerSave" class="btn btn-small btn-accent">Add provider</button>
-              <button type="button" id="providerCancel" class="btn btn-quiet btn-small hidden">Cancel edit</button>
-            </div>
-          </div>
-          </section>
+        <p id="settingsSearchEmpty" class="empty-note hidden" role="status">No setting matches that search. Try “provider”, “theme”, “terminal”, or “privacy”.</p>
 
-          <section id="settings-integrations" class="settings-section card form-card-inner hidden">
-          <h2 class="form-group-title">Integrations</h2>
-          <p>One inventory over the provider, local-runtime, MCP, extension and Git systems that already exist, plus optional outbound connectors. A status of <strong>Connected</strong> is shown only after a real test succeeded; <strong>Configured</strong> means saved but not tested. Credentials are kept in the OS credential store, never in this page or in the integration file.</p>
-          <div id="integrationSummary" class="stats-grid"></div>
-          <div class="form-row">
-            <label class="field">
-              <span>Search</span>
-              <input id="integrationSearch" type="search" placeholder="Name, capability, status…" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Category</span>
-              <select id="integrationCategory">
-                <option value="">All categories</option>
-                <option value="AI &amp; models">AI &amp; models</option>
-                <option value="Tools &amp; extensions">Tools &amp; extensions</option>
-                <option value="Source &amp; CI">Source &amp; CI</option>
-                <option value="APIs">APIs</option>
-                <option value="Data">Data</option>
-                <option value="Events">Events</option>
-                <option value="Editors">Editors</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="button" id="integrationsRefresh" class="btn btn-quiet">Refresh inventory</button>
-          </div>
-          <p id="integrationNotice" class="notice hidden" role="status"></p>
-          <div id="integrationInventoryList" class="integration-list" role="list" aria-label="Integrations"></div>
+        <div class="settings-shell">
+          <nav id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
+            <button type="button" data-settings-section="general" class="active" aria-selected="true">General</button>
+            <button type="button" data-settings-section="appearance" aria-selected="false">Appearance</button>
+            <button type="button" data-settings-section="notifications" aria-selected="false">Notifications</button>
+            <button type="button" data-settings-section="account" aria-selected="false">Account</button>
+            <button type="button" data-settings-section="providers" aria-selected="false">Model Providers</button>
+            <button type="button" data-settings-section="integrations" aria-selected="false">Integrations</button>
+            <button type="button" data-settings-section="terminal" aria-selected="false">Terminal</button>
+            <button type="button" data-settings-section="developer" aria-selected="false">Developer API</button>
+            <button type="button" data-settings-section="skills" aria-selected="false">Skills</button>
+            <button type="button" data-settings-section="shortcuts" aria-selected="false">Keyboard Shortcuts</button>
+            <button type="button" data-settings-section="usage" aria-selected="false">Usage and Billing</button>
+            <button type="button" data-settings-section="project" aria-selected="false">Project Settings</button>
+            <button type="button" data-settings-section="apps" aria-selected="false">Apps and Downloads</button>
+            <button type="button" data-settings-section="archived" aria-selected="false">Archived</button>
+          </nav>
 
-          <h3 class="form-group-title">Available connector types</h3>
-          <p class="field-note">Supported types can be configured below. An unsupported type is not installed, not connected, and will stay unavailable until this build has a real implementation.</p>
-          <div id="integrationCatalog" class="integration-list" role="list" aria-label="Available connector types"></div>
-
-          <h3 class="form-group-title">Add or edit a connector</h3>
-          <p class="field-note">Only the fields for the selected kind are used. Existing integrations can be edited from their card. A token is never shown again after saving; leaving it blank keeps the saved value.</p>
-          <div class="form-row">
-            <label class="field">
-              <span>Name</span>
-              <input id="integrationName" type="text" placeholder="Production API" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Kind</span>
-              <select id="integrationKind">
-                <option value="rest">REST API</option>
-                <option value="github">GitHub</option>
-                <option value="gitlab">GitLab</option>
-                <option value="bitbucket">Bitbucket</option>
-                <option value="sqlite">SQLite (read-only)</option>
-                <option value="webhook">Signed webhook</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="rest github gitlab bitbucket">
-            <label class="field">
-              <span>Base URL</span>
-              <input id="integrationBaseUrl" type="url" placeholder="https://api.example.com/v1" autocomplete="off">
-              <small>HTTPS is required off this machine. GitHub/GitLab/Bitbucket may leave this blank to use their public API.</small>
-            </label>
-            <label class="field" data-integration-for="rest">
-              <span>Test path</span>
-              <input id="integrationTestPath" type="text" placeholder="health" autocomplete="off">
-              <small>Relative to the base URL. A 2xx or 3xx answer records a successful connection.</small>
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="github bitbucket">
-            <label class="field">
-              <span>Owner / workspace</span>
-              <input id="integrationOwner" type="text" placeholder="acme" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Repository</span>
-              <input id="integrationRepo" type="text" placeholder="studio" autocomplete="off">
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="gitlab">
-            <label class="field">
-              <span>Project path</span>
-              <input id="integrationProject" type="text" placeholder="group/project" autocomplete="off">
-              <small>The URL-encoded project path GitLab uses in its API.</small>
-            </label>
-            <label class="field">
-              <span>Repository name</span>
-              <input id="integrationGitlabRepo" type="text" placeholder="project" autocomplete="off">
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="sqlite">
-            <label class="field field-wide">
-              <span>Database file</span>
-              <input id="integrationDbPath" type="text" placeholder="/home/you/data/app.db" autocomplete="off">
-              <small>Absolute path. It is opened read-only; writes are refused by the connection and by the query validator.</small>
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="rest">
-            <label class="field">
-              <span>Authentication</span>
-              <select id="integrationAuth">
-                <option value="none">None</option>
-                <option value="bearer">Bearer token</option>
-                <option value="header">Custom header</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Header name</span>
-              <input id="integrationHeader" type="text" placeholder="X-API-Key" autocomplete="off">
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="rest github gitlab bitbucket">
-            <label class="field field-wide">
-              <span>Token / API key</span>
-              <input id="integrationToken" type="password" placeholder="Leave blank to keep the saved credential" autocomplete="new-password">
-              <small>Stored in the OS credential store. It is never included in the integration list, logs or frontend state.</small>
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="webhook">
-            <label class="field">
-              <span>Destination URL</span>
-              <input id="integrationWebhookUrl" type="url" placeholder="https://hooks.example.com/sarthi" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Events</span>
-              <input id="integrationEvents" type="text" value="*" placeholder="* or project.created,agent.run.completed" autocomplete="off">
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="webhook">
-            <label class="field field-wide">
-              <span>Signing secret</span>
-              <input id="integrationSecret" type="password" placeholder="Leave blank to keep the saved secret" autocomplete="new-password">
-              <small>HMAC-SHA256 over timestamp, delivery id and body. Incoming events are rejected outside a five-minute window or on a repeated delivery id.</small>
-            </label>
-          </div>
-          <div class="form-row" data-integration-for="rest github gitlab bitbucket webhook">
-            <label class="field">
-              <span>Timeout (seconds)</span>
-              <input id="integrationTimeout" type="number" min="1" max="60" value="15" autocomplete="off">
-            </label>
-            <label class="field" data-integration-for="rest">
-              <span>GET retries</span>
-              <input id="integrationRetries" type="number" min="0" max="3" value="0" autocomplete="off">
-              <small>Only idempotent GET requests and rate-limit/5xx answers are retried. Mutations are never replayed automatically.</small>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="button" id="integrationSave" class="btn btn-accent">Add integration</button>
-            <button type="button" id="integrationCancel" class="btn btn-quiet hidden">Cancel edit</button>
-          </div>
-          <p id="integrationFormNotice" class="notice hidden" role="status"></p>
-          <div class="form-actions">
-            <button type="button" id="integrationClearToken" class="btn btn-quiet btn-small danger hidden">Remove saved token</button>
-            <button type="button" id="integrationClearSecret" class="btn btn-quiet btn-small danger hidden">Remove signing secret</button>
-          </div>
-
-          <h3>Recent integration activity</h3>
-          <p class="muted">Every test, request and delivery records its real status and latency, without request bodies or credentials.</p>
-          <div class="form-actions">
-            <button type="button" id="integrationLogsRefresh" class="btn btn-quiet btn-small">Refresh activity</button>
-          </div>
-          <div id="integrationLogs" class="list-block"></div>
-          </section>
-
-          <section id="settings-openai" class="settings-section card form-card-inner hidden" data-feature="openai_platform">
-          <h2 class="form-group-title">OpenAI Platform</h2>
-          <p>Native platform access through its own <code>/responses</code> API. This is separate from the router above: the key stays on this computer, and the browser only ever learns whether one is saved.</p>
-          <label class="field">
-            <span>Platform API key</span>
-            <input id="openaiKey" type="password" placeholder="Paste an OpenAI Platform key" autocomplete="new-password">
-            <small id="openaiKeyStatus">Stored in the OS credential store, not in config.json.</small>
-            <div class="form-actions">
-              <button type="button" id="forgetOpenaiKey" class="btn btn-quiet btn-small danger">Remove saved platform key</button>
-            </div>
-          </label>
-          <label class="field">
-            <span>Platform base URL</span>
-            <input id="openaiBaseUrl" type="url" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1">
-            <small>Change this only for an endpoint that implements the Responses API.</small>
-          </label>
-          <div class="form-row">
-            <label class="field">
-              <span>Default Thinking level</span>
-              <select id="thinkingLevel">
-                <option value="">Model default (send nothing)</option>
-                <option value="off">Off</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-              <small>Applies to any turn without a project or message setting. A per-message choice always wins.</small>
-            </label>
-            <label class="field">
-              <span>Agent runs</span>
-              <select id="runThinkingLevel">
-                <option value="">Model default (send nothing)</option>
-                <option value="off">Off</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-              <small>Agent scope: below a per-message choice, above the project and global defaults.</small>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Agent runs model</span>
-              <input id="agentModel" type="text" placeholder="auto" autocomplete="off">
-              <small>Agent scope: below a run's own model, above the project and global defaults.</small>
-            </label>
-            <label class="field">
-              <span>Fallback models</span>
-              <input id="fallbackModels" type="text" placeholder="model-a, model-b" autocomplete="off">
-              <small>Tried in order when the chosen model is rate-limited, times out or returns a server error. Never for a rejected request, and never after part of an answer has streamed.</small>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Daily budget (USD)</span>
-              <input id="dailyBudget" type="number" min="0" step="0.01" placeholder="0 = no limit" autocomplete="off">
-              <small>Estimated spend allowed in a rolling 24 hours, from each provider's published prices. Reaching it refuses the next paid call and says why; local inference is unaffected.</small>
-            </label>
-            <label class="field">
-              <span>Agent runs at once</span>
-              <input id="maxConcurrentRuns" type="number" min="1" max="4" step="1" placeholder="1" autocomplete="off">
-              <small>How many agent runs may work in the same workspace together (1-4). Further runs wait in the queue. 1 is the safe default: runs share one folder and nothing locks the files they edit.</small>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field field-wide" data-feature="saved_commands">
-              <span>Saved commands</span>
-              <textarea id="commandPresets" rows="4" spellcheck="false" placeholder="Lint everything :: npm run lint&#10;Release build :: cargo build --release"></textarea>
-              <small>One command per line as <code>name :: command</code>. They appear in the Run panel beside the detected build and test commands and go through the same permission check, which shows the whole line before it runs. Each command runs in the open folder through the platform shell.</small>
-            </label>
-            <label class="field field-wide" data-feature="saved_commands">
-              <span>Language servers</span>
-              <textarea id="languageServers" rows="3" spellcheck="false" placeholder="rust :: /home/you/.cargo/bin/rust-analyzer&#10;python :: pylsp --check-parent-process"></textarea>
-              <small>One server per line as <code>language :: command</code>, for a server that is not on <code>PATH</code> or needs its own arguments. Languages: rust, typescript, javascript, python, go, c, cpp. Quote a path that contains spaces. Nothing is run through a shell, and a language without a line here keeps the built-in program lookup.</small>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-accent">Save all settings</button>
-            <button type="button" id="testOpenAI" class="btn btn-quiet">Test platform key</button>
-          </div>
-          </section>
-
-          <section id="settings-diagnostics" class="settings-section card form-card-inner hidden" data-feature="diagnostics">
-          <h2 class="form-group-title">Diagnostics</h2>
-          <h3>Readiness</h3>
-          <p class="muted">Whether Studio can work right now. The database and a writable data directory are required; a provider without a key, a failed router install or an unhealthy MCP server changes what works, not whether the app runs. Nothing here probes the network &mdash; measured state lives in the Router view and the Provider health card.</p>
-          <p id="readyVerdict" class="muted"></p>
-          <ul id="readyChecks" class="perm-audit"></ul>
-          <div class="form-actions">
-            <button type="button" id="readyRefresh" class="btn btn-quiet">Check again</button>
-          </div>
-          <h3>Timeline</h3>
-          <p>What Studio actually did, newest last: provider requests, permission decisions and agent runs in one timeline. Each row carries the run, project or conversation it belongs to. Prompts, file bodies and key values are never stored here, and the support bundle redacts what a provider returned before it leaves this machine.</p>
-          <div class="form-row">
-            <label class="field">
-              <span>Show</span>
-              <select id="diagArea">
-                <option value="">Everything</option>
-                <option value="provider">Provider requests</option>
-                <option value="permission">Permission decisions</option>
-                <option value="agent">Agent runs</option>
-                <option value="router">Router installs</option>
-                <option value="mcp">MCP servers</option>
-                <option value="workflow">Workflow failures</option>
-              </select>
-              <small>Filtered on the server, over the same rows the panels read.</small>
-            </label>
-            <label class="field">
-              <span>Rows</span>
-              <input id="diagLimit" type="number" min="10" max="500" step="10" value="100" autocomplete="off">
-              <small>At most 500. The newest rows win.</small>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="button" id="diagRefresh" class="btn btn-quiet">Refresh</button>
-            <button type="button" id="diagBundle" class="btn btn-accent">Download support bundle</button>
-          </div>
-          <p id="diagSummary" class="muted"></p>
-          <ul id="diagEvents" class="perm-audit"></ul>
-          <h3>Process log</h3>
-          <p class="muted">Every line is appended to <code id="diagLogPath">studio.log</code> beside the database as it happens, so an entry survives a crash that never reached the timeline. Newest last, redacted and clipped exactly as the support bundle is.</p>
-          <div class="form-actions">
-            <button type="button" id="diagLogRefresh" class="btn btn-quiet">Load process log</button>
-          </div>
-          <ul id="diagLog" class="perm-audit"></ul>
-          </section>
-
-          <section id="settings-extensions" class="settings-section card form-card-inner hidden" data-feature="extensions">
-          <h2 class="form-group-title">Extensions</h2>
-          <p>Folders with a <code>manifest.json</code> in the directory below. Installing means putting a folder in place. A <code>runtime: "wasm"</code> extension runs in a sandbox with no ambient network, clock or environment access. It reaches the open folder only through <code>workspace.read</code> / <code>workspace.write</code>, its own data folder through <code>data_read</code> / <code>data_write</code>, HTTP through <code>network</code> (no redirects), a shell through <code>terminal.run</code> and configured MCP tools through <code>mcp.call</code>; every call is checked against the rules in Permissions and audited. A write, fetch, command or MCP call needs an allow rule there — an MCP call uses the same <code>server.tool</code> target as the agent — because an extension cannot answer a prompt. A manifest may also declare <code>tools</code>: each is a module run on demand with its JSON arguments, which answers once through the tool ABI. Calling one needs an <code>extension_tool</code> allow rule, because a call has no prompt to answer. One run per extension is allowed; while it is in flight the row shows Running… and a Cancel action, which stops the module at its next host call — a module that only computes still ends at its fuel limit. A manifest may also declare <code>providers</code>: each is a preset (name, OpenAI-compatible <code>baseUrl</code>, optional model and key page) added to the backend row in Settings, so an extension can point Studio at a gateway without ever seeing your key. A manifest may also declare <code>panels</code>: each is an HTML view rendered in a sandboxed frame with no network, no access to the app or its API and no way to read your projects, so a panel can draw but cannot act.</p>
-          <p class="muted" id="extensionsDirectory"></p>
-          <label class="field">
-            <span>Folder to install</span>
-            <input id="extensionInstallPath" type="text" placeholder="C:\path\to\hello-tools" autocomplete="off">
-            <small>The folder is copied into the directory above. Its name must equal the manifest id, and symlinks are refused.</small>
-          </label>
-          <div class="form-actions">
-            <button type="button" id="extensionInstall" class="btn btn-accent">Install folder</button>
-            <button type="button" id="extensionsRefresh" class="btn btn-quiet">Refresh</button>
-          </div>
-          <div id="extensionsList" class="list-block"></div>
-          <p class="muted">Recent runs</p>
-          <div id="extensionRuns" class="list-block"></div>
-        </section>
-
-        <div id="extensionPanelModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="extensionPanelTitle">
-          <div class="modal-card">
-            <header class="modal-head">
-              <h2 id="extensionPanelTitle">Extension panel</h2>
-              <button id="extensionPanelClose" class="icon-btn" aria-label="Close panel"><svg class="icon"><use href="#i-close"/></svg></button>
-            </header>
-            <p class="modal-copy" id="extensionPanelNote"></p>
-            <iframe id="extensionPanelFrame" class="extension-panel-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Extension panel"></iframe>
-          </div>
-        </div>
-
-          <section id="settings-permissions" class="settings-section card form-card-inner hidden" data-feature="permissions">
-          <h2 class="form-group-title">Permissions</h2>
-          <p>Rules saved here decide what the agent and the router manager may do. A rule can only make an action <em>stricter</em>: a run started without write access still cannot write, even where a rule allows it. Reads default to allowed; anything that can destroy, spend or expose asks first.</p>
-          <div class="form-row">
-            <label class="field">
-              <span>Action</span>
-              <select id="permAction"></select>
-            </label>
-            <label class="field">
-              <span>Target prefix</span>
-              <input id="permTarget" type="text" placeholder="secrets/ (blank means any target)" autocomplete="off">
-              <small>Longest matching prefix wins. A command rule matches the start of the command line.</small>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Decision</span>
-              <select id="permDecision">
-                <option value="deny">Deny</option>
-                <option value="ask">Ask</option>
-                <option value="allow">Allow</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Scope</span>
-              <select id="permScope">
-                <option value="always">Always</option>
-                <option value="project">This project only</option>
-                <option value="session">This session only</option>
-                <option value="once">Once</option>
-              </select>
-              <small>Session and once rules are never written to disk.</small>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="button" id="permAdd" class="btn btn-accent">Save rule</button>
-            <button type="button" id="permRefresh" class="btn btn-quiet">Refresh</button>
-            <button type="submit" class="btn btn-quiet">Save all settings</button>
-          </div>
-          <h3>Rules in force</h3>
-          <div id="permRules"></div>
-          <h3>Recent decisions</h3>
-          <p class="muted">Rule changes, refusals and approved installs, newest first.</p>
-          <ul id="permAudit" class="perm-audit"></ul>
-          </section>
-
-          <section id="settings-mcp" class="settings-section card form-card-inner hidden" data-feature="mcp">
-          <h2 class="form-group-title">MCP servers</h2>
-          <p>Local Model Context Protocol servers this computer may run or reach. A server is a local command or a remote <code>http(s)</code> endpoint; its tools are checked against <a href="#" data-goto-settings="permissions">Permissions</a> before anything runs, so an unlisted tool asks first.</p>
-          <div class="form-row">
-            <label class="field">
-              <span>Name</span>
-              <input id="mcpName" type="text" placeholder="files" autocomplete="off">
-              <small>Letters, digits, dot, dash or underscore. Rules address a tool as <code>name.tool</code>.</small>
-            </label>
-            <label class="field">
-              <span>Command</span>
-              <input id="mcpCommand" type="text" placeholder="/usr/local/bin/mcp-files" autocomplete="off">
-              <small>The executable; arguments go in the next field.</small>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Transport</span>
-              <select id="mcpTransport">
-                <option value="stdio">stdio — a local command</option>
-                <option value="http">http — streamable HTTP</option>
-                <option value="sse">sse — legacy HTTP + SSE</option>
-              </select>
-              <small>stdio starts a child process; http and sse reach the URL below.</small>
-            </label>
-            <label class="field">
-              <span>URL</span>
-              <input id="mcpUrl" type="text" placeholder="https://example.com/mcp" autocomplete="off">
-              <small>Used by http and sse only. Remote servers must use https://; plain http:// is only for this machine.</small>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Arguments</span>
-              <input id="mcpArgs" type="text" placeholder="--root . --read-only" autocomplete="off">
-              <small>Space-separated. An argument containing a space cannot be expressed here yet.</small>
-            </label>
-            <label class="field">
-              <span>Environment</span>
-              <input id="mcpEnv" type="text" placeholder="TOKEN=… , LOG=debug" autocomplete="off">
-              <small>Comma-separated <code>KEY=value</code>. Values stay on this computer and are never shown again.</small>
-            </label>
-            <label class="field">
-              <span>Headers</span>
-              <input id="mcpHeaders" type="text" placeholder="Authorization=Bearer …" autocomplete="off">
-              <small>Comma-separated <code>Name=value</code> for a remote server. Values are never shown again.</small>
-            </label>
-          </div>
-          <label class="field checkbox-field">
-            <input id="mcpEnabled" type="checkbox" checked>
-            <span>Enabled</span>
-            <small>A disabled server is never started, not even by a test.</small>
-          </label>
-          <div class="form-actions">
-            <button type="button" id="mcpSave" class="btn btn-accent">Save server</button>
-            <button type="button" id="mcpRefresh" class="btn btn-quiet">Refresh</button>
-            <button type="button" id="mcpHealth" class="btn btn-quiet">Check health</button>
-            <button type="submit" class="btn btn-quiet">Save all settings</button>
-          </div>
-          <div id="mcpNotice" class="notice hidden"></div>
-          <h3>Registered servers</h3>
-          <p class="muted">Health is this session's own observation: a server is checked when you test it, press Check health, or a run uses it. Logs are the server's stderr plus what this app did — they stay in memory, hold the newest 200 lines, and show whatever the server chooses to print.</p>
-          <div id="mcpServers"></div>
-          <h3>Tools</h3>
-          <p class="muted">Test a server to discover what it offers. Nothing is cached: a test is a real handshake with a real process.</p>
-          <div id="mcpTools"></div>
-          <div id="mcpExtras"></div>
-          <label class="field">
-            <span>Arguments (JSON)</span>
-            <textarea id="mcpArgsJson" rows="4" spellcheck="false" placeholder='{"path": "src/main.rs"}'></textarea>
-            <small>Checked against the tool's own schema before anything is sent.</small>
-          </label>
-          <div class="form-actions">
-            <button type="button" id="mcpCall" class="btn btn-accent">Call tool</button>
-          </div>
-          <pre id="mcpResult" class="mcp-result hidden"></pre>
-          </section>
-
-          <section id="settings-appearance" class="settings-section card form-card-inner hidden">
-          <h2 class="form-group-title">Appearance</h2>
-          <div class="field">
-            <span>Theme</span>
-            <div class="choice-row" role="group" aria-label="Theme">
-              <button type="button" id="themeLightBtn" class="choice-btn">Light</button>
-              <button type="button" id="themeDarkBtn" class="choice-btn">Dark</button>
-            </div>
-            <small>The toolbar moon button toggles the same setting whenever you need it.</small>
-          </div>
-          <div class="field">
-            <span>Accent colour</span>
-            <div id="accentPicker" class="choice-row" role="listbox" aria-label="Accent colour"></div>
-            <small>Applied across buttons, links, focus rings and active states. Black and white adapt so they stay readable in either theme. Status colours (success, warning, error) never change.</small>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-accent">Save all settings</button>
-          </div>
-          </section>
-
-          <section id="settings-context" class="settings-section card form-card-inner hidden">
-          <h2 class="form-group-title">Chat context</h2>
-          <div class="form-row">
-            <label class="field">
-              <span>Context budget (tokens)</span>
-              <input id="contextBudget" type="number" min="1000" max="32000" step="500" value="6000">
-              <small>Hard ceiling for each request. Older messages and attachments are trimmed to fit.</small>
-            </label>
-            <label class="field">
-              <span>Messages considered</span>
-              <input id="historyMessages" type="number" min="2" max="24" step="1" value="6">
-              <small>Only the newest messages compete for the budget.</small>
-            </label>
-          </div>
-          <label class="field">
-            <span>Agent run token budget</span>
-            <input id="agentRunTokenBudget" type="number" min="0" step="1000" value="0">
-            <small>Default ceiling for one agent run; 0 means no limit. A run started from the Agent page can set its own.</small>
-          </label>
-          <label class="field checkbox-field">
-            <input id="sendOutline" type="checkbox" checked>
-            <span>Send the open folder's file names with each request</span>
-            <small>A names-only outline helps the model navigate the project without sending file contents.</small>
-          </label>
-          <label class="field checkbox-field">
-            <input id="adaptiveRouting" type="checkbox">
-            <span>Adaptive model routing for agent runs (both tiers must be set)</span>
-            <small>Routine step types (list/read/think) go to the cheap model; planning, edits and failures go to the strong model. Off = agent runs always use the base model, exactly as before. The chosen model is recorded on each run.</small>
-          </label>
-          <div class="form-row hidden" id="adaptiveTiersRow">
-            <label class="field">
-              <span>Cheap model</span>
-              <input id="cheapModel" type="text" placeholder="e.g. llama-3.1-flash" autocomplete="off">
-              <small>Used for inspection and summary steps only.</small>
-            </label>
-            <label class="field">
-              <span>Strong model</span>
-              <input id="strongModel" type="text" placeholder="e.g. qwen-2.5-coder-32b" autocomplete="off">
-              <small>Used for planning, editing and failure repair.</small>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-accent">Save all settings</button>
-          </div>
-          </section>
-
-          <section id="settings-search" class="settings-section card form-card-inner hidden" data-feature="deep_search">
-          <h2 class="form-group-title">Deep search</h2>
-          <div class="field deep-field">
-            <span>Deep search</span>
-            <div class="form-row">
-              <label class="field">
-                <span>Search provider</span>
-                <select id="searchProvider">
-                  <option value="">None (direct provider tools only)</option>
-                  <option value="exa">Exa</option>
-                  <option value="tavily">Tavily</option>
-                </select>
+          <form id="settingsForm" class="form-card settings-content">
+            <section id="settings-general" class="settings-section card form-card-inner">
+              <h2 class="form-group-title">General</h2>
+              <p class="field-note">Conversation context defaults, workspace privacy exclusions, and automatic file outlines.</p>
+              <div class="form-row">
+                <label class="field">
+                  <span>Context budget (tokens)</span>
+                  <input id="contextBudget" type="number" min="1000" max="32000" step="500" value="6000">
+                  <small>Ceiling for each request. Older messages and attachments trim to fit.</small>
+                </label>
+                <label class="field">
+                  <span>Messages considered</span>
+                  <input id="historyMessages" type="number" min="2" max="24" step="1" value="6">
+                  <small>Newest messages eligible for context.</small>
+                </label>
+              </div>
+              <label class="field checkbox-field">
+                <input id="sendOutline" type="checkbox" checked>
+                <span>Send the open folder's file names with each request</span>
+                <small>A names-only outline helps the model navigate the project without sending file contents.</small>
               </label>
               <label class="field">
-                <span>Search API key</span>
-                <input id="searchApiKey" type="password" placeholder="Paste an Exa or Tavily key" autocomplete="new-password">
-                <small id="searchKeyStatus">Stored in the OS credential store with the other keys.</small>
-                <div class="form-actions">
-                  <button type="button" id="forgetSearchKey" class="btn btn-quiet btn-small danger">Remove saved search key</button>
+                <span>Never send these paths to any provider</span>
+                <input id="privacyExclusions" type="text" placeholder=".env, secrets/, credentials*.json">
+                <small>Comma-separated workspace-relative prefixes or names excluded from outlines, attached code, and agent context.</small>
+              </label>
+              <div id="settingsPrivacyMessage" class="notice hidden"></div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save settings</button>
+              </div>
+            </section>
+
+            <section id="settings-appearance" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Appearance</h2>
+              <div class="field">
+                <span>Theme</span>
+                <div class="choice-row" role="group" aria-label="Theme">
+                  <button type="button" id="themeLightBtn" class="choice-btn">Light</button>
+                  <button type="button" id="themeDarkBtn" class="choice-btn">Dark</button>
                 </div>
+                <small>The toolbar moon button toggles the same setting.</small>
+              </div>
+              <div class="field">
+                <span>Accent colour</span>
+                <div id="accentPicker" class="choice-row" role="listbox" aria-label="Accent colour"></div>
+                <small>Applied across buttons, links, focus rings, and active states.</small>
+              </div>
+              <div id="editorPrefs" class="pref-row">
+                <label class="field">
+                  <span>Editor font size (px)</span>
+                  <input id="prefFontSize" type="number" min="10" max="22" step="0.5" value="12.5">
+                </label>
+                <label class="field">
+                  <span>Tab size (spaces)</span>
+                  <input id="prefTabSize" type="number" min="2" max="8" step="1" value="2">
+                </label>
+                <label class="field checkbox-field">
+                  <input id="prefWrap" type="checkbox">
+                  <span>Wrap long lines</span>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save all settings</button>
+              </div>
+            </section>
+
+            <section id="settings-notifications" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Notifications</h2>
+              <p class="field-note">Control toast and status alerts for completed agent runs, connection errors, and command approvals.</p>
+              <label class="field checkbox-field">
+                <input id="notifyCompletions" type="checkbox" checked>
+                <span>Notify when background agent runs finish</span>
               </label>
-            </div>
-            <small>Runs up to 3 web queries, then answers with cited <code>[1]</code> sources. Direct Gemini/OpenAI backends use their built-in web tools without a search key.</small>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-accent">Save all settings</button>
-          </div>
-          <div id="settingsMessage" class="notice hidden"></div>
-          </section>
+              <label class="field checkbox-field">
+                <input id="notifyErrors" type="checkbox" checked>
+                <span>Alert on provider or router connection failures</span>
+              </label>
+              <label class="field checkbox-field">
+                <input id="notifyApprovals" type="checkbox" checked>
+                <span>Prompt visibly when an agent or workflow awaits approval</span>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save settings</button>
+              </div>
+            </section>
 
-          <section id="settings-privacy" class="settings-section card form-card-inner hidden">
-          <h2 class="form-group-title">Privacy exclusions</h2>
-          <div>
-            <label class="field">
-              <span>Never send these paths to any provider</span>
-              <input id="privacyExclusions" type="text" placeholder=".env, secrets/, credentials*.json">
-            </label>
-            <small>Comma-separated workspace-relative prefixes or exact names (trailing <code>/</code> means a folder). Anything matching is excluded from outlines, attached code, and agent context. Privacy notice hides its "excluded" line when unset.</small>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-accent">Save all settings</button>
-          </div>
-          <div id="settingsPrivacyMessage" class="notice hidden"></div>
-          </section>
+            <section id="settings-account" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Account</h2>
+              <p class="field-note">Local workspace profile stored in your machine configuration. No cloud account is required.</p>
+              <div class="form-row">
+                <label class="field">
+                  <span>Display name</span>
+                  <input id="accountDisplayName" type="text" placeholder="Developer" autocomplete="off">
+                </label>
+                <label class="field">
+                  <span>Workspace label / email</span>
+                  <input id="accountEmail" type="text" placeholder="local@studio" autocomplete="off">
+                </label>
+              </div>
+              <div class="card info-card">
+                <p>Data stays in local SQLite and config files on this machine.</p>
+                <div class="form-actions">
+                  <button type="button" id="accountOnboardingBtn" class="btn btn-quiet btn-small">Open setup guide</button>
+                  <button type="submit" class="btn btn-accent btn-small">Save profile</button>
+                </div>
+              </div>
+            </section>
 
-          <section id="settings-about" class="settings-section hidden">
-          <div class="card info-card">
-            <h2>One-time router setup</h2>
-            <ol>
-              <li>Open your router dashboard (FreeLLMAPI usually runs on <code>http://localhost:3001</code>).</li>
-              <li>Add free-tier provider credentials in its Keys / Providers page.</li>
-              <li>Enable and order a fallback chain.</li>
-              <li>Copy the router's unified API key into the field above, then test the connection.</li>
-            </ol>
-            <p class="muted">Free tiers have provider-defined quotas. Fallback only works while another enabled provider has capacity and the router recognises the error as retryable.</p>
-          </div>
+            <section id="settings-providers" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Model Providers</h2>
+              <div class="field preset-field">
+                <span>Backend platform</span>
+                <div id="backendPresets" class="preset-grid" role="listbox" aria-label="Backend presets"></div>
+                <small id="presetNote">Pick a platform to fill the fields below, or type any OpenAI-compatible URL yourself.</small>
+                <a id="presetKeyLink" class="preset-keylink hidden" target="_blank" rel="noopener noreferrer">Get a key ↗</a>
+              </div>
+              <label class="field">
+                <span>Router base URL</span>
+                <input id="baseUrl" type="url" placeholder="http://localhost:3001/v1" required>
+                <small>FreeLLMAPI default: <code>http://localhost:3001/v1</code> · OmniRoute: <code>http://localhost:20128/v1</code></small>
+              </label>
+              <label class="field">
+                <span>Router API key</span>
+                <input id="apiKey" type="password" placeholder="Paste your router API key" autocomplete="new-password">
+                <small id="keyStatus">Stored in the OS credential store, not in config.json.</small>
+              </label>
+              <div class="form-actions">
+                <button type="button" id="forgetApiKey" class="btn btn-quiet btn-small danger">Remove saved router key</button>
+                <button type="button" id="testConnection" class="btn btn-quiet btn-small">Test connection</button>
+                <button type="button" id="openProviderDashboardSettings" class="btn btn-link btn-small">Router dashboard ↗</button>
+                <button type="button" id="settingsOpenLocalAi" class="btn btn-quiet btn-small">Local AI runtime</button>
+                <button type="button" id="settingsOpenRouter" class="btn btn-quiet btn-small">Router console</button>
+              </div>
+              <label class="field">
+                <span>Model</span>
+                <input id="model" type="text" value="auto" placeholder="auto">
+                <small>Use <code>auto</code> when the router handles model selection and fallback.</small>
+              </label>
 
-          <div class="card info-card">
-            <h2>Workspace &amp; privacy</h2>
-            <p>Studio reads and writes only inside the folder you explicitly open, keeps chats in local SQLite at <code>~/.local/share/sarthi-studio</code>, and never uploads files anywhere else. Code is sent to your configured router only when you attach it to a message.</p>
-            <p class="muted">The editor does not run code, open a terminal, or touch files outside the open folder.</p>
-          </div>
-          <div class="card info-card">
-            <h2>Updates</h2>
-            <p>This build is <code id="aboutVersion">unknown</code>. A check reads the public release page and changes nothing on this computer: it downloads no file and installs nothing. Applying an upgrade copies the database first and puts it back if the migration fails. Replacing the binary keeps the build it replaced beside it, so the previous build can be restored and a restart runs it.</p>
-            <p id="updateStatus" class="muted">Not checked yet.</p>
-            <button type="button" id="updateCheck" class="btn btn-small">Check for updates</button>
-            <button type="button" id="updateStage" class="btn btn-small hidden">Download and stage</button>
-            <button type="button" id="updateDiscard" class="btn btn-quiet btn-small hidden">Discard staged update</button>
-            <button type="button" id="updatePrepare" class="btn btn-small hidden">Prepare update</button>
-            <button type="button" id="updateSwap" class="btn btn-small hidden">Replace this build</button>
-            <button type="button" id="updateRollback" class="btn btn-quiet btn-small hidden">Restore the previous build</button>
-            <button type="button" id="updatePreparedDiscard" class="btn btn-quiet btn-small hidden">Remove prepared update</button>
-            <p id="updateStaged" class="muted"></p>
-            <p id="updatePrepared" class="muted"></p>
-          </div>
-          <div class="card info-card">
-            <h2>Uninstall</h2>
-            <p>A package manager removes a .deb, AppImage, MSI or .app install. A portable copy is removed here: it deletes the program folder, your settings and this computer's Studio data, after naming every path.</p>
-            <p id="uninstallTargets" class="muted">Checking what would be removed…</p>
-            <p><label><input type="checkbox" id="uninstallKeepData"> Keep my chats, projects and extensions</label></p>
-            <p><label><input type="checkbox" id="uninstallKeepConfig"> Keep my settings and keys</label></p>
-            <button type="button" id="uninstallGo" class="btn btn-quiet btn-small">Uninstall Studio from this computer</button>
-            <p id="uninstallStatus" class="muted"></p>
-          </div>
-          <div class="card info-card">
-            <h2>About</h2>
-            <p><strong id="aboutAppName">Sarthi Studio</strong> — a local-first coding assistant. Threads, projects and settings stay in <code>~/.local/share/free-ai-studio</code> and <code>~/.config/free-ai-studio</code>. The interface server is the same one that opens in your browser at <code>http://127.0.0.1:8666</code>.</p>
-          </div>
-          </section>
-        </form>
+              <h3 class="form-group-title">Named providers</h3>
+              <div id="providerList" class="provider-list" role="list" aria-label="Providers"></div>
+              <div class="provider-form">
+                <div class="form-row">
+                  <label class="field"><span>Name</span><input id="providerName" type="text" placeholder="Groq" autocomplete="off"></label>
+                  <label class="field"><span>Base URL</span><input id="providerBaseUrl" type="url" placeholder="https://api.groq.com/openai/v1" autocomplete="off"></label>
+                </div>
+                <div class="form-row">
+                  <label class="field"><span>API key</span><input id="providerKey" type="password" placeholder="Key for this provider" autocomplete="new-password"></label>
+                  <label class="field"><span>Default model</span><input id="providerModel" type="text" placeholder="auto" autocomplete="off"></label>
+                </div>
+                <div class="form-actions">
+                  <button type="button" id="providerSave" class="btn btn-small btn-accent">Add provider</button>
+                  <button type="button" id="providerCancel" class="btn btn-quiet btn-small hidden">Cancel edit</button>
+                </div>
+              </div>
+
+              <h3 class="form-group-title">OpenAI Platform &amp; routing defaults</h3>
+              <div class="form-row">
+                <label class="field">
+                  <span>Platform API key</span>
+                  <input id="openaiKey" type="password" placeholder="Paste an OpenAI Platform key" autocomplete="new-password">
+                  <small id="openaiKeyStatus">Stored in the OS credential store, not in config.json.</small>
+                </label>
+                <label class="field">
+                  <span>Platform base URL</span>
+                  <input id="openaiBaseUrl" type="url" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1">
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="button" id="forgetOpenaiKey" class="btn btn-quiet btn-small danger">Remove saved platform key</button>
+                <button type="button" id="testOpenAI" class="btn btn-quiet btn-small">Test platform key</button>
+              </div>
+              <div class="form-row">
+                <label class="field">
+                  <span>Default Thinking level</span>
+                  <select id="thinkingLevel">
+                    <option value="">Model default (send nothing)</option>
+                    <option value="off">Off</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Agent runs Thinking level</span>
+                  <select id="runThinkingLevel">
+                    <option value="">Model default (send nothing)</option>
+                    <option value="off">Off</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="field">
+                  <span>Agent runs model</span>
+                  <input id="agentModel" type="text" placeholder="auto" autocomplete="off">
+                </label>
+                <label class="field">
+                  <span>Fallback models</span>
+                  <input id="fallbackModels" type="text" placeholder="model-a, model-b" autocomplete="off">
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="field">
+                  <span>Agent run token budget</span>
+                  <input id="agentRunTokenBudget" type="number" min="0" step="1000" value="0">
+                </label>
+                <label class="field">
+                  <span>Agent runs at once</span>
+                  <input id="maxConcurrentRuns" type="number" min="1" max="4" step="1" placeholder="1" autocomplete="off">
+                </label>
+              </div>
+              <label class="field checkbox-field">
+                <input id="adaptiveRouting" type="checkbox">
+                <span>Adaptive model routing for agent runs (both tiers must be set)</span>
+              </label>
+              <div class="form-row hidden" id="adaptiveTiersRow">
+                <label class="field"><span>Cheap model</span><input id="cheapModel" type="text" placeholder="e.g. llama-3.1-flash" autocomplete="off"></label>
+                <label class="field"><span>Strong model</span><input id="strongModel" type="text" placeholder="e.g. qwen-2.5-coder-32b" autocomplete="off"></label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save settings</button>
+              </div>
+            </section>
+
+            <section id="settings-integrations" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Integrations &amp; MCP</h2>
+              <p class="field-note">Manage outbound connectors in the Integrations workspace, or configure Model Context Protocol servers below.</p>
+              <div id="settingsIntegrationSummary" class="stats-grid"></div>
+              <div class="form-actions">
+                <button type="button" id="settingsOpenIntegrations" class="btn btn-accent btn-small">Open Integrations workspace</button>
+              </div>
+
+              <h3 class="form-group-title">MCP servers</h3>
+              <div class="form-row">
+                <label class="field"><span>Name</span><input id="mcpName" type="text" placeholder="files" autocomplete="off"></label>
+                <label class="field"><span>Command</span><input id="mcpCommand" type="text" placeholder="/usr/local/bin/mcp-files" autocomplete="off"></label>
+              </div>
+              <div class="form-row">
+                <label class="field">
+                  <span>Transport</span>
+                  <select id="mcpTransport">
+                    <option value="stdio">stdio — a local command</option>
+                    <option value="http">http — streamable HTTP</option>
+                    <option value="sse">sse — legacy HTTP + SSE</option>
+                  </select>
+                </label>
+                <label class="field"><span>URL</span><input id="mcpUrl" type="text" placeholder="https://example.com/mcp" autocomplete="off"></label>
+              </div>
+              <div class="form-row">
+                <label class="field"><span>Arguments</span><input id="mcpArgs" type="text" placeholder="--root . --read-only" autocomplete="off"></label>
+                <label class="field"><span>Environment</span><input id="mcpEnv" type="text" placeholder="TOKEN=… , LOG=debug" autocomplete="off"></label>
+                <label class="field"><span>Headers</span><input id="mcpHeaders" type="text" placeholder="Authorization=Bearer …" autocomplete="off"></label>
+              </div>
+              <label class="field checkbox-field"><input id="mcpEnabled" type="checkbox" checked><span>Enabled</span></label>
+              <div class="form-actions">
+                <button type="button" id="mcpSave" class="btn btn-accent">Save server</button>
+                <button type="button" id="mcpRefresh" class="btn btn-quiet">Refresh</button>
+                <button type="button" id="mcpHealth" class="btn btn-quiet">Check health</button>
+              </div>
+              <div id="mcpNotice" class="notice hidden"></div>
+              <div id="mcpServers"></div>
+              <div id="mcpTools"></div>
+              <div id="mcpExtras"></div>
+              <label class="field">
+                <span>Arguments (JSON)</span>
+                <textarea id="mcpArgsJson" rows="3" spellcheck="false" placeholder='{"path": "src/main.rs"}'></textarea>
+              </label>
+              <div class="form-actions"><button type="button" id="mcpCall" class="btn btn-accent btn-small">Call tool</button></div>
+              <pre id="mcpResult" class="mcp-result hidden"></pre>
+            </section>
+
+            <section id="settings-terminal" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Terminal &amp; Tooling</h2>
+              <p class="field-note">Shell defaults, saved workspace runner commands, and language server executables.</p>
+              <div class="form-row">
+                <label class="field">
+                  <span>Preferred shell</span>
+                  <input id="terminalDefaultShell" type="text" placeholder="Default system shell" autocomplete="off">
+                </label>
+                <label class="field">
+                  <span>Scrollback lines</span>
+                  <input id="terminalScrollback" type="number" min="200" max="10000" step="100" value="1500">
+                </label>
+              </div>
+              <label class="field" data-feature="saved_commands">
+                <span>Saved commands (<code>name :: command</code>)</span>
+                <textarea id="commandPresets" rows="4" spellcheck="false" placeholder="Lint everything :: npm run lint&#10;Release build :: cargo build --release"></textarea>
+              </label>
+              <label class="field" data-feature="saved_commands">
+                <span>Language servers (<code>language :: command</code>)</span>
+                <textarea id="languageServers" rows="3" spellcheck="false" placeholder="rust :: /home/you/.cargo/bin/rust-analyzer"></textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save settings</button>
+              </div>
+            </section>
+
+            <section id="settings-developer" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Developer API &amp; Security</h2>
+              <div class="field deep-field" data-feature="deep_search">
+                <span>Deep search</span>
+                <div class="form-row">
+                  <label class="field">
+                    <span>Search provider</span>
+                    <select id="searchProvider">
+                      <option value="">None (direct provider tools only)</option>
+                      <option value="exa">Exa</option>
+                      <option value="tavily">Tavily</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Search API key</span>
+                    <input id="searchApiKey" type="password" placeholder="Paste an Exa or Tavily key" autocomplete="new-password">
+                    <small id="searchKeyStatus">Stored in the OS credential store.</small>
+                  </label>
+                </div>
+                <div class="form-actions">
+                  <button type="button" id="forgetSearchKey" class="btn btn-quiet btn-small danger">Remove search key</button>
+                </div>
+              </div>
+              <div id="settingsMessage" class="notice hidden"></div>
+
+              <div data-feature="permissions">
+                <h3 class="form-group-title">Permissions</h3>
+                <div class="form-row">
+                  <label class="field"><span>Action</span><select id="permAction"></select></label>
+                  <label class="field"><span>Target prefix</span><input id="permTarget" type="text" placeholder="secrets/" autocomplete="off"></label>
+                </div>
+                <div class="form-row">
+                  <label class="field"><span>Decision</span><select id="permDecision"><option value="deny">Deny</option><option value="ask">Ask</option><option value="allow">Allow</option></select></label>
+                  <label class="field"><span>Scope</span><select id="permScope"><option value="always">Always</option><option value="project">This project only</option><option value="session">This session only</option><option value="once">Once</option></select></label>
+                </div>
+                <div class="form-actions">
+                  <button type="button" id="permAdd" class="btn btn-accent btn-small">Save rule</button>
+                  <button type="button" id="permRefresh" class="btn btn-quiet btn-small">Refresh</button>
+                </div>
+                <div id="permRules"></div>
+                <ul id="permAudit" class="perm-audit"></ul>
+              </div>
+
+              <div data-feature="diagnostics">
+                <h3 class="form-group-title">Diagnostics</h3>
+                <p id="readyVerdict" class="muted"></p>
+                <ul id="readyChecks" class="perm-audit"></ul>
+                <div class="form-row">
+                  <label class="field">
+                    <span>Timeline filter</span>
+                    <select id="diagArea">
+                      <option value="">Everything</option>
+                      <option value="provider">Provider requests</option>
+                      <option value="permission">Permission decisions</option>
+                      <option value="agent">Agent runs</option>
+                      <option value="router">Router installs</option>
+                      <option value="mcp">MCP servers</option>
+                      <option value="workflow">Workflow failures</option>
+                    </select>
+                  </label>
+                  <label class="field"><span>Rows</span><input id="diagLimit" type="number" min="10" max="500" step="10" value="100" autocomplete="off"></label>
+                </div>
+                <div class="form-actions">
+                  <button type="button" id="readyRefresh" class="btn btn-quiet btn-small">Check readiness</button>
+                  <button type="button" id="diagRefresh" class="btn btn-quiet btn-small">Refresh timeline</button>
+                  <button type="button" id="diagBundle" class="btn btn-accent btn-small">Support bundle</button>
+                  <button type="button" id="diagLogRefresh" class="btn btn-quiet btn-small">Load process log</button>
+                </div>
+                <p id="diagSummary" class="muted"></p>
+                <code id="diagLogPath" class="hidden">studio.log</code>
+                <ul id="diagEvents" class="perm-audit"></ul>
+                <ul id="diagLog" class="perm-audit"></ul>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save settings</button>
+              </div>
+            </section>
+
+            <section id="settings-skills" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Skills &amp; Extensions</h2>
+              <p class="field-note">Manage local SKILL.md instruction packs and sandboxed extensions.</p>
+              <div class="form-actions">
+                <button type="button" id="skillsOpenFolder" class="btn btn-quiet btn-small">Open Skills overview</button>
+                <button type="button" id="settingsOpenPlugins" class="btn btn-quiet btn-small">Plugins &amp; Registry</button>
+              </div>
+              <div id="skillList" class="skill-list">
+                <p class="empty-note">Loading skills…</p>
+              </div>
+              <div id="skillDetail" class="skill-detail hidden">
+                <div class="skill-detail-head">
+                  <button type="button" id="skillBack" class="icon-btn tiny" aria-label="Back to the skill list"><svg class="icon"><use href="#i-chevron"/></svg></button>
+                  <strong id="skillDetailName">Skill</strong>
+                </div>
+                <div id="skillDetailBody" class="skill-detail-body"></div>
+              </div>
+              <details id="skillInstall" class="skill-install">
+                <summary>Install a skill…</summary>
+                <label class="field"><span>Name</span><input id="skillInstallName" type="text" placeholder="code-review" autocomplete="off"></label>
+                <label class="field"><span>Version</span><input id="skillInstallVersion" type="text" placeholder="0.1.0" autocomplete="off"></label>
+                <label class="field"><span>Description</span><input id="skillInstallDescription" type="text" placeholder="Review a file for bugs." autocomplete="off"></label>
+                <label class="field"><span>Instructions</span><textarea id="skillInstallBody" rows="5" placeholder="What this skill should make the assistant do."></textarea></label>
+                <div class="form-actions"><button type="button" id="skillInstallBtn" class="btn btn-accent btn-small">Install</button></div>
+                <small class="muted">Installed into your user skills folder.</small>
+              </details>
+              <details id="skillImport" class="skill-install">
+                <summary>Import from Git or a folder…</summary>
+                <label class="field"><span>Repository or folder</span><input id="skillImportSource" type="text" placeholder="https://github.com/owner/skill or /path/to/skill" autocomplete="off"></label>
+                <label class="field"><span>Branch or tag</span><input id="skillImportRef" type="text" placeholder="Optional, only for a Git repository" autocomplete="off"></label>
+                <div class="form-actions"><button type="button" id="skillImportBtn" class="btn btn-accent btn-small">Import</button></div>
+                <small class="muted">Installs into your user skills folder and refuses a folder that already exists. A Git source is cloned and can be refreshed later; a local folder without <code>.git</code> is copied. Either needs a SKILL.md at its root, and remote sources must be https.</small>
+              </details>
+
+              <div data-feature="extensions">
+                <h3 class="form-group-title">Extensions</h3>
+                <p class="muted" id="extensionsDirectory"></p>
+                <label class="field"><span>Folder to install</span><input id="extensionInstallPath" type="text" placeholder="/path/to/extension" autocomplete="off"></label>
+                <div class="form-actions">
+                  <button type="button" id="extensionInstall" class="btn btn-accent btn-small">Install folder</button>
+                  <button type="button" id="extensionsRefresh" class="btn btn-quiet btn-small">Refresh</button>
+                </div>
+                <div id="extensionsList" class="list-block"></div>
+                <div id="extensionRuns" class="list-block"></div>
+              </div>
+            </section>
+
+            <section id="settings-shortcuts" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Keyboard Shortcuts</h2>
+              <p class="field-note">Global keyboard bindings registered in Sarthi Studio.</p>
+              <div class="table-wrap">
+                <table class="shortcut-table">
+                  <thead><tr><th scope="col">Action</th><th scope="col">Shortcut</th></tr></thead>
+                  <tbody id="settingsShortcutsRows"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section id="settings-usage" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Usage and Billing</h2>
+              <p class="field-note">Rolling 24-hour request budget and measured usage across your configured endpoints.</p>
+              <div class="stats-grid">
+                <div class="stat-card"><span>Requests</span><strong id="settingsStatRequests" class="num">0</strong></div>
+                <div class="stat-card"><span>Tokens</span><strong id="settingsStatTokens" class="num">0</strong></div>
+                <div class="stat-card"><span>Est. spend (24h)</span><strong id="settingsStatSpend" class="num">—</strong></div>
+              </div>
+              <label class="field">
+                <span>Daily budget (USD)</span>
+                <input id="dailyBudget" type="number" min="0" step="0.01" placeholder="0 = no limit" autocomplete="off">
+                <small>Estimated spend allowed in a rolling 24 hours. Local inference is unaffected.</small>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-accent">Save budget</button>
+                <button type="button" id="settingsOpenFullUsage" class="btn btn-quiet">Open full Usage &amp; Errors log</button>
+              </div>
+            </section>
+
+            <section id="settings-project" class="settings-section card form-card-inner hidden">
+              <h2 class="form-group-title">Project Settings</h2>
+              <p class="field-note">Configure the currently active project workspace folder and default settings.</p>
+              <label class="field">
+                <span>Active project</span>
+                <select id="settingsProjectSelect"></select>
+              </label>
+              <div class="form-row">
+                <label class="field"><span>Project name</span><input id="settingsProjectName" type="text" placeholder="Project name" autocomplete="off"></label>
+                <label class="field"><span>Default folder</span><input id="settingsProjectFolder" type="text" readonly placeholder="No folder linked"></label>
+              </div>
+              <div class="form-actions">
+                <button type="button" id="settingsProjectRename" class="btn btn-accent btn-small">Save project name</button>
+                <button type="button" id="settingsProjectOpenFolder" class="btn btn-quiet btn-small">Link / Open folder…</button>
+                <button type="button" id="settingsProjectNewBtn" class="btn btn-quiet btn-small">New project</button>
+              </div>
+            </section>
+
+            <section id="settings-apps" class="settings-section hidden">
+              <div class="card info-card">
+                <h2>Updates</h2>
+                <p>This build is <code id="aboutVersion">unknown</code>.</p>
+                <p id="updateStatus" class="muted">Not checked yet.</p>
+                <div class="form-actions">
+                  <button type="button" id="updateCheck" class="btn btn-small">Check for updates</button>
+                  <button type="button" id="updateStage" class="btn btn-small hidden">Download and stage</button>
+                  <button type="button" id="updateDiscard" class="btn btn-quiet btn-small hidden">Discard staged update</button>
+                  <button type="button" id="updatePrepare" class="btn btn-small hidden">Prepare update</button>
+                  <button type="button" id="updateSwap" class="btn btn-small hidden">Replace this build</button>
+                  <button type="button" id="updateRollback" class="btn btn-quiet btn-small hidden">Restore previous build</button>
+                  <button type="button" id="updatePreparedDiscard" class="btn btn-quiet btn-small hidden">Remove prepared update</button>
+                </div>
+                <p id="updateStaged" class="muted"></p>
+                <p id="updatePrepared" class="muted"></p>
+              </div>
+              <div class="card info-card">
+                <h2>Apps &amp; Companion Builds</h2>
+                <p><strong id="aboutAppName">Sarthi Studio</strong> runs natively on Linux, Windows, and macOS, with an Android companion client and VS Code extension in the repository.</p>
+              </div>
+              <div class="card info-card">
+                <h2>Uninstall</h2>
+                <p id="uninstallTargets" class="muted">Checking what would be removed…</p>
+                <p><label><input type="checkbox" id="uninstallKeepData"> Keep chats, projects, and extensions</label></p>
+                <p><label><input type="checkbox" id="uninstallKeepConfig"> Keep settings and keys</label></p>
+                <button type="button" id="uninstallGo" class="btn btn-quiet btn-small">Uninstall Studio from this computer</button>
+                <p id="uninstallStatus" class="muted"></p>
+              </div>
+            </section>
+
+            <section id="settings-archived" class="settings-section card form-card-inner hidden">
+              <div class="home-section-head">
+                <h2 class="form-group-title">Archived</h2>
+                <button type="button" id="archivedRefreshBtn" class="btn btn-quiet btn-small">Refresh</button>
+              </div>
+              <p class="field-note">Archived chats and projects can be restored or permanently deleted.</p>
+              <h3 class="section-title">Archived chats</h3>
+              <div id="archivedChatsList" class="list-block"><p class="empty-note">No archived chats.</p></div>
+              <h3 class="section-title">Archived projects</h3>
+              <div id="archivedProjectsList" class="list-block"><p class="empty-note">No archived projects.</p></div>
+            </section>
+          </form>
+        </div>
+      </div>
+
+      <div id="extensionPanelModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="extensionPanelTitle">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="extensionPanelTitle">Extension panel</h2>
+            <button id="extensionPanelClose" class="icon-btn" aria-label="Close panel"><svg class="icon"><use href="#i-close"/></svg></button>
+          </header>
+          <p class="modal-copy" id="extensionPanelNote"></p>
+          <iframe id="extensionPanelFrame" class="extension-panel-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Extension panel"></iframe>
+        </div>
       </div>
     </section>
 
@@ -2909,22 +3017,41 @@
     </section>
   </main>
 
-  <aside id="rightPanel" class="right-panel panel" aria-label="Router status and usage">
+  <aside id="rightPanel" class="right-panel side-panel panel" aria-label="Workspace information">
     <div class="panel-handle" data-drag="right" aria-hidden="true"></div>
     <header class="panel-head">
-      <span class="panel-title">Router &amp; usage</span>
+      <span class="panel-title">Workspace Info</span>
     </header>
     <div id="rightBody" class="right-body">
-      <dl class="panel-grid">
-        <div class="panel-stat"><dt>Model</dt><dd id="rightModel">—</dd></div>
-        <div class="panel-stat"><dt>Provider</dt><dd id="rightProvider">—</dd></div>
-        <div class="panel-stat"><dt>Requests</dt><dd id="rightRequests">—</dd></div>
-        <div class="panel-stat"><dt>Tokens</dt><dd id="rightTokens">—</dd></div>
-        <div class="panel-stat" style="grid-column: 1 / 3"><dt>Average latency</dt><dd id="rightLatency">—</dd></div>
-      </dl>
-      <h3 class="pane-label">Recent requests</h3>
-      <div id="rightRecent" class="panel-recent">
-        <span class="empty-note">No requests yet today.</span>
+      <div class="right-section">
+        <h3 class="pane-label">Overview</h3>
+        <dl class="panel-grid">
+          <div class="panel-stat"><dt>Total chats</dt><dd id="rightTotalChats" class="num">0</dd></div>
+          <div class="panel-stat"><dt>Total projects</dt><dd id="rightTotalProjects" class="num">0</dd></div>
+          <div class="panel-stat"><dt>Total threads</dt><dd id="rightTotalThreads" class="num">0</dd></div>
+          <div class="panel-stat"><dt>Total artifacts</dt><dd id="rightTotalArtifacts" class="num">0</dd></div>
+        </dl>
+      </div>
+
+      <div class="right-section">
+        <h3 class="pane-label">Current context</h3>
+        <dl class="right-kv">
+          <div class="right-kv-row"><dt>Project</dt><dd id="rightCurrentProject">Independent</dd></div>
+          <div class="right-kv-row"><dt>Model</dt><dd id="rightModel">—</dd></div>
+          <div class="right-kv-row"><dt>Provider</dt><dd id="rightProvider">—</dd></div>
+          <div class="right-kv-row"><dt>Folder</dt><dd id="rightFolder">—</dd></div>
+          <div class="right-kv-row"><dt>Context limit</dt><dd id="rightBudget" class="num">—</dd></div>
+          <div class="right-kv-row"><dt>Requests</dt><dd id="rightRequests" class="num">—</dd></div>
+          <div class="right-kv-row"><dt>Tokens</dt><dd id="rightTokens" class="num">—</dd></div>
+          <div class="right-kv-row"><dt>Avg. latency</dt><dd id="rightLatency" class="num">—</dd></div>
+        </dl>
+      </div>
+
+      <div class="right-section">
+        <h3 class="pane-label">Recent activity</h3>
+        <div id="rightRecent" class="panel-recent">
+          <span class="empty-note">No requests yet today.</span>
+        </div>
       </div>
     </div>
   </aside>
@@ -2933,7 +3060,7 @@
     <div class="panel-handle" data-drag="bottom" aria-hidden="true"></div>
     <header class="panel-head">
       <span class="panel-title">Terminal</span>
-      <span id="terminalFolder" class="status-pill">"></span>
+      <span id="terminalFolder" class="status-pill"></span>
       <button id="terminalRestart" class="icon-btn" title="Restart terminal in the project folder" aria-label="Restart terminal">
         <svg class="icon"><use href="#i-arrow"/></svg>
       </button>
