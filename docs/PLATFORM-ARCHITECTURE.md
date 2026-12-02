@@ -1,6 +1,6 @@
 # Sarthi Studio platform architecture
 
-This document describes the application that exists at 4.17.0. It is not a
+This document describes the application that exists at 4.18.0. It is not a
 roadmap: features are listed only after their route, adapter or client path is
 present. Runtime evidence and its limits are recorded in
 [`release/CERTIFICATION.md`](release/CERTIFICATION.md) and the platform matrix
@@ -97,7 +97,7 @@ mode, not a secure fallback.
 
 ## Compatibility matrix
 
-Classification is about this repository at 4.17.0, not about a future release.
+Classification is about this repository at 4.18.0, not about a future release.
 "Verified here" means an executed test or run on the Linux development host.
 
 | Area | Linux | Windows | macOS | Android | VS Code |
@@ -145,8 +145,9 @@ Classification is about this repository at 4.17.0, not about a future release.
 ## Configuration and user data
 
 - Desktop config/data live under `$FREE_AI_STUDIO_HOME` or the platform data
-  directory (`~/.local/share/SAARTHI-STUDIO` on Linux, the equivalent roaming
-  data path on Windows, Application Support on macOS).
+  directory: config at `~/.config/free-ai-studio/config.json` and data at
+  `~/.local/share/free-ai-studio/history.sqlite3` on Linux, with the equivalent
+  per-user config/data directories on Windows and macOS.
 - Import/export and backup use the existing JSON/SQLite formats; credentials are
   not included in exports.
 - Android stores history in SQLite and encrypted settings in private storage.

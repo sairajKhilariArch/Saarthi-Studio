@@ -1,3 +1,20 @@
+## 4.18.0
+
+Production-hardening pass over reply persistence, startup diagnostics and crash
+recovery. Every completed assistant turn — streamed or non-streamed, deep
+search, local runtime or remote router — now commits its message, conversation
+timestamp/model and usage row in one `IMMEDIATE` transaction; a failed write is
+logged, reported as `saved:false` in the stream's final frame, and no longer
+leaves a saved answer without usage (or the reverse). The process log opens
+before setup runs, so a corrupt database or failed migration is recorded rather
+than dying silently, and agent/workflow/mission recovery failures are logged
+instead of discarded. Documentation now names the real config/data paths
+(`~/.config/free-ai-studio/config.json`,
+`~/.local/share/free-ai-studio/history.sqlite3`), the Android client's real
+Java/HTTPS Host API transport, and the current schema columns. Tests: 893 Rust
+(892 pass, 1 ignored), 3 CLI, 170 frontend, 129 process and 47 VS Code tests
+pass. No release or tag is published.
+
 ## 4.17.0
 
 Universal cross-platform finalization. Adds one tested platform adapter for

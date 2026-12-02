@@ -687,8 +687,23 @@ fn now() -> f64 {
 /// `paused` run is not touched: the user asked it to stop, so it stays paused
 /// and can be resumed after the restart.
 pub(crate) fn mark_interrupted(state: &AppState) {
-    if let Ok(conn) = crate::open_db(&state.database_path) {
-        let _ = mark_interrupted_rows(&conn);
+    match crate::open_db(&state.database_path) {
+        Ok(conn) => {
+            if let Err(error) = mark_interrupted_rows(&conn) {
+                crate::oplog::record(
+                    "error",
+                    "agent",
+                    "recovery-failed",
+                    format!("could not mark live runs interrupted: {error}"),
+                );
+            }
+        }
+        Err(error) => crate::oplog::record(
+            "error",
+            "agent",
+            "recovery-failed",
+            format!("could not open the database: {error}"),
+        ),
     }
 }
 

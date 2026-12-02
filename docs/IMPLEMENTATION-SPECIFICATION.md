@@ -52,7 +52,7 @@ logic that changes persistent state.
 3. Config additions are optional with defaults; a missing key never fails
    startup.
 4. Paths stay `~/.config/free-ai-studio/config.json` and
-   `~/.local/share/free-ai-studio/studio.db`.
+   `~/.local/share/free-ai-studio/history.sqlite3`.
 5. A crash must leave an honest record (agent runs become `interrupted`), not
    a silently resumed half-run.
 

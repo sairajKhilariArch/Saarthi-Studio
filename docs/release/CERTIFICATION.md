@@ -39,6 +39,19 @@ installed. Windows and macOS runtime behavior, live OS credential stores,
 Android instrumentation, signing/notarization and physical-device behavior
 remain unverified; see `docs/PLATFORM-ARCHITECTURE.md`.
 
+## Phase 28 addendum (4.18.0, no release)
+
+Phase 28 hardened reply persistence, boot diagnostics and crash recovery on the
+same Linux x86_64 host; **no release was published** and this certification was
+not renewed. Evidence at 4.18.0: 893 Rust tests (892 passed, 1 ignored), 3 CLI
+tests, 170 frontend tests, 129 process checks and 47 VS Code extension tests
+pass; `cargo fmt --check` and `cargo clippy --all-targets --no-default-features
+-- -D warnings` pass. The new test commits two assistant turns in one disposable
+database and checks that a blank per-turn model never clears the thread model.
+Windows/macOS builds, Android instrumentation, live OS credential stores and
+signing/notarization remain unverified or blocked on unavailable hosts and
+credentials. The release gates below still describe 4.15.0 and remain blocked.
+
 ## Identity and environment
 
 | Field | Value |

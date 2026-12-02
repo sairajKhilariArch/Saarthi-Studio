@@ -4293,21 +4293,22 @@ async fn chat(State(state): State<AppState>, Json(mut input): Json<Value>) -> Re
 
     // A native provider already answered during the deep-search phase.
     if let Some(answer) = ds_answer {
-        let now = now_seconds();
-        let log_result = (|| -> rusqlite::Result<()> {
-            let conn = open_db(&state.database_path)?;
-            conn.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?1,'assistant',?2,?3)", params![cid, answer, now])?;
-            conn.execute(
-                "INSERT INTO request_log(created_at,conversation_id,model,provider,status,latency_ms,prompt_tokens,completion_tokens,total_tokens,fallback_attempts,error) VALUES(?1,?2,?3,'deepsearch','ok',?4,NULL,NULL,NULL,'','')",
-                params![now, cid, cfg.model],
-            )?;
-            conn.execute(
-                "UPDATE conversations SET updated_at=?1, model=?3 WHERE id=?2",
-                params![now, cid, cfg.model],
-            )?;
-            Ok(())
-        })();
-        if let Err(e) = log_result {
+        if let Err(e) = save_assistant_turn(
+            &state.database_path,
+            AssistantTurn {
+                conversation_id: cid.clone(),
+                answer: answer.clone(),
+                model: cfg.model.clone(),
+                provider: "deepsearch".to_string(),
+                latency_ms: 0,
+                prompt_tokens: None,
+                completion_tokens: None,
+                total_tokens: None,
+                fallback_attempts: String::new(),
+                cost_usd: None,
+                cost_basis: String::new(),
+            },
+        ) {
             return json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("AI replied, but saving the response failed: {e}"),
@@ -4351,22 +4352,23 @@ async fn chat(State(state): State<AppState>, Json(mut input): Json<Value>) -> Re
         let model_name = explicit_local.unwrap_or_else(|| cfg.local_model.clone());
         return match local::chat_once(&base, &model_name, &packed.messages).await {
             Ok((answer, tokens)) => {
-                let now = now_seconds();
                 let completion = if tokens >= 0 { Some(tokens) } else { None };
-                let log_result = (|| -> rusqlite::Result<()> {
-                    let conn = open_db(&state.database_path)?;
-                    conn.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?1,'assistant',?2,?3)", params![cid, answer, now])?;
-                    conn.execute(
-                        "INSERT INTO request_log(created_at,conversation_id,model,provider,status,latency_ms,prompt_tokens,completion_tokens,total_tokens,fallback_attempts,error) VALUES(?1,?2,?3,'local','ok',?4,NULL,?5,NULL,'','')",
-                        params![now, cid, model_name, started.elapsed().as_millis() as i64, completion],
-                    )?;
-                    conn.execute(
-                        "UPDATE conversations SET updated_at=?1, model=?3 WHERE id=?2",
-                        params![now, cid, model_name],
-                    )?;
-                    Ok(())
-                })();
-                if let Err(e) = log_result {
+                if let Err(e) = save_assistant_turn(
+                    &state.database_path,
+                    AssistantTurn {
+                        conversation_id: cid.clone(),
+                        answer: answer.clone(),
+                        model: model_name.clone(),
+                        provider: "local".to_string(),
+                        latency_ms: started.elapsed().as_millis() as i64,
+                        prompt_tokens: None,
+                        completion_tokens: completion,
+                        total_tokens: None,
+                        fallback_attempts: String::new(),
+                        cost_usd: None,
+                        cost_basis: String::new(),
+                    },
+                ) {
                     return json_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         format!("AI replied, but saving the response failed: {e}"),
@@ -4421,25 +4423,34 @@ async fn chat(State(state): State<AppState>, Json(mut input): Json<Value>) -> Re
                 Some(cost) => (Some(cost.usd), cost.basis.to_string()),
                 None => (None, String::new()),
             };
-            let now = now_seconds();
-            let log_result = (|| -> rusqlite::Result<()> {
-                let conn = open_db(&state.database_path)?;
-                conn.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?1,'assistant',?2,?3)", params![cid, answer, now])?;
-                conn.execute(
-                    "INSERT INTO request_log(created_at,conversation_id,model,provider,status,latency_ms,prompt_tokens,completion_tokens,total_tokens,fallback_attempts,error,cost_usd,cost_basis) VALUES(?1,?2,?3,?4,'ok',?5,?6,?7,?8,?9,'',?10,?11)",
-                    params![now, cid, meta.get("model").and_then(Value::as_str).unwrap_or("auto"), meta.get("provider").and_then(Value::as_str).unwrap_or("unknown"), meta.get("latency_ms").and_then(Value::as_i64), meta.get("prompt_tokens").and_then(Value::as_i64), meta.get("completion_tokens").and_then(Value::as_i64), meta.get("total_tokens").and_then(Value::as_i64), meta.get("fallback_attempts").and_then(Value::as_str).unwrap_or(""), cost_usd, cost_basis],
-                )?;
-                conn.execute(
-                    "UPDATE conversations SET updated_at=?1, model=?3 WHERE id=?2",
-                    params![
-                        now,
-                        cid,
-                        meta.get("model").and_then(Value::as_str).unwrap_or("")
-                    ],
-                )?;
-                Ok(())
-            })();
-            if let Err(e) = log_result {
+            if let Err(e) = save_assistant_turn(
+                &state.database_path,
+                AssistantTurn {
+                    conversation_id: cid.clone(),
+                    answer: answer.clone(),
+                    model: meta
+                        .get("model")
+                        .and_then(Value::as_str)
+                        .unwrap_or("auto")
+                        .to_string(),
+                    provider: meta
+                        .get("provider")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_string(),
+                    latency_ms: meta.get("latency_ms").and_then(Value::as_i64).unwrap_or(0),
+                    prompt_tokens: meta.get("prompt_tokens").and_then(Value::as_i64),
+                    completion_tokens: meta.get("completion_tokens").and_then(Value::as_i64),
+                    total_tokens: meta.get("total_tokens").and_then(Value::as_i64),
+                    fallback_attempts: meta
+                        .get("fallback_attempts")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    cost_usd,
+                    cost_basis: cost_basis.clone(),
+                },
+            ) {
                 return json_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!("AI replied, but saving the response failed: {e}"),
@@ -4530,6 +4541,64 @@ fn parse_stream_payload(payload: &str) -> StreamEvent {
     }
 }
 
+/// One completed assistant turn is one SQLite transaction: the message, the
+/// conversation timestamp/model and the usage row land together, or none of
+/// them do. Keeping them separate used to allow a saved answer with no usage
+/// row (or a usage row with no answer) when a write failed midway.
+struct AssistantTurn {
+    conversation_id: String,
+    answer: String,
+    model: String,
+    provider: String,
+    latency_ms: i64,
+    prompt_tokens: Option<i64>,
+    completion_tokens: Option<i64>,
+    total_tokens: Option<i64>,
+    fallback_attempts: String,
+    cost_usd: Option<f64>,
+    cost_basis: String,
+}
+
+fn save_assistant_turn(path: &FsPath, turn: AssistantTurn) -> rusqlite::Result<()> {
+    let mut conn = open_db(path)?;
+    let tx = begin_write(&mut conn)?;
+    let now = now_seconds();
+    if !turn.answer.trim().is_empty() {
+        tx.execute(
+            "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?1,'assistant',?2,?3)",
+            params![turn.conversation_id, turn.answer, now],
+        )?;
+    }
+    if turn.model.trim().is_empty() {
+        tx.execute(
+            "UPDATE conversations SET updated_at=?1 WHERE id=?2",
+            params![now, turn.conversation_id],
+        )?;
+    } else {
+        tx.execute(
+            "UPDATE conversations SET updated_at=?1, model=?3 WHERE id=?2",
+            params![now, turn.conversation_id, turn.model],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO request_log(created_at,conversation_id,model,provider,status,latency_ms,prompt_tokens,completion_tokens,total_tokens,fallback_attempts,error,cost_usd,cost_basis) VALUES(?1,?2,?3,?4,'ok',?5,?6,?7,?8,?9,'',?10,?11)",
+        params![
+            now,
+            turn.conversation_id,
+            turn.model,
+            turn.provider,
+            turn.latency_ms,
+            turn.prompt_tokens,
+            turn.completion_tokens,
+            turn.total_tokens,
+            turn.fallback_attempts,
+            turn.cost_usd,
+            turn.cost_basis
+        ],
+    )?;
+    tx.commit()
+}
+
 /// Saves the streamed reply exactly once — when the stream ends, errors, or
 /// the client walks away mid-answer — so a stopped request is never lost.
 struct ReplyRecorder {
@@ -4570,9 +4639,12 @@ impl ReplyRecorder {
         self
     }
 
-    fn save(&self) {
+    /// Save once and report whether the transaction committed. The streaming
+    /// caller uses the answer to avoid telling the UI a message exists when
+    /// the database refused it.
+    fn save(&self) -> bool {
         if self.saved.swap(true, Ordering::SeqCst) {
-            return;
+            return true;
         }
         let text = self
             .text
@@ -4592,54 +4664,67 @@ impl ReplyRecorder {
                 meta.get("completion_tokens").and_then(Value::as_i64),
             )
         });
-        let _ = open_db(&self.database_path).and_then(|conn| {
-            let now = now_seconds();
-            if !text.trim().is_empty() {
-                conn.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?1,'assistant',?2,?3)", params![self.conversation_id, text, now])?;
+        let saved = match save_assistant_turn(
+            &self.database_path,
+            AssistantTurn {
+                conversation_id: self.conversation_id.clone(),
+                answer: text.clone(),
+                model: meta
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .unwrap_or("auto")
+                    .to_string(),
+                provider: meta
+                    .get("provider")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_string(),
+                latency_ms: latency,
+                prompt_tokens: meta.get("prompt_tokens").and_then(Value::as_i64),
+                completion_tokens: meta.get("completion_tokens").and_then(Value::as_i64),
+                total_tokens: meta.get("total_tokens").and_then(Value::as_i64),
+                fallback_attempts: meta
+                    .get("fallback_attempts")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                cost_usd: cost.as_ref().map(|cost| cost.usd),
+                cost_basis: cost
+                    .as_ref()
+                    .map(|cost| cost.basis)
+                    .unwrap_or("")
+                    .to_string(),
+            },
+        ) {
+            Ok(()) => true,
+            Err(error) => {
+                oplog::record(
+                    "error",
+                    "chat",
+                    "reply-save-failed",
+                    format!("conversation {}: {error}", self.conversation_id),
+                );
+                false
             }
-            conn.execute(
-                "UPDATE conversations SET updated_at=?1 WHERE id=?2",
-                params![now, self.conversation_id],
-            )?;
-            // The thread keeps the model that answered it, so reopening it
-            // restores that choice instead of today's default.
-            conn.execute(
-                "UPDATE conversations SET model=?1 WHERE id=?2",
-                params![
-                    meta.get("model").and_then(Value::as_str).unwrap_or(""),
-                    self.conversation_id
-                ],
-            )?;
-            conn.execute(
-                "INSERT INTO request_log(created_at,conversation_id,model,provider,status,latency_ms,prompt_tokens,completion_tokens,total_tokens,fallback_attempts,error,cost_usd,cost_basis) VALUES(?1,?2,?3,?4,'ok',?5,?6,?7,?8,?9,'',?10,?11)",
-                params![now, self.conversation_id,
-                    meta.get("model").and_then(Value::as_str).unwrap_or("auto"),
-                    meta.get("provider").and_then(Value::as_str).unwrap_or("unknown"),
-                    latency,
-                    meta.get("prompt_tokens").and_then(Value::as_i64),
-                    meta.get("completion_tokens").and_then(Value::as_i64),
-                    meta.get("total_tokens").and_then(Value::as_i64),
-                    meta.get("fallback_attempts").and_then(Value::as_str).unwrap_or(""),
-                    cost.as_ref().map(|cost| cost.usd),
-                    cost.as_ref().map(|cost| cost.basis).unwrap_or("")],
-            )?;
-            Ok(())
-        });
+        };
         events::notify(
             &self.events,
             &self.conversation_id,
-            if text.trim().is_empty() {
+            if !saved {
+                "failed"
+            } else if text.trim().is_empty() {
                 "updated"
             } else {
                 "message"
             },
         );
+        saved
     }
 }
 
 impl Drop for ReplyRecorder {
     fn drop(&mut self) {
-        self.save();
+        let _ = self.save();
     }
 }
 
@@ -4756,7 +4841,11 @@ impl StreamState {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_else(|_| json!({}));
-        self.push(json!({ "done": true, "meta": meta }));
+        // Commit before the client is told the answer is complete: the last
+        // frame now carries whether the turn reached SQLite, instead of the
+        // browser showing a reply that quietly failed to save.
+        let saved = self.recorder.save();
+        self.push(json!({ "done": true, "meta": meta, "saved": saved }));
     }
 }
 
@@ -5196,7 +5285,30 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         events: events::Hub::new(),
         models_cache: Arc::new(Mutex::new(HashMap::new())),
     };
-    let upgrade = ensure_setup(&state)?;
+    // The process log is opened before setup: a corrupt database, an
+    // unreadable config or a failed migration is exactly the event a support
+    // bundle needs, and it used to happen before the log existed.
+    if let Some(dir) = state.database_path.parent() {
+        oplog::init(dir);
+    }
+    oplog::record(
+        "info",
+        "app",
+        "booting",
+        format!(
+            "v{} on {}/{}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ),
+    );
+    let upgrade = match ensure_setup(&state) {
+        Ok(upgrade) => upgrade,
+        Err(error) => {
+            oplog::record("error", "app", "startup-failed", error.to_string());
+            return Err(error);
+        }
+    };
     // Header values in an older `mcp.json` are moved to the OS credential
     // store now, so a boot never leaves a bearer token in plaintext when the
     // user has not opened the MCP panel since upgrading.
@@ -5209,12 +5321,6 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
     // Scheduled workflows wake on a timer; the first tick is one interval after
     // boot, so starting the app never runs a schedule early.
     workflow::start_scheduler(state.clone());
-    // The process log lives beside the database: it is the one record that
-    // survives a crash before the row was committed, so it starts before
-    // anything that can fail. A no-op until this point by design.
-    if let Some(dir) = state.database_path.parent() {
-        oplog::init(dir);
-    }
     oplog::record(
         "info",
         "app",
@@ -6877,6 +6983,89 @@ mod tests {
 
         assert_eq!(parse_stream_payload(""), StreamEvent::default());
         assert_eq!(parse_stream_payload("not json"), StreamEvent::default());
+    }
+
+    #[test]
+    fn an_assistant_turn_commits_message_state_and_usage_together() {
+        let path = prepared_database("assistant-turn.sqlite3");
+        initialize_database(&path).expect("schema");
+        {
+            let conn = open_db(&path).expect("open");
+            conn.execute(
+                "INSERT INTO conversations(id,title,created_at,updated_at,project_id,model) \
+                 VALUES('c-turn','Thread',1,1,(SELECT id FROM projects ORDER BY created_at LIMIT 1),'old-model')",
+                [],
+            )
+            .expect("conversation");
+        }
+
+        save_assistant_turn(
+            &path,
+            AssistantTurn {
+                conversation_id: "c-turn".to_string(),
+                answer: "the answer".to_string(),
+                model: "answered-model".to_string(),
+                provider: "local".to_string(),
+                latency_ms: 12,
+                prompt_tokens: Some(10),
+                completion_tokens: Some(4),
+                total_tokens: Some(14),
+                fallback_attempts: String::new(),
+                cost_usd: None,
+                cost_basis: String::new(),
+            },
+        )
+        .expect("turn");
+
+        // A second turn with no reported model must not erase the model the
+        // thread already recorded.
+        save_assistant_turn(
+            &path,
+            AssistantTurn {
+                conversation_id: "c-turn".to_string(),
+                answer: "second".to_string(),
+                model: String::new(),
+                provider: "router".to_string(),
+                latency_ms: 5,
+                prompt_tokens: None,
+                completion_tokens: None,
+                total_tokens: None,
+                fallback_attempts: String::new(),
+                cost_usd: None,
+                cost_basis: String::new(),
+            },
+        )
+        .expect("second turn");
+
+        let conn = open_db(&path).expect("reopen");
+        let messages: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id='c-turn'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("messages");
+        let logs: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM request_log WHERE conversation_id='c-turn' AND status='ok'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("logs");
+        let (model, updated, tokens): (String, f64, i64) = conn
+            .query_row(
+                "SELECT c.model, c.updated_at, COALESCE(SUM(r.total_tokens),0) \
+                 FROM conversations c LEFT JOIN request_log r ON r.conversation_id=c.id \
+                 WHERE c.id='c-turn'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("conversation");
+        assert_eq!(messages, 2, "both answers committed");
+        assert_eq!(logs, 2, "both usage rows committed");
+        assert_eq!(model, "answered-model", "a blank model never clears it");
+        assert!(updated > 1.0, "the conversation timestamp moved");
+        assert_eq!(tokens, 14);
     }
 
     #[test]

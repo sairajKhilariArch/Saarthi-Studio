@@ -91,12 +91,27 @@ pub(crate) fn initialize(conn: &Connection) -> rusqlite::Result<()> {
 /// the task's memory, so a row still marked live would otherwise claim work that
 /// is not happening. Steps keep what they did.
 pub(crate) fn mark_interrupted(state: &AppState) {
-    if let Ok(conn) = crate::open_db(&state.database_path) {
-        let _ = conn.execute(
-            "UPDATE workflow_runs SET status='interrupted', error='The app closed while this workflow was running.' \
-             WHERE status IN ('running','waiting')",
-            [],
-        );
+    match crate::open_db(&state.database_path) {
+        Ok(conn) => {
+            if let Err(error) = conn.execute(
+                "UPDATE workflow_runs SET status='interrupted', error='The app closed while this workflow was running.' \
+                 WHERE status IN ('running','waiting')",
+                [],
+            ) {
+                crate::oplog::record(
+                    "error",
+                    "workflow",
+                    "recovery-failed",
+                    format!("could not mark live workflows interrupted: {error}"),
+                );
+            }
+        }
+        Err(error) => crate::oplog::record(
+            "error",
+            "workflow",
+            "recovery-failed",
+            format!("could not open the database: {error}"),
+        ),
     }
 }
 

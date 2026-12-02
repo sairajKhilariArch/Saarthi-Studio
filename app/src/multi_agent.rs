@@ -2141,16 +2141,49 @@ async fn save_role(State(state): State<AppState>, Json(input): Json<Value>) -> R
 /// Crash recovery: a mission whose supervisor died with the process keeps its
 /// real state, so live tasks are re-read on the next tick rather than invented.
 pub(crate) fn resume_after_restart(state: &AppState) {
-    let Ok(conn) = db(state) else {
-        return;
+    let conn = match db(state) {
+        Ok(conn) => conn,
+        Err(error) => {
+            crate::oplog::record("error", "mission", "recovery-failed", error);
+            return;
+        }
     };
-    let ids: Vec<String> = conn
-        .prepare("SELECT id FROM missions WHERE status IN (?1, ?2)")
-        .and_then(|mut stmt| {
-            stmt.query_map(params![M_RUNNING, M_PLANNED], |row| row.get::<_, String>(0))
-                .map(|rows| rows.filter_map(|row| row.ok()).collect())
-        })
-        .unwrap_or_default();
+    let ids: Vec<String> = match conn.prepare("SELECT id FROM missions WHERE status IN (?1, ?2)") {
+        Ok(mut stmt) => {
+            match stmt.query_map(params![M_RUNNING, M_PLANNED], |row| row.get::<_, String>(0)) {
+                Ok(rows) => match rows.collect::<rusqlite::Result<Vec<String>>>() {
+                    Ok(ids) => ids,
+                    Err(error) => {
+                        crate::oplog::record(
+                            "error",
+                            "mission",
+                            "recovery-failed",
+                            format!("could not read live missions: {error}"),
+                        );
+                        return;
+                    }
+                },
+                Err(error) => {
+                    crate::oplog::record(
+                        "error",
+                        "mission",
+                        "recovery-failed",
+                        format!("could not read live missions: {error}"),
+                    );
+                    return;
+                }
+            }
+        }
+        Err(error) => {
+            crate::oplog::record(
+                "error",
+                "mission",
+                "recovery-failed",
+                format!("could not query live missions: {error}"),
+            );
+            return;
+        }
+    };
     for id in ids {
         supervise(state, &id);
     }

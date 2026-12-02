@@ -26,8 +26,9 @@ Domain concepts and architecture decisions live in `docs/ARCHITECTURE.md`, `docs
   `index.html`, `app.js`, `styles.css`).
 - `vscode-extension/` — TypeScript extension; standalone Node server lives in
   `src/lib.ts` and only implements a subset of the app's routes.
-- `android/` — React Native + native-emitter client that talks to the desktop
-  Host API over SSH.
+- `android/` — Java/Gradle companion app that talks to the desktop's
+  authenticated HTTPS Host API (bearer host token; SSH is only an optional way
+  to reach the host, not the transport the app uses).
 - `website/` — official static site (Astro), isolated from the app and deployed
   to GitHub Pages. See `website/README.md` and `website/PLAN.md`.
 - `.github/workflows/` — checks: `desktop-ci.yml`, `rust-host-api-ci.yml`,
@@ -39,10 +40,11 @@ Domain concepts and architecture decisions live in `docs/ARCHITECTURE.md`, `docs
 
 ## Conventions
 
-- Config in `~/.config/SAARTHI-STUDIO/config.json`; data in
-  `~/.local/share/SAARTHI-STUDIO/studio.db` (SQLite). Never move these paths.
+- Config in `~/.config/free-ai-studio/config.json`; data in
+  `~/.local/share/free-ai-studio/history.sqlite3` (SQLite). `FREE_AI_STUDIO_HOME`
+  overrides both. Never move these paths.
 - User-facing brand string is **Sarthi Studio**; internal identifiers
-  (`SAARTHI-STUDIO` crate/package/app paths) must stay.
+  (`free-ai-studio` crate/binary/config paths) must stay.
 - Frontend has no build step or package manager: hand-written ES modules served
   from `app/static/`. Style through CSS custom-property tokens in `styles.css`.
 - Commit subjects put the version number first, then a short description:

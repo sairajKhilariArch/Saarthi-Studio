@@ -195,7 +195,7 @@ The Rust desktop app remains the **primary product and intended host**. Its exis
 - Local helper: `android/BUILD-APK-UBUNTU.sh` runs unit tests, lint, debug and release assembly.
 
 ### Desktop (Rust host)
-- **Current desktop release line: 4.17.0** (tag: `v4.17.0`). Android, VS Code and the website retain independent version numbers.
+- **Current desktop version: 4.18.0** (no release or tag published in Phase 28). Android, VS Code and the website retain independent version numbers.
 - The "Desktop CI" workflow builds, tests, and clippy-gates every `app/**` change against the committed `Cargo.lock`.
 - Pushing a `v*` tag runs "Desktop Release" and attaches all 11 assets: Linux x86_64 tarball, `.deb` (cargo-deb) and AppImage; Windows x86_64 zip and MSI; a macOS universal `.app.zip` and tarball (unsigned, built on `macos-15-intel`); the unsigned Android APK/AAB (`free-ai-studio-android.apk`/`.aab`); the VS Code extension (`free-ai-studio-vscode.vsix`); and `SHA256SUMS.txt`.
 - Release profile: LTO, single codegen unit, symbol stripping. The binary resolves its static UI directory at runtime (`FREE_AI_STUDIO_STATIC_DIR` override → installed `../share/sarthi-studio/static` → macOS `../Resources/static` → adjacent `static/` → source tree for `cargo run`), so one binary works from every packaged layout.

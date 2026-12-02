@@ -90,17 +90,24 @@ Host API (`host_api.rs`, version `1`): `GET /api/host/v1/health`, `/capabilities
 
 ## 4. Persistence
 
-SQLite at `~/.local/share/free-ai-studio/studio.db` (`rusqlite`, bundled).
+SQLite at `~/.local/share/free-ai-studio/history.sqlite3` (`rusqlite`,
+bundled). `FREE_AI_STUDIO_HOME` moves both the config and data directories.
 Tables created by `main.rs`/`agent.rs`:
 
-- `projects(id, name, folder, created_at, updated_at, archived)`
-- `conversations(id, title, created_at, updated_at, project_id)`
-- `messages(id, conversation_id, role, content, meta, created_at)`
-- `request_log(model, provider, status, status_code, tokens, duration_ms, detail, created_at)`
+- `projects(id, name, folder_path, created_at, updated_at, archived_at,
+  thinking_level, model, token_budget)`
+- `conversations(id, title, created_at, updated_at, project_id, model,
+  token_budget)`
+- `messages(id, conversation_id, role, content, created_at, attachments)`,
+  with `ON DELETE CASCADE` from its conversation
+- `request_log(id, created_at, conversation_id, model, provider, status,
+  latency_ms, prompt_tokens, completion_tokens, total_tokens,
+  fallback_attempts, error, run_id, profile, cost_usd, cost_basis)`
 - `agent_runs(id, conversation_id, status, …)` with statuses
   `running|awaiting_approval|succeeded|failed|cancelled|interrupted`
 - `memory_records` extended with `category`, `source`, `verification`, `confidence`, `tags`, `language`, `reusable`, `checksum`, `superseded_by`, `archived`; `knowledge_documents`, `knowledge_chunks`, `knowledge_links`, `knowledge_settings` and `knowledge_audit` hold documentation RAG, conflict links, retention/context settings and audit rows (`docs/KNOWLEDGE-SYSTEM.md`)
-- `agent_steps(run_id, seq, action, summary, output, at, checkpoint)`
+- `agent_steps(run_id, seq, action, summary, output, checkpoint, status,
+  created_at)`
 - `marketplace_resources`, `marketplace_versions`, `marketplace_publishers`,
   `marketplace_submissions`, `marketplace_reviews`, `marketplace_reports`,
   `marketplace_installs`, `marketplace_install_history`, `marketplace_audit`

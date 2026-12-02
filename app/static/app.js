@@ -3009,6 +3009,9 @@ async function sendMessage(preset = null) {
         if (frame.done && frame.meta) {
           if (frame.meta.context_tokens != null) state.lastContextTokens = Number(frame.meta.context_tokens);
           applyStreamMeta({ ...frame.meta, deepsearch: frame.meta.deepsearch || Boolean(state.deepSearch) });
+          if (frame.saved === false) {
+            failed = "The answer could not be saved to this conversation. Copy it before leaving this thread.";
+          }
         }
       });
     }
