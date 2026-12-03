@@ -37,7 +37,7 @@ fi
 # The files the browser loads directly are the ones whose absence bricked the
 # installed UI; name them so a future rewrite of the find expression cannot
 # hide the regression.
-for required in index.html app.js ide.js unified.js highlight.js replace.js styles.css ide.css unified.css; do
+for required in index.html app.js workspace-state.js ide.js unified.js highlight.js replace.js styles.css ide.css unified.css; do
   grep -qF "[\"static/$required\"" "$manifest" || {
     echo "FAIL .deb assets omit static/$required" >&2
     exit 1

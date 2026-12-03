@@ -191,6 +191,10 @@
       if (state.panelShow && !state.panelShow.right) setPanel("right", true);
       if ($("prompt")) setTimeout(() => $("prompt").focus(), 20);
     }
+    // `setView` records only the page-level destination. Writing the full
+    // activity last keeps Files/Search/Source control restorable too, instead
+    // of collapsing them into the chat activity on the next reload.
+    if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ activity: id });
   }
 
   function showSidebar(pane) {

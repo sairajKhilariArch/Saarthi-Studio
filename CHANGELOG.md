@@ -1,3 +1,27 @@
+## 4.21.0
+
+Functional workspace. The unified shell now restores the activity, project,
+conversation, open file tabs, selected artifact, panel visibility and
+appearance through one DOM-free state manager instead of scattering that truth
+across independent localStorage keys. File tabs reopen only in the folder they
+belong to, and switching folders clears a selection that no longer exists.
+Projects use one response contract for both `folder` and `folder_path`, so
+creating or switching a project opens the real folder, and archiving or deleting
+the active project follows the server's fallback instead of leaving the old
+folder scoped to the new name. The Files pane can preview any text, image or
+binary artifact over a new bounded, workspace-confined `/api/workspace/preview`
+endpoint, and `/api/workspace/download` exports the original bytes with a
+sanitized attachment name. The artifact gallery gains preview, copy, rename,
+delete and open-in-editor actions after real endpoint calls. Chat replies can be
+retried without duplicating the user turn: the server rewinds to the last user
+row and removes later assistant rows transactionally before replaying it.
+Terminal sessions are now first-class: the server lists live PTYs, the panel
+shows switchable session tabs with per-session scrollback, New opens a second
+shell in the same folder, and close, restart, exit and reconnect paths are
+handled without replacing another session. Tests cover the state manager,
+project/retry contracts, preview and download routes, and terminal sessions.
+No release or tag is published.
+
 ## 4.20.0
 
 Unified workspace. The IDE shell now exposes one compact six-destination

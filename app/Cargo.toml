@@ -1,6 +1,6 @@
 [package]
 name = "free-ai-studio"
-version = "4.20.0"
+version = "4.21.0"
 edition = "2021"
 rust-version = "1.80"
 description = "Sarthi Studio — local-first AI chat and coding workspace for FreeLLMAPI"
@@ -90,6 +90,7 @@ assets = [
     # fails if a new static runtime file is not added below.
     ["static/index.html", "usr/share/sarthi-studio/static/index.html", "644"],
     ["static/app.js", "usr/share/sarthi-studio/static/app.js", "644"],
+    ["static/workspace-state.js", "usr/share/sarthi-studio/static/workspace-state.js", "644"],
     ["static/ide.js", "usr/share/sarthi-studio/static/ide.js", "644"],
     ["static/unified.js", "usr/share/sarthi-studio/static/unified.js", "644"],
     ["static/highlight.js", "usr/share/sarthi-studio/static/highlight.js", "644"],
