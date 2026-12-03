@@ -596,6 +596,7 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     migrate_project_budget(conn).map_err(|error| format!("project token budget: {error}"))?;
     migrate_conversation_budget(conn)
         .map_err(|error| format!("conversation token budget: {error}"))?;
+    migrate_conversation_archive(conn).map_err(|error| format!("conversation archive: {error}"))?;
     migrate_request_log_costs(conn).map_err(|error| format!("request log costs: {error}"))?;
     migrate_conversation_model(conn).map_err(|error| format!("conversation model: {error}"))?;
     permissions::initialize(conn).map_err(|error| format!("permissions: {error}"))?;
@@ -817,6 +818,23 @@ fn migrate_conversation_budget(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute_batch(
             "ALTER TABLE conversations ADD COLUMN token_budget INTEGER NOT NULL DEFAULT 0;",
         )?;
+    }
+    Ok(())
+}
+
+/// Archived threads leave the active sidebar without being deleted. A NULL
+/// `archived_at` is active; the value is the second it was archived, so the
+/// Archived settings page can order restorable threads by when they left.
+fn migrate_conversation_archive(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = {
+        let mut stmt = conn.prepare("PRAGMA table_info(conversations)")?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        names.iter().any(|name| name == "archived_at")
+    };
+    if !has_column {
+        conn.execute_batch("ALTER TABLE conversations ADD COLUMN archived_at REAL;")?;
     }
     Ok(())
 }
@@ -3359,23 +3377,52 @@ async fn list_conversations(
     // with its project name, so the sidebar can show threads in context.
     // The default keeps the long-standing project-filtered behaviour.
     let all_scope = params.get("scope").map(String::as_str) == Some("all");
+    // Archived threads are excluded by default. The Archived settings page asks
+    // for `archived_only=1`; the project tree can ask for both with
+    // `include_archived=1` when a caller needs one complete response.
+    let archived_only = params
+        .get("archived_only")
+        .map(String::as_str)
+        .map(|value| value == "1" || value == "true")
+        .unwrap_or(false);
+    let include_archived = params
+        .get("include_archived")
+        .map(String::as_str)
+        .map(|value| value == "1" || value == "true")
+        .unwrap_or(false);
+    let archived_clause = if archived_only {
+        " AND v.archived_at IS NOT NULL"
+    } else if include_archived {
+        ""
+    } else {
+        " AND v.archived_at IS NULL"
+    };
+    let order_clause = if archived_only {
+        "v.archived_at DESC"
+    } else {
+        "v.updated_at DESC"
+    };
     let result = (|| -> rusqlite::Result<Vec<Value>> {
         let conn = open_db(&state.database_path)?;
         let sql = if all_scope {
-            "SELECT v.id, v.title, v.created_at, v.updated_at,
+            format!("SELECT v.id, v.title, v.created_at, v.updated_at,
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
              COALESCE(p.name, 'No project') AS project, COALESCE(v.token_budget,0),
-             COALESCE(v.model,'') AS model
+             COALESCE(v.model,'') AS model, COALESCE(v.project_id,'') AS project_id,
+             COALESCE(v.archived_at,0) AS archived_at
              FROM conversations v LEFT JOIN projects p ON p.id=v.project_id
-             ORDER BY v.updated_at DESC LIMIT 100"
+             WHERE 1=1 {archived_clause}
+             ORDER BY {order_clause} LIMIT 500")
         } else {
-            "SELECT v.id, v.title, v.created_at, v.updated_at,
+            format!("SELECT v.id, v.title, v.created_at, v.updated_at,
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
              (SELECT COALESCE(name, 'No project') FROM projects p WHERE p.id=v.project_id) AS project,
-             COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model
-             FROM conversations v WHERE v.project_id=?1 ORDER BY v.updated_at DESC"
+             COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model,
+             COALESCE(v.project_id,'') AS project_id, COALESCE(v.archived_at,0) AS archived_at
+             FROM conversations v WHERE v.project_id=?1 {archived_clause}
+             ORDER BY {order_clause}")
         };
-        let mut stmt = conn.prepare(sql)?;
+        let mut stmt = conn.prepare(&sql)?;
         let rows = if all_scope {
             let rows = stmt.query_map([], |row| {
                 Ok(json!({
@@ -3384,7 +3431,9 @@ async fn list_conversations(
                     "last_message": row.get::<_, Option<String>>(4)?,
                     "project": row.get::<_, String>(5)?,
                     "token_budget": row.get::<_, i64>(6)?,
-                    "model": row.get::<_, String>(7)?
+                    "model": row.get::<_, String>(7)?,
+                    "project_id": row.get::<_, String>(8)?,
+                    "archived_at": row.get::<_, f64>(9)?
                 }))
             })?;
             rows.collect::<rusqlite::Result<Vec<Value>>>()
@@ -3397,7 +3446,9 @@ async fn list_conversations(
                     "last_message": row.get::<_, Option<String>>(4)?,
                     "project": row.get::<_, String>(5)?,
                     "token_budget": row.get::<_, i64>(6)?,
-                    "model": row.get::<_, String>(7)?
+                    "model": row.get::<_, String>(7)?,
+                    "project_id": row.get::<_, String>(8)?,
+                    "archived_at": row.get::<_, f64>(9)?
                 }))
             })?;
             rows.collect::<rusqlite::Result<Vec<Value>>>()
@@ -3469,28 +3520,112 @@ async fn create_conversation(
     }
 }
 
-/// A thread's own token budget. Only `token_budget` is accepted; a request
-/// without it is refused rather than silently doing nothing.
+/// Update the fields the unified thread menu can change: title, project,
+/// archive state and a thread's own token budget. A request without any of
+/// them is refused rather than silently doing nothing.
 async fn update_conversation(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(input): Json<Value>,
 ) -> Response<Body> {
-    let Some(budget) = input.get("token_budget").and_then(Value::as_i64) else {
+    let budget = input
+        .get("token_budget")
+        .and_then(Value::as_i64)
+        .map(|value| value.max(0));
+    let title = input
+        .get("title")
+        .and_then(Value::as_str)
+        .map(|value| value.trim().chars().take(200).collect::<String>());
+    let project_id = input
+        .get("project_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .map(str::to_string);
+    let archived = input.get("archived").and_then(Value::as_bool);
+    if budget.is_none() && title.is_none() && project_id.is_none() && archived.is_none() {
         return json_error(
             StatusCode::BAD_REQUEST,
-            "Name a token_budget (0 means no limit).",
+            "Name a title, project_id, archived flag or token_budget to update.",
         );
-    };
-    let budget = budget.max(0);
-    match open_db(&state.database_path).and_then(|conn| {
-        conn.execute(
-            "UPDATE conversations SET token_budget=?1 WHERE id=?2",
-            params![budget, id],
-        )
-    }) {
-        Ok(0) => json_error(StatusCode::NOT_FOUND, "Conversation not found."),
-        Ok(_) => Json(json!({"ok": true, "id": id, "token_budget": budget})).into_response(),
+    }
+    if title.as_deref() == Some("") {
+        return json_error(StatusCode::BAD_REQUEST, "A thread title cannot be empty.");
+    }
+    if project_id.as_deref() == Some("") {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "A thread must belong to a project.",
+        );
+    }
+
+    let result = (|| -> rusqlite::Result<bool> {
+        let mut conn = open_db(&state.database_path)?;
+        let tx = conn.transaction()?;
+        let exists = tx
+            .query_row("SELECT id FROM conversations WHERE id=?1", [&id], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Ok(false);
+        }
+        if let Some(project) = project_id.as_deref() {
+            let known = tx
+                .query_row("SELECT id FROM projects WHERE id=?1", [project], |row| {
+                    row.get::<_, String>(0)
+                })
+                .optional()?;
+            if known.is_none() {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            tx.execute(
+                "UPDATE conversations SET project_id=?1 WHERE id=?2",
+                params![project, id],
+            )?;
+        }
+        if let Some(title) = title.as_deref() {
+            tx.execute(
+                "UPDATE conversations SET title=?1 WHERE id=?2",
+                params![title, id],
+            )?;
+        }
+        if let Some(budget) = budget {
+            tx.execute(
+                "UPDATE conversations SET token_budget=?1 WHERE id=?2",
+                params![budget, id],
+            )?;
+        }
+        if let Some(archived) = archived {
+            if archived {
+                tx.execute(
+                    "UPDATE conversations SET archived_at=?1 WHERE id=?2",
+                    params![now_seconds(), id],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE conversations SET archived_at=NULL WHERE id=?1",
+                    [&id],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    })();
+
+    match result {
+        Ok(true) => Json(json!({
+            "ok": true,
+            "id": id,
+            "token_budget": budget,
+            "title": title,
+            "project_id": project_id,
+            "archived": archived
+        }))
+        .into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Conversation not found."),
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            json_error(StatusCode::NOT_FOUND, "No such project.")
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -6434,6 +6569,136 @@ mod tests {
         // The UI restores `match.model` when a thread is reopened; the list has
         // to carry the persisted model or that restore silently never happens.
         assert_eq!(value[0]["model"], "mock-model");
+    }
+
+    #[tokio::test]
+    async fn archived_threads_leave_the_default_list_and_can_be_restored() {
+        let state = fixture("conversation-archive");
+        let project = active_project_id(&state);
+        let conn = open_db(&state.database_path).expect("database");
+        for (id, title) in [("keep", "Visible thread"), ("hide", "Archived thread")] {
+            conn.execute(
+                "INSERT INTO conversations(id,title,created_at,updated_at,project_id)
+                 VALUES(?1,?2,1.0,1.0,?3)",
+                params![id, title, project],
+            )
+            .expect("conversation");
+        }
+        drop(conn);
+
+        let response = update_conversation(
+            State(state.clone()),
+            Path("hide".to_string()),
+            Json(json!({ "archived": true })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let active = list_conversations(AxumQuery(HashMap::new()), State(state.clone())).await;
+        let body = axum::body::to_bytes(active.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        let value: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(value.as_array().expect("list").len(), 1);
+        assert_eq!(value[0]["id"], "keep");
+
+        let archived = list_conversations(
+            AxumQuery(HashMap::from([(
+                "archived_only".to_string(),
+                "1".to_string(),
+            )])),
+            State(state.clone()),
+        )
+        .await;
+        let body = axum::body::to_bytes(archived.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        let value: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(value[0]["id"], "hide");
+        assert!(value[0]["archived_at"].as_f64().unwrap_or(0.0) > 0.0);
+
+        let response = update_conversation(
+            State(state.clone()),
+            Path("hide".to_string()),
+            Json(json!({ "archived": false })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let restored = list_conversations(
+            AxumQuery(HashMap::from([(
+                "include_archived".to_string(),
+                "1".to_string(),
+            )])),
+            State(state),
+        )
+        .await;
+        let body = axum::body::to_bytes(restored.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        let value: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(value.as_array().expect("list").len(), 2);
+        let hide = value
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["id"] == "hide")
+            .expect("the restored thread");
+        assert_eq!(hide["archived_at"], 0.0);
+    }
+
+    #[tokio::test]
+    async fn a_thread_can_be_renamed_and_moved_between_projects() {
+        let state = fixture("conversation-move");
+        let source = active_project_id(&state);
+        let target = Uuid::new_v4().to_string();
+        let conn = open_db(&state.database_path).expect("database");
+        conn.execute(
+            "INSERT INTO projects(id,name,folder_path,created_at,updated_at) VALUES(?1,'Target','',2.0,2.0)",
+            [&target],
+        )
+        .expect("project");
+        conn.execute(
+            "INSERT INTO conversations(id,title,created_at,updated_at,project_id)
+             VALUES('move-me','Old title',1.0,1.0,?1)",
+            [&source],
+        )
+        .expect("conversation");
+        drop(conn);
+
+        let response = update_conversation(
+            State(state.clone()),
+            Path("move-me".to_string()),
+            Json(json!({ "title": "New title", "project_id": target })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let listed = list_conversations(
+            AxumQuery(HashMap::from([("scope".to_string(), "all".to_string())])),
+            State(state.clone()),
+        )
+        .await;
+        let body = axum::body::to_bytes(listed.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        let value: Value = serde_json::from_slice(&body).expect("json");
+        let thread = value
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["id"] == "move-me")
+            .expect("the moved thread");
+        assert_eq!(thread["title"], "New title");
+        assert_eq!(thread["project_id"], target);
+        assert_eq!(thread["project"], "Target");
+
+        let missing = update_conversation(
+            State(state),
+            Path("move-me".to_string()),
+            Json(json!({ "project_id": "does-not-exist" })),
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
     /// A router that answers with the scripted statuses in order (then 200 with

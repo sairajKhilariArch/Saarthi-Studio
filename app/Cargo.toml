@@ -1,6 +1,6 @@
 [package]
 name = "free-ai-studio"
-version = "4.19.0"
+version = "4.20.0"
 edition = "2021"
 rust-version = "1.80"
 description = "Sarthi Studio — local-first AI chat and coding workspace for FreeLLMAPI"
@@ -91,10 +91,12 @@ assets = [
     ["static/index.html", "usr/share/sarthi-studio/static/index.html", "644"],
     ["static/app.js", "usr/share/sarthi-studio/static/app.js", "644"],
     ["static/ide.js", "usr/share/sarthi-studio/static/ide.js", "644"],
+    ["static/unified.js", "usr/share/sarthi-studio/static/unified.js", "644"],
     ["static/highlight.js", "usr/share/sarthi-studio/static/highlight.js", "644"],
     ["static/replace.js", "usr/share/sarthi-studio/static/replace.js", "644"],
     ["static/styles.css", "usr/share/sarthi-studio/static/styles.css", "644"],
     ["static/ide.css", "usr/share/sarthi-studio/static/ide.css", "644"],
+    ["static/unified.css", "usr/share/sarthi-studio/static/unified.css", "644"],
     ["static/brand/app-icon.svg", "usr/share/sarthi-studio/static/brand/app-icon.svg", "644"],
     ["static/brand/favicon.svg", "usr/share/sarthi-studio/static/brand/favicon.svg", "644"],
     ["static/brand/logo.svg", "usr/share/sarthi-studio/static/brand/logo.svg", "644"],

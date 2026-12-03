@@ -940,6 +940,12 @@ fn collect_files(
         }
         let full = dir.join(&name);
         if file_type.is_dir() {
+            // Generated trees are not artifacts. Without this the first page of
+            // a repository is almost entirely `.git` objects, pushing the files
+            // a person can actually open past the bound.
+            if OUTLINE_SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
             if depth < MAX_ARTIFACT_DEPTH {
                 collect_files(&full, depth + 1, &path, out, truncated);
             } else {
@@ -1694,6 +1700,45 @@ mod tests {
         let (added, files, _) = fingerprint_tree(&root);
         assert_ne!(edited, added, "a new file must move the hash");
         assert_eq!(files, 2);
+    }
+
+    #[test]
+    fn artifacts_do_not_list_generated_trees() {
+        let fixture = Fixture::new("artifacts");
+        fs::create_dir_all(fixture.path("src")).unwrap();
+        fs::create_dir_all(fixture.path(".git/objects")).unwrap();
+        fs::create_dir_all(fixture.path("target/debug")).unwrap();
+        fs::create_dir_all(fixture.path("node_modules/pkg")).unwrap();
+        fs::write(fixture.path("src/app.rs"), "fn main() {}\n").unwrap();
+        fs::write(fixture.path("notes.md"), "# Notes\n").unwrap();
+        fs::write(fixture.path(".git/objects/blob"), "object").unwrap();
+        fs::write(fixture.path("target/debug/build.bin"), "built").unwrap();
+        fs::write(fixture.path("node_modules/pkg/index.js"), "module").unwrap();
+        let root = fs::canonicalize(&fixture.root).unwrap();
+
+        let mut files = Vec::new();
+        let mut truncated = false;
+        collect_files(&root, 0, "", &mut files, &mut truncated);
+        let mut paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+        paths.sort_unstable();
+        assert_eq!(paths, ["notes.md", "src/app.rs"]);
+        assert_eq!(
+            files
+                .iter()
+                .find(|file| file.path == "notes.md")
+                .unwrap()
+                .ext,
+            "md"
+        );
+        assert_eq!(
+            files
+                .iter()
+                .find(|file| file.path == "src/app.rs")
+                .unwrap()
+                .ext,
+            "rs"
+        );
+        assert!(!truncated);
     }
 
     #[test]

@@ -85,18 +85,29 @@
   }
 
   const ACTIVITIES = [
-    { id: "explorer", icon: "folder", label: "Explorer", pane: "files" },
+    { id: "home", icon: "tardigrade", label: "Home", view: "home" },
+    { id: "chats", icon: "chat", label: "Chats", pane: "threads", chat: true },
+    { id: "projects", icon: "layers", label: "Projects", view: "workspaces" },
+    { id: "artifacts", icon: "file", label: "Artifacts", view: "artifacts" },
+    { id: "integrations", icon: "cube", label: "Integrations", view: "integrations" },
+    { id: "settings", icon: "gear", label: "Settings", view: "settings" },
+    // Legacy surfaces stay callable from the command palette and contextual
+    // buttons, but they are not primary destinations and get no rail button.
+    { id: "explorer", icon: "folder", label: "Files", pane: "files" },
     { id: "search", icon: "search", label: "Search", pane: "search" },
     { id: "scm", icon: "branch", label: "Source control", pane: "scm", feature: "git" },
-    { id: "run", icon: "play", label: "Run and task history", view: "runs" },
-    { id: "modules", icon: "cube", label: "Modules and connections", view: "integrations" },
+    { id: "run", icon: "play", label: "Runs", view: "runs" },
     { id: "agents", icon: "user", label: "Agents", view: "agents" },
     { id: "missions", icon: "spark", label: "Mission control", view: "missions" },
     { id: "skills", icon: "spark", label: "Skills", view: "skills" },
     { id: "plugins", icon: "cube", label: "Plugins", view: "plugins" },
-    { id: "projects", icon: "layers", label: "Projects and workspaces", view: "workspaces" },
-    { id: "settings", icon: "gear", label: "Settings", view: "settings" },
+    { id: "local", icon: "cpu", label: "Local AI", view: "local" },
+    { id: "usage", icon: "chart", label: "Usage", view: "usage" },
   ];
+
+  const LEGACY_ACTIVITIES = new Set([
+    "explorer", "search", "scm", "run", "agents", "missions", "skills", "plugins", "local", "usage",
+  ]);
 
   function buildActivityBar() {
     const bar = el("nav", "activity-bar");
@@ -106,6 +117,7 @@
     app.insertBefore(bar, app.firstElementChild);
 
     ACTIVITIES.forEach((activity) => {
+      if (LEGACY_ACTIVITIES.has(activity.id)) return;
       const button = el("button", "activity-btn", svg(activity.icon));
       button.type = "button";
       button.dataset.activity = activity.id;
@@ -138,7 +150,8 @@
     // Below 1100 px the dock is a fixed overlay, not a column. Leaving it open
     // would cover the page the activity just asked for, so navigation takes
     // the whole narrow screen and the AI panel can be reopened on demand.
-    if ((activity.pane || activity.view)
+    if ((activity.pane || activity.view) && typeof setChatCenter === "function"
+      && !activity.chat
       && window.matchMedia("(max-width: 1100px)").matches
       && state.panelShow && state.panelShow.right
       && typeof setPanel === "function") {
@@ -149,7 +162,7 @@
       // full-page view (Settings, Runs, Agents…) owns the main column, clicking
       // one of them returns to the workbench instead of leaving that page on
       // screen with no visible way back. An open editor is left alone.
-      const pageOpen = ["settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
+      const pageOpen = ["home", "settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
         "integrations", "artifacts", "automation", "runs"]
         .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
       const editorOpen = $("editorView") && !$("editorView").classList.contains("hidden");
@@ -169,6 +182,15 @@
       if (activity.pane === "scm") refreshScm();
     }
     if (activity.view) setView(activity.view);
+    if (activity.chat) {
+      // A chat destination keeps the thread list and the assistant beside the
+      // editor instead of replacing the workbench with another page.
+      if (typeof setSidebarMode === "function") setSidebarMode("threads");
+      setView("chat");
+      if (state.panelShow && !state.panelShow.left) setPanel("left", true);
+      if (state.panelShow && !state.panelShow.right) setPanel("right", true);
+      if ($("prompt")) setTimeout(() => $("prompt").focus(), 20);
+    }
   }
 
   function showSidebar(pane) {
@@ -272,6 +294,7 @@
       '<span class="status-pill" id="aiDockModel">auto</span>',
       '<div class="ai-dock-tabs" role="tablist" aria-label="AI panel tabs">',
       '<button type="button" class="ai-dock-tab active" data-dock="chat" role="tab" aria-selected="true">Assistant</button>',
+      '<button type="button" class="ai-dock-tab" data-dock="workspace" role="tab" aria-selected="false">Workspace</button>',
       '<button type="button" class="ai-dock-tab" data-dock="router" role="tab" aria-selected="false">Router</button>',
       "</div>",
       '<div class="ai-dock-actions">',
@@ -280,6 +303,7 @@
       `<button type="button" class="icon-btn" id="aiDockClose" title="Hide the AI panel" aria-label="Hide the AI panel">${svg("close")}</button>`,
       "</div></header>",
       '<div class="ai-dock-body"><div class="ai-chat-host" id="aiChatHost"></div>',
+      '<div class="ai-workspace-host hidden" id="aiWorkspaceHost"></div>',
       '<div class="ai-router-host hidden" id="aiRouterHost"></div></div>',
     ].join("");
     $("app").insertBefore(dock, $("bottomPanel"));
@@ -304,8 +328,12 @@
       tab.setAttribute("aria-selected", String(active));
     });
     $("aiChatHost").classList.toggle("hidden", name !== "chat");
+    if ($("aiWorkspaceHost")) $("aiWorkspaceHost").classList.toggle("hidden", name !== "workspace");
     $("aiRouterHost").classList.toggle("hidden", name !== "router");
     if (name === "router") refreshRightPanel();
+    if (name === "workspace" && typeof window.refreshWorkspaceStats === "function") {
+      window.refreshWorkspaceStats();
+    }
   }
 
   /* ---------- bottom panel ---------- */
@@ -2931,6 +2959,8 @@
   }
 
   function patchGlobals() {
+    window.openActivity = openActivity;
+    window.selectBottomTab = selectBottomTab;
     const baseSetView = window.setView;
     window.setView = function (view) {
       baseSetView(view);
@@ -2938,7 +2968,7 @@
         $("chatView").classList.remove("hidden");
       }
       const editorVisible = !$("editorView").classList.contains("hidden");
-      const pageVisible = ["settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
+      const pageVisible = ["home", "settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
         "integrations", "artifacts", "automation", "runs"]
         .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
       if ($("workbenchEmpty")) $("workbenchEmpty").classList.toggle("hidden", editorVisible || pageVisible);
@@ -3178,12 +3208,12 @@
     // Explorer activity does not call setView. Show the home surface now when
     // no editor or page owns the main column, instead of leaving it blank.
     const editorVisible = !$("editorView").classList.contains("hidden");
-    const pageVisible = ["settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
+    const pageVisible = ["home", "settings", "usage", "router", "local", "skills", "plugins", "workspaces", "agents",
       "integrations", "artifacts", "automation", "runs"]
       .some((name) => $(`${name}View`) && !$(`${name}View`).classList.contains("hidden"));
     workbench.classList.toggle("hidden", editorVisible || pageVisible);
 
-    openActivity("explorer");
+    openActivity("chats");
     // An AI-first workbench starts with the assistant docked open unless the
     // user explicitly closed it in a previous session.
     if (state.panelShow && !state.panelShow.right) {

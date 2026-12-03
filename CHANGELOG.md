@@ -1,3 +1,30 @@
+## 4.20.0
+
+Unified workspace. The IDE shell now exposes one compact six-destination
+activity rail — Home, Chats, Projects, Artifacts, Integrations and Settings —
+instead of eleven mixed activities and an eighteen-button footer wall. Files,
+Search and Source control remain callable from the palette and the sidebar
+tools, and every advanced workspace (Agents, Missions, Runs, Quality, DevOps,
+Team, Security, Knowledge, Marketplace, Performance, Plugins, Local AI and
+Skills) is reachable from Home. A new Home dashboard, project/thread hierarchy
+with rename, move, archive, restore and delete, artifact gallery with source
+tabs, search, type filters and grid/list views, and an integrations workspace
+with real connection states and connector setup all read their own endpoints.
+Conversation archive is persisted in a new nullable `archived_at` column;
+`/api/conversations` filters archived rows by default and exposes project id
+and archive timestamps, while the update route accepts a title, project,
+archive flag and token budget transactionally. The right AI dock gains a
+Workspace tab whose chat, project, thread and artifact totals and current
+project/model/provider are refreshed from live data, and the chat shows its
+thread, project and model in a consistent header. Settings are regrouped into
+one destination with General, Appearance, Notifications, Account, Model
+Providers, Integrations, Terminal, Developer API, Skills, Keyboard Shortcuts,
+Usage and Billing, Project Settings, Apps and Downloads, Archived and advanced
+sections. The artifact walk skips generated trees so `.git` objects do not
+crowd out files a person can open. Tests cover the archive/rename/move routes,
+the artifact walk and the unified frontend surfaces. No release or tag is
+published.
+
 ## 4.19.0
 
 Release-candidate quality gate. Fixes the broken Team navigation: the view key
