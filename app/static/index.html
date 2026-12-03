@@ -8,6 +8,7 @@
   <title>Sarthi Studio</title>
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/ide.css">
+  <link rel="stylesheet" href="/static/unified.css">
 </head>
 <body>
 <a id="skipToWorkspace" class="skip-link" href="#chatView">Skip to workspace</a>
@@ -298,7 +299,46 @@
       </div>
     </div>
 
+    <section id="homeView" class="view page-view home-view hidden" role="tabpanel" aria-label="Home">
+      <div class="page home-page">
+        <header class="home-hero">
+          <p class="eyebrow">Your workspace</p>
+          <h1 id="homeGreeting">Welcome back</h1>
+          <p id="homeSubtitle">Pick up a thread, open a project, or start something new.</p>
+          <div class="home-hero-actions">
+            <button id="homeNewChat" class="btn btn-accent" type="button"><svg class="icon"><use href="#i-plus"/></svg>New chat</button>
+            <button id="homeNewProject" class="btn btn-quiet" type="button"><svg class="icon"><use href="#i-folder"/></svg>New project</button>
+            <button id="homeOpenFolder" class="btn btn-quiet" type="button"><svg class="icon"><use href="#i-layers"/></svg>Open folder</button>
+          </div>
+        </header>
+        <div id="homeStats" class="home-stats" aria-label="Workspace totals"></div>
+        <div class="home-grid">
+          <section class="home-panel" aria-labelledby="homeRecentTitle">
+            <div class="home-panel-head"><h2 id="homeRecentTitle">Recent chats</h2><button id="homeAllChats" class="btn-link" type="button">View all</button></div>
+            <div id="homeRecent" class="home-recent"></div>
+          </section>
+          <section class="home-panel" aria-labelledby="homeProjectsTitle">
+            <div class="home-panel-head"><h2 id="homeProjectsTitle">Projects</h2><button id="homeAllProjects" class="btn-link" type="button">Manage</button></div>
+            <div id="homeProjects" class="home-projects"></div>
+          </section>
+        </div>
+        <section class="home-panel home-tools-panel" aria-labelledby="homeToolsTitle">
+          <div class="home-panel-head"><h2 id="homeToolsTitle">Workspace tools</h2><span class="muted">Everything remains available from the command palette.</span></div>
+          <div id="homeTools" class="home-tools"></div>
+        </section>
+      </div>
+    </section>
+
     <section id="chatView" class="view chat-view" role="tabpanel" aria-label="Chat" tabindex="-1">
+      <header class="chat-thread-head">
+        <div class="chat-thread-copy">
+          <p class="eyebrow" id="chatProjectLabel">Chat</p>
+          <h2 id="chatThreadTitle">New thread</h2>
+        </div>
+        <div class="chat-thread-meta">
+          <span class="status-pill" id="chatThreadModel">auto</span>
+        </div>
+      </header>
       <div id="chatScroll" class="chat-scroll">
         <div class="chat-column">
           <div id="welcome" class="welcome">
@@ -3064,5 +3104,6 @@
 <script src="/static/replace.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/ide.js"></script>
+<script src="/static/unified.js"></script>
 </body>
 </html>

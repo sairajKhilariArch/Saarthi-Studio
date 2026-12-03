@@ -1,16 +1,16 @@
 # Sarthi Studio versioning strategy
 
-**Current desktop version:** 4.19.0
+**Current desktop version:** 4.20.0
 
 **Desktop source of truth:** `app/Cargo.toml`
 
-**Desktop tag:** `v4.19.0` (not created; Phase 30 owns publication)
+**Desktop tag:** `v4.20.0` (not created; publication is a separate release step)
 
 ## Independent release lines
 
 | Product | Source of truth | Current version | Release convention |
 |---|---|---:|---|
-| Desktop (Rust host, installers) | `app/Cargo.toml` | **4.19.0** | Git tag `v4.19.0` |
+| Desktop (Rust host, installers) | `app/Cargo.toml` | **4.20.0** | Git tag `v4.20.0` |
 | Android companion | `android/app/build.gradle.kts` | **1.52.0** (version code 62) | Independent Android version |
 | VS Code extension | `vscode-extension/package.json` | **2.6.1** | Marketplace/package version |
 | Website | `website/package.json` | **0.5.2** | Independent static-site version |

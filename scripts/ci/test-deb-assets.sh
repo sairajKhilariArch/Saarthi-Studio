@@ -2,7 +2,7 @@
 # Every runtime file under app/static must be listed in the cargo-deb assets.
 #
 # The 3.88.x .deb listed only index.html, app.js and styles.css. The UI also
-# loads ide.js, highlight.js, replace.js and ide.css, so an installed package
+# loads ide.js, unified.js, highlight.js, replace.js, ide.css and unified.css, so an installed package
 # booted into a page whose workbench, syntax highlighting and buttons were
 # missing. Static tests did not read the package manifest; this one does.
 #
@@ -37,7 +37,7 @@ fi
 # The files the browser loads directly are the ones whose absence bricked the
 # installed UI; name them so a future rewrite of the find expression cannot
 # hide the regression.
-for required in index.html app.js ide.js highlight.js replace.js styles.css ide.css; do
+for required in index.html app.js ide.js unified.js highlight.js replace.js styles.css ide.css unified.css; do
   grep -qF "[\"static/$required\"" "$manifest" || {
     echo "FAIL .deb assets omit static/$required" >&2
     exit 1

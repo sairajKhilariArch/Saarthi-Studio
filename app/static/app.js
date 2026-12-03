@@ -379,9 +379,8 @@ async function applyProjectSwitch(project) {
     }
   }
   await loadConversations();
-  if (state.conversations.length) {
-    await openConversation(state.conversations[0].id);
-  }
+  const first = state.conversations.find((thread) => project && thread.project_id === project.id);
+  if (first) await openConversation(first.id);
   activateTab(chatTabKey());
   toast(`Switched to ${activeProjectName()}.`);
 }
@@ -2753,6 +2752,7 @@ function renderTabs() {
 }
 
 const VIEWS = [
+  "home",
   "chat",
   "editor",
   "settings",
@@ -3004,7 +3004,9 @@ async function copyText(text, message) {
 }
 
 async function loadConversations() {
-  const result = await api(`/api/conversations${state.threadScope === "all" ? "?scope=all" : ""}`);
+  // The workspace sidebar is one project tree, so it always reads the same
+  // complete list. The active project still scopes new threads and chat turns.
+  const result = await api("/api/conversations?scope=all");
   if (!result.ok) {
     toast(result.data.error || "Could not load history.");
     return;
