@@ -12,10 +12,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+const readRust = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "src", name), "utf8");
 const ide = read("ide.js");
 const unified = read("unified.js");
 const html = read("index.html");
 const css = read("unified.css");
+const app = read("app.js");
+const stateSource = read("workspace-state.js");
 
 test("the rail has exactly the six primary destinations and keeps legacy surfaces callable", () => {
   const block = ide.slice(ide.indexOf("const ACTIVITIES = ["), ide.indexOf("const LEGACY_ACTIVITIES"));
@@ -106,4 +109,127 @@ test("the activity rail and panels keep keyboard and collapse semantics", () => 
   assert.match(ide, /dock-resizer/);
   assert.match(css, /\.chat-thread-head/);
   assert.match(css, /@media \(max-width: 980px\)/);
+});
+
+test("one workspace state manager persists every navigable field", () => {
+  const vm = require("node:vm");
+  const values = new Map();
+  const sandbox = {
+    console,
+    queueMicrotask,
+    setTimeout,
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    localStorage: {
+      getItem: (key) => (values.has(key) ? values.get(key) : null),
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+    window: { dispatchEvent() {} },
+  };
+  vm.runInNewContext(stateSource, sandbox);
+  const manager = sandbox.window.SaarthiWorkspace;
+  assert.ok(manager, "the manager is exposed as SaarthiWorkspace");
+  assert.equal(manager.initial.activity, "home");
+  const changes = [];
+  const unsubscribe = manager.subscribe((event) => changes.push(event.changed));
+  manager.set({
+    activity: "explorer",
+    projectId: "project-1",
+    conversationId: "thread-1",
+    workspacePath: "/tmp/work",
+    openTabs: ["chat", "file:notes.md", "file:notes.md"],
+    activeTab: "file:notes.md",
+    selectedArtifact: "notes.md",
+    panels: { left: true, right: false, bottom: true },
+    theme: "light",
+    accent: "ocean",
+    sidebar: "files",
+  });
+  const saved = manager.get();
+  assert.equal(saved.activity, "explorer");
+  assert.equal(saved.workspacePath, "/tmp/work");
+  assert.deepEqual(saved.openTabs, ["chat", "file:notes.md"], "tabs are deduplicated");
+  assert.equal(saved.activeTab, "file:notes.md");
+  assert.equal(saved.selectedArtifact, "notes.md");
+  assert.deepEqual(saved.panels, { left: true, right: false, bottom: true });
+  assert.equal(saved.theme, "light");
+  assert.equal(saved.accent, "ocean");
+  assert.equal(changes.length, 1);
+  unsubscribe();
+  manager.set({ activity: "home" });
+  assert.equal(changes.length, 1, "unsubscribe removes the listener");
+  manager.set({ openTabs: ["file:gone.md", "bogus"], activeTab: "file:gone.md" });
+  assert.equal(manager.get().activity, "home");
+  assert.deepEqual(manager.get().openTabs, ["chat", "file:gone.md"], "the chat tab cannot be closed");
+  assert.equal(manager.get().activeTab, "file:gone.md");
+  manager.set({ activity: "not-a-destination" });
+  assert.equal(manager.get().activity, "home", "unknown destinations fall back to Home");
+});
+
+test("the shell restores activity and file tabs only in their workspace", () => {
+  assert.ok(html.indexOf("/static/workspace-state.js") < html.indexOf("/static/app.js"),
+    "the state manager loads before the app that writes through it");
+  assert.match(app, /function syncWorkspacePath\(\)/);
+  assert.match(app, /function restoreWorkspaceTabs\(snapshot = null\)/);
+  assert.match(app, /async function restoreWorkspaceTabs/);
+  assert.match(app, /if \(saved\.workspacePath !== current\) return false;/);
+  assert.match(app, /openFile\(path, \{ activate: false, focus: false, quiet: true \}\)/);
+  assert.match(app, /saarthi:app-ready/);
+  assert.match(unified, /restoreWorkspaceTabs\(saved\)/);
+  assert.match(unified, /window\.openActivity\(activity\)/);
+  assert.match(ide, /window\.SaarthiWorkspace\.set\(\{ activity: id \}\)/);
+  assert.match(app, /selectedArtifact = null/);
+});
+
+test("file previews, exports and artifact mutations use real workspace routes", () => {
+  const workspace = readRust("workspace.rs");
+  assert.match(workspace, /const MAX_PREVIEW_BYTES/);
+  assert.match(workspace, /fn preview_file/);
+  assert.match(workspace, /async fn preview_artifact/);
+  assert.match(workspace, /async fn download_file/);
+  assert.match(workspace, /\.route\("\/api\/workspace\/preview", get\(preview_artifact\)\)/);
+  assert.match(workspace, /\.route\("\/api\/workspace\/download", get\(download_file\)\)/);
+  assert.match(workspace, /resolve_inside\(root, relative\)/);
+  assert.match(workspace, /previews_text_and_images_without_leaving_the_workspace/);
+  assert.match(unified, /\/api\/workspace\/preview\?path=/);
+  assert.match(unified, /\/api\/workspace\/download\?path=/);
+  assert.match(unified, /artifactModalNode/);
+  assert.match(unified, /data-artifact-rename/);
+  assert.match(unified, /data-artifact-delete/);
+  assert.match(unified, /event\.key !== "Tab"/);
+  assert.match(html, /id="previewBtn"/);
+  assert.match(app, /window\.previewArtifact\(selected\.path\)/);
+  assert.match(css, /\.artifact-modal-card/);
+  assert.match(css, /\.artifact-image/);
+});
+
+test("terminal sessions are listed, switchable and never replace old scrollback", () => {
+  const terminal = readRust("terminal.rs");
+  assert.match(terminal, /\.route\("\/api\/terminal", get\(terminal_list\)\)/);
+  assert.match(terminal, /let force_new = input\.get\("new"\)/);
+  assert.match(terminal, /let mut rows: Vec<Value> = sessions/);
+  assert.match(app, /sessions: new Map\(\)/);
+  assert.match(app, /function renderTerminalSessions\(\)/);
+  assert.match(app, /async function switchTerminalSession\(id\)/);
+  assert.match(app, /async function closeTerminalSession\(id, options = \{\}\)/);
+  assert.match(app, /newSession: true/);
+  assert.match(app, /terminal connection lost/);
+  assert.doesNotMatch(app, /termState\.source/, "the terminal uses per-session streams");
+  assert.match(css, /\.terminal-sessions/);
+  assert.match(css, /\.terminal-session\.active/);
+  assert.match(css, /\.terminal-new/);
+});
+
+test("projects and retries keep one contract on both sides of the API", () => {
+  const main = readRust("main.rs");
+  assert.match(main, /"folder_path"/);
+  assert.match(main, /\.get\("folder"\)\s*\.or_else/);
+  assert.match(main, /retry/);
+  assert.match(main, /prepare_chat\(&state, &mut input\)/);
+  assert.match(app, /function projectFolder\(project\)/);
+  assert.match(app, /JSON\.stringify\(\{ name, folder \}\)/);
+  assert.match(app, /options\.retry/);
+  assert.match(app, /function retryResponse\(/);
+  assert.match(app, /function dropAssistantRowsAfterLastUser\(/);
+  assert.match(app, /button\.textContent = "Retry"/);
 });

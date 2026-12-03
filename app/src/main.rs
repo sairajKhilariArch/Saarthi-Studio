@@ -3142,13 +3142,21 @@ async fn list_projects(State(state): State<AppState>) -> Response<Body> {
              ORDER BY (archived_at IS NOT NULL), created_at",
         )?;
         let rows = stmt.query_map([], |row| {
+            let folder = row.get::<_, String>(2)?;
+            let archived_at = row.get::<_, Option<f64>>(5)?;
+            // `folder` is the long-standing response field; `folder_path` is the
+            // name the UI has always read. Return both so older clients and the
+            // unified shell agree instead of one of them silently seeing "no
+            // folder" and refusing to switch to a project's directory.
             Ok(json!({
                 "id": row.get::<_, String>(0)?,
                 "name": row.get::<_, String>(1)?,
-                "folder": row.get::<_, String>(2)?,
+                "folder": folder.clone(),
+                "folder_path": folder,
                 "created_at": row.get::<_, f64>(3)?,
                 "updated_at": row.get::<_, f64>(4)?,
-                "archived": row.get::<_, Option<f64>>(5)?.is_some(),
+                "archived": archived_at.is_some(),
+                "archived_at": archived_at,
                 "thinking": row.get::<_, Option<String>>(6)?.unwrap_or_default(),
                 "model": row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                 "token_budget": row.get::<_, i64>(8)?,
@@ -3175,6 +3183,7 @@ async fn create_project(State(state): State<AppState>, Json(input): Json<Value>)
     }
     let folder = input
         .get("folder")
+        .or_else(|| input.get("folder_path"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .chars()
@@ -3198,7 +3207,19 @@ async fn create_project(State(state): State<AppState>, Json(input): Json<Value>)
             );
             (
                 StatusCode::CREATED,
-                Json(json!({ "ok": true, "id": id, "name": name })),
+                Json(json!({
+                    "ok": true,
+                    "id": id,
+                    "name": name,
+                    "folder": folder,
+                    "folder_path": folder,
+                    "project": {
+                        "id": id,
+                        "name": name,
+                        "folder": folder,
+                        "folder_path": folder,
+                    },
+                })),
             )
                 .into_response()
         }
@@ -3237,7 +3258,11 @@ async fn update_project(
             }
         }
     }
-    if let Some(folder) = input.get("folder").and_then(Value::as_str) {
+    if let Some(folder) = input
+        .get("folder")
+        .or_else(|| input.get("folder_path"))
+        .and_then(Value::as_str)
+    {
         let folder: String = folder.chars().take(4000).collect();
         if let Err(e) = conn.execute(
             "UPDATE projects SET folder_path=?1, updated_at=?2 WHERE id=?3",
@@ -3366,7 +3391,15 @@ async fn activate_project(State(state): State<AppState>, Path(id): Path<String>)
             Err(error) => json!({ "open": false, "message": error.message() }),
         }
     };
-    Json(json!({ "ok": true, "id": id, "name": name, "workspace": workspace })).into_response()
+    Json(json!({
+        "ok": true,
+        "id": id,
+        "name": name,
+        "folder": folder,
+        "folder_path": folder,
+        "workspace": workspace,
+    }))
+    .into_response()
 }
 
 async fn list_conversations(
@@ -3982,12 +4015,56 @@ struct ChatPrep {
 /// under the token budget. Returns a ready-to-send error response on failure.
 /// The error response is boxed to keep the `Result` small (clippy
 /// result_large_err); errors never occur in bulk on hot paths.
-fn prepare_chat(state: &AppState, input: &Value) -> Result<ChatPrep, Box<Response>> {
+fn prepare_chat(state: &AppState, input: &mut Value) -> Result<ChatPrep, Box<Response>> {
     let cid = input
         .get("conversation_id")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let retrying = input.get("retry").and_then(Value::as_bool).unwrap_or(false);
+    // Retry is a rewind, not a new turn. The last user message is replayed and
+    // every assistant row after it is removed in the same transaction below,
+    // so retrying a failed answer cannot duplicate the prompt or leave two
+    // answers for one turn in the transcript.
+    if retrying {
+        if cid.is_empty() {
+            return Err(Box::new(json_error(
+                StatusCode::BAD_REQUEST,
+                "Choose a conversation to retry.",
+            )));
+        }
+        let previous = open_db(&state.database_path).and_then(|conn| {
+            conn.query_row(
+                "SELECT content, attachments FROM messages
+                 WHERE conversation_id=?1 AND role='user' ORDER BY id DESC LIMIT 1",
+                [&cid],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+        });
+        match previous {
+            Ok(Some((content, attachments))) => {
+                input["message"] = json!(content);
+                if let Some(raw) = attachments {
+                    if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+                        input["attachments"] = value;
+                    }
+                }
+            }
+            Ok(None) => {
+                return Err(Box::new(json_error(
+                    StatusCode::NOT_FOUND,
+                    "This thread has no user message to retry.",
+                )))
+            }
+            Err(error) => {
+                return Err(Box::new(json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    error.to_string(),
+                )))
+            }
+        }
+    }
     let message = input
         .get("message")
         .and_then(Value::as_str)
@@ -4158,27 +4235,51 @@ fn prepare_chat(state: &AppState, input: &Value) -> Result<ChatPrep, Box<Respons
         if title.is_none() {
             return Ok(None);
         }
-        tx.execute(
-            "INSERT INTO messages(conversation_id,role,content,created_at,attachments) VALUES(?1,'user',?2,?3,?4)",
-            params![cid, stored, now_seconds(),            serde_json::to_string(&attachment_records)
-                .ok()
-                .filter(|_| !attachment_records.is_empty())],
-        )?;
-        let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM messages WHERE conversation_id=?1",
-            [&cid],
-            |r| r.get(0),
-        )?;
-        if count == 1 {
-            tx.execute(
-                "UPDATE conversations SET title=?1, updated_at=?2 WHERE id=?3",
-                params![clean_title(&message), now_seconds(), cid],
-            )?;
-        } else {
+        if retrying {
+            // Reuse the last user row and drop only what came after it. A
+            // failed stream may have saved a partial assistant row; an HTTP
+            // error may have saved nothing. Both become the same clean turn.
+            let last_user: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM messages
+                     WHERE conversation_id=?1 AND role='user' ORDER BY id DESC LIMIT 1",
+                    [&cid],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(last_user) = last_user {
+                tx.execute(
+                    "DELETE FROM messages WHERE conversation_id=?1 AND id>?2",
+                    params![cid, last_user],
+                )?;
+            }
             tx.execute(
                 "UPDATE conversations SET updated_at=?1 WHERE id=?2",
                 params![now_seconds(), cid],
             )?;
+        } else {
+            tx.execute(
+                "INSERT INTO messages(conversation_id,role,content,created_at,attachments) VALUES(?1,'user',?2,?3,?4)",
+                params![cid, stored, now_seconds(),            serde_json::to_string(&attachment_records)
+                    .ok()
+                    .filter(|_| !attachment_records.is_empty())],
+            )?;
+            let count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id=?1",
+                [&cid],
+                |r| r.get(0),
+            )?;
+            if count == 1 {
+                tx.execute(
+                    "UPDATE conversations SET title=?1, updated_at=?2 WHERE id=?3",
+                    params![clean_title(&message), now_seconds(), cid],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE conversations SET updated_at=?1 WHERE id=?2",
+                    params![now_seconds(), cid],
+                )?;
+            }
         }
         let mut stmt = tx.prepare(
             "SELECT role,content FROM messages WHERE conversation_id=?1 ORDER BY id DESC LIMIT ?2",
@@ -4394,7 +4495,7 @@ async fn chat(State(state): State<AppState>, Json(mut input): Json<Value>) -> Re
         auto_skills,
         memory_used,
         retrieved,
-    } = match prepare_chat(&state, &input) {
+    } = match prepare_chat(&state, &mut input) {
         Ok(prep) => prep,
         Err(response) => return *response,
     };
@@ -5014,7 +5115,7 @@ async fn chat_stream(
         auto_skills,
         memory_used,
         retrieved,
-    } = match prepare_chat(&state, &input) {
+    } = match prepare_chat(&state, &mut input) {
         Ok(prep) => prep,
         Err(response) => return *response,
     };

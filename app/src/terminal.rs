@@ -117,6 +117,10 @@ async fn terminal_open(
         .get("approve")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // The panel can deliberately start a second shell in the same folder. A
+    // plain open still reuses the live session, so returning to a project never
+    // replaces its scrollback by accident.
+    let force_new = input.get("new").and_then(Value::as_bool).unwrap_or(false);
     if let Some(response) = crate::permissions::guard_user(
         &state,
         crate::permissions::Action::Command,
@@ -127,9 +131,9 @@ async fn terminal_open(
     ) {
         return response;
     }
-    {
-        // One session per directory; switching projects leaves the old one
-        // running so returning to that project keeps its scrollback.
+    if !force_new {
+        // One session per directory by default; switching projects leaves the
+        // old one running so returning to that project keeps its scrollback.
         let sessions = hub.sessions.lock().unwrap();
         if let Some(found) = sessions
             .values()
@@ -217,6 +221,26 @@ async fn terminal_open(
     );
 
     AxumJson(json!({ "ok": true, "id": id, "cwd": cwd, "reused": false })).into_response()
+}
+
+/// Every live and exited session, newest last. The bottom panel uses this to
+/// adopt shells that survived a page reload and to offer switching between
+/// multiple tabs without guessing ids.
+async fn terminal_list(State(state): State<crate::AppState>) -> AxumJson<Value> {
+    let hub = state.terminal.clone();
+    let sessions = hub.sessions.lock().unwrap();
+    let mut rows: Vec<Value> = sessions
+        .values()
+        .map(|session| {
+            json!({
+                "id": session.id,
+                "cwd": session.cwd,
+                "alive": session.alive().load(Ordering::SeqCst),
+            })
+        })
+        .collect();
+    rows.sort_by_key(|row| row.get("id").and_then(Value::as_u64).unwrap_or(0));
+    AxumJson(json!({ "ok": true, "sessions": rows }))
 }
 
 async fn terminal_stream(State(state): State<crate::AppState>, Path(id): Path<u64>) -> Response {
@@ -337,6 +361,7 @@ async fn terminal_close(State(state): State<crate::AppState>, Path(id): Path<u64
 /// stream endpoint is read-only and therefore outside the guard.
 pub(crate) fn router(port: u16) -> Router<crate::AppState> {
     let guarded = Router::new()
+        .route("/api/terminal", get(terminal_list))
         .route("/api/terminal/open", post(terminal_open))
         .route("/api/terminal/:id/input", post(terminal_input))
         .route("/api/terminal/:id/resize", post(terminal_resize))
@@ -360,5 +385,6 @@ mod tests {
     fn stop_all_on_an_empty_hub_stops_nothing() {
         let hub = hub();
         assert!(stop_all(&hub).is_empty());
+        assert!(hub.sessions.lock().unwrap().is_empty());
     }
 }

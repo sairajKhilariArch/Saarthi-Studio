@@ -705,13 +705,20 @@
     const all = Array.isArray(result.data.files) ? result.data.files : [];
     const kinds = [...new Set(all.map(artifactKind))].sort();
     const select = $("artifactKind");
-    if (select && select.options.length === 1) {
-      kinds.forEach((kind) => {
+    if (select) {
+      const previous = select.value;
+      select.replaceChildren();
+      const allOption = document.createElement("option");
+      allOption.value = "";
+      allOption.textContent = "All types";
+      select.appendChild(allOption);
+      kinds.forEach((kindName) => {
         const option = document.createElement("option");
-        option.value = kind;
-        option.textContent = KIND_LABELS[kind] || kind;
+        option.value = kindName;
+        option.textContent = KIND_LABELS[kindName] || kindName;
         select.appendChild(option);
       });
+      select.value = kinds.includes(previous) ? previous : "";
     }
     const query = ($("artifactSearch") ? $("artifactSearch").value : "").trim().toLowerCase();
     const kind = select ? select.value : "";
@@ -726,21 +733,243 @@
       host.appendChild(note(all.length ? "No artifact matches those filters." : "No readable files in the open folder."));
       return;
     }
+    const selected = window.SaarthiWorkspace ? window.SaarthiWorkspace.get().selectedArtifact : null;
     files.forEach((file) => {
       const kindName = artifactKind(file);
       const card = document.createElement("article");
-      card.className = "artifact-card";
+      card.className = "artifact-card" + (selected === file.path ? " selected" : "");
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.setAttribute("aria-label", `Preview ${file.name || file.path}`);
       card.innerHTML =
         `<div class="artifact-preview">${icon(kindName === "code" ? "file" : kindName === "design" ? "spark" : kindName === "website" ? "layers" : "file")}<span>${esc(String(file.ext || KIND_LABELS[kindName] || "file").toUpperCase())}</span></div>` +
         `<div class="artifact-copy"><strong title="${esc(file.path)}">${esc(file.name || String(file.path).split("/").pop())}</strong><small>${esc(KIND_LABELS[kindName] || "File")} · ${esc(formatSize(file.size))}</small><span title="${esc(file.path)}">${esc(file.path)}</span></div>` +
-        `<div class="artifact-actions"><button type="button" class="btn btn-quiet btn-small">${icon("file")}Open</button></div>`;
-      card.querySelector("button").addEventListener("click", () => {
+        `<div class="artifact-actions"><button type="button" class="btn btn-quiet btn-small" data-artifact-open>${icon("file")}Open</button><button type="button" class="btn btn-quiet btn-small" data-artifact-preview>Preview</button></div>`;
+      const preview = () => void openArtifactPreview(file);
+      card.addEventListener("click", (event) => {
+        if (!event.target.closest("button")) preview();
+      });
+      card.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          preview();
+        }
+      });
+      card.querySelector("[data-artifact-open]").addEventListener("click", (event) => {
+        event.stopPropagation();
         void window.openFile(file.path, { switchTo: true });
+      });
+      card.querySelector("[data-artifact-preview]").addEventListener("click", (event) => {
+        event.stopPropagation();
+        preview();
       });
       host.appendChild(card);
     });
   }
   window.renderArtifacts = renderArtifactsGallery;
+
+  /* ------------------------------------------------------------------ */
+  /* artifact preview, export and file operations                        */
+  /* ------------------------------------------------------------------ */
+
+  let artifactDialog = null;
+  let artifactFocusReturn = null;
+
+  function artifactExtension(path) {
+    return String(path || "").split(".").pop().toLowerCase();
+  }
+
+  function artifactModalNode() {
+    if (artifactDialog) return artifactDialog;
+    const modal = document.createElement("div");
+    modal.id = "artifactModal";
+    modal.className = "modal hidden";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "artifactModalTitle");
+    modal.innerHTML =
+      `<div class="modal-card artifact-modal-card">` +
+      `<header class="modal-head"><div class="artifact-modal-heading"><h2 id="artifactModalTitle">Artifact</h2><small id="artifactModalPath"></small></div>` +
+      `<button type="button" class="icon-btn" data-artifact-close aria-label="Close artifact preview">${icon("close")}</button></header>` +
+      `<div id="artifactModalBody" class="artifact-modal-body"></div>` +
+      `<div id="artifactModalNotice" class="notice hidden" role="status"></div>` +
+      `<footer class="modal-foot artifact-modal-actions">` +
+      `<a class="btn btn-quiet btn-small" id="artifactDownload" download>${icon("arrow")}Download</a>` +
+      `<button type="button" class="btn btn-quiet btn-small" data-artifact-copy>Copy</button>` +
+      `<button type="button" class="btn btn-quiet btn-small" data-artifact-edit>Open in editor</button>` +
+      `<span class="artifact-modal-spacer"></span>` +
+      `<button type="button" class="btn btn-quiet btn-small" data-artifact-rename>Rename</button>` +
+      `<button type="button" class="btn btn-quiet btn-small danger" data-artifact-delete>Delete</button>` +
+      `<button type="button" class="btn btn-accent btn-small" data-artifact-close>Close</button>` +
+      `</footer></div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) closeArtifactPreview();
+    });
+    modal.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab") return;
+      const focusable = [...modal.querySelectorAll("a[href], button:not([disabled]), [tabindex]:not([tabindex='-1'])")]
+        .filter((node) => node.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    modal.querySelectorAll("[data-artifact-close]").forEach((button) => {
+      button.addEventListener("click", closeArtifactPreview);
+    });
+    artifactDialog = modal;
+    return modal;
+  }
+
+  function closeArtifactPreview() {
+    if (!artifactDialog) return;
+    artifactDialog.classList.add("hidden");
+    const focus = artifactFocusReturn;
+    artifactFocusReturn = null;
+    if (focus && document.contains(focus)) focus.focus();
+  }
+
+  function artifactNotice(text, tone = "error") {
+    if (!artifactDialog) return;
+    const box = $("artifactModalNotice");
+    if (!box) return;
+    box.textContent = text || "";
+    box.className = `notice ${text ? tone : "hidden"}`;
+  }
+
+  function renderArtifactPreview(preview, file) {
+    const modal = artifactModalNode();
+    const body = $("artifactModalBody");
+    const name = file && file.name ? file.name : String(preview.path || "").split("/").pop();
+    $("artifactModalTitle").textContent = name || "Artifact";
+    $("artifactModalPath").textContent = preview.path || "";
+    $("artifactModalPath").title = preview.path || "";
+    artifactNotice("");
+    body.replaceChildren();
+    const ext = artifactExtension(preview.path);
+    const isMarkdown = ext === "md" || ext === "markdown";
+    if (preview.kind === "image" && preview.data_url) {
+      const img = document.createElement("img");
+      img.className = "artifact-image";
+      img.src = preview.data_url;
+      img.alt = name || "Artifact preview";
+      body.appendChild(img);
+    } else if (preview.kind === "text") {
+      if (isMarkdown && typeof window.renderMarkdown === "function") {
+        const article = document.createElement("article");
+        article.className = "artifact-markdown";
+        article.innerHTML = window.renderMarkdown(preview.content || "");
+        body.appendChild(article);
+      } else {
+        const pre = document.createElement("pre");
+        pre.className = "artifact-code";
+        const code = document.createElement("code");
+        code.className = `hljs language-${preview.language || "text"}`;
+        if (typeof window.highlightCode === "function") {
+          code.innerHTML = window.highlightCode(preview.content || "", preview.language || "text");
+        } else {
+          code.textContent = preview.content || "";
+        }
+        pre.appendChild(code);
+        body.appendChild(pre);
+      }
+    } else {
+      const empty = document.createElement("div");
+      empty.className = "artifact-binary";
+      empty.innerHTML = `${icon("file")}<strong>${esc(name || "Binary file")}</strong>` +
+        `<p>${esc(preview.mime || "application/octet-stream")} · ${esc(formatSize(preview.size))}. This type has no inline preview; download or open it with a matching application.</p>`;
+      body.appendChild(empty);
+    }
+    $("artifactDownload").href = `/api/workspace/download?path=${encodeURIComponent(preview.path)}`;
+    $("artifactDownload").setAttribute("download", name || "artifact");
+    const copy = modal.querySelector("[data-artifact-copy]");
+    copy.classList.toggle("hidden", preview.kind !== "text");
+    copy.onclick = () => {
+      if (preview.kind === "text") window.copyText(preview.content || "", "Artifact copied.");
+    };
+    const edit = modal.querySelector("[data-artifact-edit]");
+    edit.classList.toggle("hidden", preview.kind !== "text");
+    edit.onclick = () => {
+      closeArtifactPreview();
+      void window.openFile(preview.path, { switchTo: true });
+    };
+    modal.querySelector("[data-artifact-rename]").onclick = () => void renameArtifact(preview.path);
+    modal.querySelector("[data-artifact-delete]").onclick = () => void deleteArtifact(preview.path);
+    modal.classList.remove("hidden");
+    modal.querySelector("[data-artifact-close]").focus();
+  }
+
+  async function openArtifactPreview(file) {
+    const path = typeof file === "string" ? file : file && file.path;
+    if (!path) return;
+    artifactFocusReturn = document.activeElement;
+    if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ selectedArtifact: path });
+    const result = await api(`/api/workspace/preview?path=${encodeURIComponent(path)}`);
+    if (!result.ok) {
+      window.toast(result.data.error || "That artifact could not be previewed.");
+      return;
+    }
+    renderArtifactPreview(result.data, typeof file === "object" ? file : { path });
+    if (state.view === "artifacts") void renderArtifactsGallery();
+  }
+  window.previewArtifact = openArtifactPreview;
+
+  async function renameArtifact(path) {
+    const current = String(path || "").split("/").pop();
+    const name = await window.askName({
+      title: "Rename artifact",
+      label: "New file name",
+      value: current,
+      submitLabel: "Rename",
+    });
+    if (!name || name === current) return;
+    const parent = String(path).includes("/") ? String(path).slice(0, String(path).lastIndexOf("/")) : "";
+    const target = parent ? `${parent}/${name}` : name;
+    const result = await api("/api/workspace/rename", {
+      method: "POST",
+      confirmApproval: true,
+      body: JSON.stringify({ from: path, to: target }),
+    });
+    if (!result.ok) return void artifactNotice(result.data.error || "Could not rename that artifact.");
+    if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ selectedArtifact: target });
+    if (typeof window.remapOpenPaths === "function") window.remapOpenPaths(path, target);
+    closeArtifactPreview();
+    window.toast("Artifact renamed.");
+    if (state.view === "artifacts") await renderArtifactsGallery();
+    void refreshRightStats();
+    if (typeof window.refreshTree === "function") await window.refreshTree();
+  }
+
+  async function deleteArtifact(path) {
+    const name = String(path || "").split("/").pop();
+    if (!confirm(`Delete "${name}" from disk? This cannot be undone.`)) return;
+    const result = await api("/api/workspace/delete", {
+      method: "POST",
+      confirmApproval: true,
+      body: JSON.stringify({ path }),
+    });
+    if (!result.ok) return void artifactNotice(result.data.error || "Could not delete that artifact.");
+    if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ selectedArtifact: null });
+    if (typeof window.closeTabsUnder === "function") window.closeTabsUnder(path);
+    closeArtifactPreview();
+    window.toast("Artifact deleted.");
+    if (state.view === "artifacts") await renderArtifactsGallery();
+    void refreshRightStats();
+    if (typeof window.refreshTree === "function") await window.refreshTree();
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && artifactDialog && !artifactDialog.classList.contains("hidden")) {
+      closeArtifactPreview();
+    }
+  });
 
   /* ------------------------------------------------------------------ */
   /* integrations workspace                                             */
@@ -1279,7 +1508,23 @@
       }
       return result;
     };
+    // Initial paint is Home. Once app.js has restored its thread and workspace,
+    // the persisted activity is restored on top so a project page or Settings
+    // survives a restart without the chat load clobbering it afterwards.
     go("home");
+    window.addEventListener("saarthi:app-ready", async () => {
+      const manager = window.SaarthiWorkspace;
+      const saved = manager ? (manager.initial || manager.get()) : null;
+      if (!saved) return;
+      if (typeof window.restoreWorkspaceTabs === "function") {
+        await window.restoreWorkspaceTabs(saved);
+      }
+      const activity = saved.activity || "home";
+      if (activity === "home") go("home");
+      else window.openActivity(activity);
+      if (saved.sidebar) window.setSidebarMode(saved.sidebar);
+      void refreshRightStats();
+    });
     setTimeout(() => {
       if (state.view === "home") void renderHome();
       void refreshRightStats();

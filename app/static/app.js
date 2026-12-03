@@ -11,6 +11,7 @@ const $ = (id) => document.getElementById(id);
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("freeai-theme", theme);
+  if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ theme });
   const toggle = $("themeToggle");
   if (toggle) {
     const next = theme === "light" ? "dark" : "light";
@@ -21,7 +22,8 @@ function applyTheme(theme) {
 }
 
 async function loadTheme() {
-  const stored = localStorage.getItem("freeai-theme");
+  const saved = window.SaarthiWorkspace ? window.SaarthiWorkspace.get().theme : null;
+  const stored = saved || localStorage.getItem("freeai-theme");
   let theme = stored === "light" || stored === "dark" ? stored : null;
   if (!theme) {
     theme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
@@ -109,7 +111,9 @@ function applyCapabilities() {
   }
   // The activity shell builds its buttons before this answer arrives; it uses
   // the same event to leave a pane that is now hidden.
-  window.dispatchEvent(new CustomEvent("sarthi:capabilities"));
+  if (typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("sarthi:capabilities"));
+  }
 }
 
 async function loadCapabilities() {
@@ -136,6 +140,7 @@ const ACCENTS = [
 
 function applyAccent(name) {
   const swatch = ACCENTS.find((a) => a.id === name);
+  if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ accent: name === "classic" || !swatch ? null : name });
   if (name === "classic" || !swatch) {
     delete document.documentElement.dataset.accent;
     try { localStorage.setItem("freeai-accent", ""); } catch { /* private mode */ }
@@ -149,7 +154,7 @@ function renderAccentPicker() {
   const host = $("accentPicker");
   if (!host) return;
   host.replaceChildren();
-  const current = localStorage.getItem("freeai-accent") || "classic";
+  const current = (window.SaarthiWorkspace ? window.SaarthiWorkspace.get().accent : null) || localStorage.getItem("freeai-accent") || "classic";
   ACCENTS.forEach((accent) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -253,12 +258,20 @@ async function loadProjects() {
   } else {
     state.activeProject = null;
   }
+  if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ projectId: state.activeProjectId });
   renderProjectSwitcher();
 }
 
 function activeProjectName() {
   if (!state.activeProject) return "Default project";
   return state.activeProject.name;
+}
+
+/* The project API has used both `folder` and `folder_path` over time; a
+   project with no folder must stay switchable but must not pretend it opened
+   one. Keep this normalization in one place. */
+function projectFolder(project) {
+  return (project && (project.folder_path || project.folder)) || "";
 }
 
 function renderProjectSwitcher() {
@@ -280,11 +293,12 @@ function renderProjectSwitcher() {
     item.innerHTML = `<span class="project-menu-main"><strong></strong><small></small></span>` +
       `<span class="project-menu-actions-row"></span>`;
     item.querySelector("strong").textContent = project.name;
+    const folder = projectFolder(project);
     item.querySelector("small").textContent = [
-      project.folder_path || "no folder",
+      folder || "no folder",
       project.model ? `model: ${project.model}` : "",
     ].filter(Boolean).join(" · ");
-    item.title = project.folder_path || project.name;
+    item.title = folder || project.name;
     const actions = document.createElement("span");
     actions.className = "project-menu-actions-row";
     const rename = document.createElement("button");
@@ -349,7 +363,8 @@ async function switchProject(id) {
     toast(result.data.error || "Could not switch projects.");
     return;
   }
-  await applyProjectSwitch({ id: result.data.id, name: result.data.name });
+  const full = state.projects.find((project) => project.id === result.data.id);
+  await applyProjectSwitch(Object.assign({}, full || {}, result.data));
 }
 
 /* After the server activates a project, everything it scopes reloads: the
@@ -357,6 +372,9 @@ async function switchProject(id) {
 async function applyProjectSwitch(project) {
   state.activeProject = project;
   state.activeProjectId = project ? project.id : null;
+  if (window.SaarthiWorkspace) {
+    window.SaarthiWorkspace.set({ projectId: state.activeProjectId, conversationId: null });
+  }
   // Close local chat state the old project owns.
   state.currentId = null;
   state.currentTitle = "New thread";
@@ -367,16 +385,23 @@ async function applyProjectSwitch(project) {
   renderProjectSwitcher();
   // The file tree and terminal follow the project's own folder, so operations
   // never touch one project's files while another's chat is open.
-  if (project && project.folder_path && (!state.workspace || state.workspace.absolute_path !== project.folder_path)) {
+  const folder = projectFolder(project);
+  if (project && folder && (!state.workspace || state.workspace.absolute_path !== folder)) {
     const opened = await api("/api/workspace/open", {
       method: "POST",
-      body: JSON.stringify({ path: project.folder_path }),
+      body: JSON.stringify({ path: folder }),
     });
     if (opened.ok && opened.data.ok) {
       await loadWorkspace();
     } else {
       toast(opened.data.error || "Could not open that project's folder.");
     }
+  } else if (project && !folder && state.workspace) {
+    // A project with no folder owns no shell or file tree. Leaving the previous
+    // project's folder open would make every later operation land there under
+    // the new project's name.
+    await api("/api/workspace/close", { method: "POST", body: "{}" });
+    await loadWorkspace();
   }
   await loadConversations();
   const first = state.conversations.find((thread) => project && thread.project_id === project.id);
@@ -386,7 +411,7 @@ async function applyProjectSwitch(project) {
 }
 
 async function createProject() {
-  const folder = state.workspace ? state.workspace.absolute_path : "";
+  let folder = state.workspace ? state.workspace.absolute_path : "";
   const name = await askName({
     title: "New project",
     label: "Project name",
@@ -394,16 +419,34 @@ async function createProject() {
     submitLabel: "Create",
   });
   if (!name) return;
+  // A project without a folder cannot browse, edit or run a terminal. If no
+  // folder is open, use the same real system picker as the Files pane.
+  if (!folder) {
+    const picked = await api("/api/workspace/pick", { method: "POST", body: "{}" });
+    if (!picked.ok) {
+      toast(picked.data.error || "Could not open a folder for that project.");
+      return;
+    }
+    if (!picked.data.picked || !picked.data.workspace) {
+      toast("Open a folder before creating a project, or cancel and use an existing one.");
+      return;
+    }
+    folder = picked.data.workspace.absolute_path || picked.data.workspace.path || "";
+    await loadWorkspace();
+  }
   const result = await api("/api/projects", {
     method: "POST",
-    body: JSON.stringify({ name, folder_path: folder }),
+    body: JSON.stringify({ name, folder }),
   });
   if (!result.ok) {
     toast(result.data.error || "Could not create that project.");
     return;
   }
   await loadProjects();
-  if (result.data.project) await applyProjectSwitch(result.data.project);
+  // Creating a project does not activate it server-side. Activate it through
+  // the same path as the project switcher so the folder, thread scope and
+  // active-project pointer cannot disagree.
+  await switchProject(result.data.id);
 }
 
 async function renameProject(project) {
@@ -478,8 +521,17 @@ async function updateProject(project, patch) {
     toast(result.data.error || "Could not update that project.");
     return;
   }
+  const wasActive = state.activeProjectId === project.id;
   await loadProjects();
-  if (state.activeProjectId === project.id) {
+  if (wasActive && patch.archived && state.activeProjectId !== project.id) {
+    // Archiving the active project clears the server's pointer. Follow it to
+    // whichever project the server chose instead of leaving a project the
+    // server no longer scopes requests to highlighted in the UI.
+    const next = state.projects.find((item) => item.id === state.activeProjectId) || null;
+    await applyProjectSwitch(next);
+    return;
+  }
+  if (wasActive) {
     state.activeProject = state.projects.find((item) => item.id === project.id) || null;
     renderProjectSwitcher();
   }
@@ -494,7 +546,11 @@ async function deleteProject(project) {
     return;
   }
   if (state.activeProjectId === project.id) {
-    await applyProjectSwitch(result.data.project ? result.data.project : null);
+    // The delete route reports the server's fallback project by id, not a whole
+    // object. Re-read the list so the switch uses its real name and folder.
+    await loadProjects();
+    const next = state.projects.find((item) => item.id === result.data.active) || null;
+    await applyProjectSwitch(next);
   }
   await loadProjects();
   renderProjectSwitcher();
@@ -2715,6 +2771,27 @@ function activeFile() {
   return path ? state.files.get(path) || null : null;
 }
 
+function syncWorkspaceTabs() {
+  if (!window.SaarthiWorkspace) return;
+  window.SaarthiWorkspace.set({
+    openTabs: state.openTabs.slice(),
+    activeTab: state.activeKey,
+    workspacePath: state.workspace ? (state.workspace.absolute_path || state.workspace.path || null) : null,
+  });
+}
+
+function syncWorkspacePath() {
+  if (!window.SaarthiWorkspace) return;
+  const manager = window.SaarthiWorkspace;
+  const current = manager.get();
+  const workspacePath = state.workspace ? (state.workspace.absolute_path || state.workspace.path || null) : null;
+  const patch = { workspacePath };
+  // A selection names a file in one folder and cannot survive opening a
+  // different one; leaving it set would highlight nothing in the new gallery.
+  if (current.workspacePath && current.workspacePath !== workspacePath) patch.selectedArtifact = null;
+  manager.set(patch);
+}
+
 function renderTabs() {
   const box = $("tabs");
   box.replaceChildren();
@@ -2749,6 +2826,7 @@ function renderTabs() {
     });
     box.appendChild(tab);
   });
+  syncWorkspaceTabs();
 }
 
 const VIEWS = [
@@ -2779,8 +2857,20 @@ const VIEWS = [
   "performance",
 ];
 
+const ACTIVITY_FOR_VIEW = {
+  home: "home",
+  chat: "chats",
+  workspaces: "projects",
+  artifacts: "artifacts",
+  integrations: "integrations",
+  settings: "settings",
+};
+
 function setView(view) {
   state.view = view;
+  if (window.SaarthiWorkspace && ACTIVITY_FOR_VIEW[view]) {
+    window.SaarthiWorkspace.set({ activity: ACTIVITY_FOR_VIEW[view] });
+  }
   // Live mission status is polled only while the page is open.
   if (view !== "missions") stopMissionPolling();
   if (view !== "collab") stopCollabLive();
@@ -3109,6 +3199,7 @@ function renderConversations() {
         state.currentId = null;
         state.currentTitle = "New thread";
         rememberThread(null);
+        if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ conversationId: null });
         $("messages").replaceChildren();
         $("welcome").classList.remove("hidden");
         renderTabs();
@@ -3175,6 +3266,10 @@ function setupMirroring() {
 const THREAD_KEY = "freeai-current-thread";
 
 function rememberedThreadId() {
+  if (window.SaarthiWorkspace) {
+    const saved = window.SaarthiWorkspace.get().conversationId;
+    if (saved) return saved;
+  }
   try {
     return localStorage.getItem(THREAD_KEY) || "";
   } catch {
@@ -3183,6 +3278,7 @@ function rememberedThreadId() {
 }
 
 function rememberThread(id) {
+  if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ conversationId: id || null });
   try {
     if (id) localStorage.setItem(THREAD_KEY, String(id));
     else localStorage.removeItem(THREAD_KEY);
@@ -3283,6 +3379,7 @@ async function openConversation(id) {
   $("welcome").classList.toggle("hidden", messages.length > 0 || Boolean(liveRow));
   renderMessageHistory(messages);
   if (liveRow) $("messages").appendChild(liveRow);
+  addRetryToLastAssistant();
   scrollChat();
   renderConversations();
   renderTabs();
@@ -3324,12 +3421,14 @@ function setDeepSearch(on) {
 
 try { setDeepSearch(localStorage.getItem("deepSearch") === "true"); } catch { /* private mode */ }
 
-async function sendMessage(preset = null) {
+async function sendMessage(preset = null, options = {}) {
   if (state.busy) return;
+  const retrying = Boolean(options.retry);
   const message = String(preset ?? $("prompt").value).trim();
-  if (!message) { $("prompt").focus(); return; }
+  if (!message && !retrying) { $("prompt").focus(); return; }
+  if (retrying && !state.currentId) { toast("Open a thread before retrying a reply."); return; }
 
-  if (!state.currentId) {
+  if (!retrying && !state.currentId) {
     const created = await api("/api/conversations", {
       method: "POST",
       body: JSON.stringify({ title: message.slice(0, 64) }),
@@ -3340,22 +3439,30 @@ async function sendMessage(preset = null) {
     }
     state.currentId = created.data.id;
     state.currentTitle = created.data.title || message.slice(0, 64);
+    rememberThread(state.currentId);
   }
 
-  const context = state.chatContext;
-  const skillId = effectiveSkillId();
+  const context = retrying ? null : state.chatContext;
+  const skillId = retrying ? null : effectiveSkillId();
   // A suggestion is per-message: it is consumed by this send. An explicit
   // pick stays until the user clears it.
   state.suggestedSkillId = null;
   renderSkillChip();
-  $("prompt").value = "";
-  autoGrow($("prompt"));
-  addMessage("user", message, {
-    attachment: context ? (context.scratch ? "Scratch pad attached" : context.path) : null,
-    media: state.mediaAttachments.slice(),
-  });
-  const attachmentsToSend = state.mediaAttachments.map(({ kind, ref }) => ({ kind, ref }));
-  clearMediaAttachments();
+  if (!retrying) {
+    $("prompt").value = "";
+    autoGrow($("prompt"));
+    addMessage("user", message, {
+      attachment: context ? (context.scratch ? "Scratch pad attached" : context.path) : null,
+      media: state.mediaAttachments.slice(),
+    });
+  } else {
+    // The server rewinds to the same user row. Remove the failed/old assistant
+    // rows after it here too, so the transcript does not show a duplicate while
+    // the replacement streams.
+    dropAssistantRowsAfterLastUser();
+  }
+  const attachmentsToSend = retrying ? [] : state.mediaAttachments.map(({ kind, ref }) => ({ kind, ref }));
+  if (!retrying) clearMediaAttachments();
   // Show the estimate again until the router reports the real count.
   state.lastContextTokens = null;
   updateContextMeter();
@@ -3377,11 +3484,12 @@ async function sendMessage(preset = null) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         conversation_id: state.currentId,
-        message,
+        message: retrying ? "" : message,
+        retry: retrying || undefined,
         code: context ? context.content : "",
         language: context ? context.language : "text",
-        skill: skillId,
-        deepsearch: Boolean(state.deepSearch),
+        skill: skillId || undefined,
+        deepsearch: retrying ? false : Boolean(state.deepSearch),
         model: state.chatModel || undefined,
         thinking: state.thinking || undefined,
         mode: state.chatMode === "plan" ? "plan" : undefined,
@@ -3771,7 +3879,46 @@ function finishStreamRow(answer, failure, deepSources = [], aborted = false) {
     }
     appendMessageActions(row, [{ label: "Copy reply", run: () => copyText(answer, "Reply copied.") }]);
   }
+  addRetryToLastAssistant();
   scrollChat();
+}
+
+function addRetryButton(row) {
+  if (!row || row.querySelector("[data-retry]")) return;
+  let tools = row.querySelector(".msg-actions");
+  if (!tools) {
+    appendMessageActions(row, []);
+    tools = row.querySelector(".msg-actions");
+  }
+  if (!tools) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "msg-action";
+  button.dataset.retry = "true";
+  button.textContent = "Retry";
+  button.title = "Regenerate this response without duplicating the message";
+  button.addEventListener("click", () => void retryResponse());
+  tools.appendChild(button);
+}
+
+function addRetryToLastAssistant() {
+  const rows = [...$("messages").children].filter((node) => node.classList && node.classList.contains("msg"));
+  const last = rows[rows.length - 1];
+  if (last && last.classList.contains("msg-assistant")) addRetryButton(last);
+}
+
+function dropAssistantRowsAfterLastUser() {
+  const rows = [...$("messages").children].filter((node) => node.classList && node.classList.contains("msg"));
+  let lastUser = -1;
+  rows.forEach((row, index) => { if (row.classList.contains("msg-user")) lastUser = index; });
+  rows.slice(lastUser + 1).forEach((row) => {
+    if (row.classList.contains("msg-assistant")) row.remove();
+  });
+}
+
+async function retryResponse() {
+  if (state.busy || !state.currentId) return;
+  await sendMessage("", { retry: true });
 }
 
 function stopStream() {
@@ -3859,6 +4006,7 @@ function loadChatMax() {
 }
 
 function saveLayout() {
+  if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ panels: state.panelShow });
   try {
     localStorage.setItem("freeai-panel-show", JSON.stringify(state.panelShow));
     localStorage.setItem("freeai-ui-show", JSON.stringify(state.uiShow));
@@ -4074,6 +4222,7 @@ function scheduleRightPanelTimer() {
 
 function setSidebarMode(mode) {
   state.sidebarMode = mode;
+  if (window.SaarthiWorkspace) window.SaarthiWorkspace.set({ sidebar: mode });
   ["threads", "files", "index", "skills", "memory"].forEach((name) => {
     const button = $(`mode${name.charAt(0).toUpperCase()}${name.slice(1)}`);
     if (!button) return;
@@ -4094,6 +4243,7 @@ async function loadWorkspace() {
   state.workspace = result.data.workspace || null;
   state.recentFolders = Array.isArray(result.data.recent) ? result.data.recent : [];
   state.home = result.data.home || "~";
+  syncWorkspacePath();
   renderWorkspaceHeader();
   if (state.workspace) {
     await loadDir("", { refresh: true });
@@ -4136,6 +4286,7 @@ function renderWorkspaceHeader() {
 
 function updateTreeTools() {
   const selected = state.tree.selected;
+  if ($("previewBtn")) $("previewBtn").disabled = !selected || selected.dir;
   $("renameBtn").disabled = !selected;
   $("deleteBtn").disabled = !selected;
   $("newFileBtn").disabled = !state.workspace;
@@ -4284,6 +4435,7 @@ async function applyWorkspacePayload(payload) {
   if (!payload || !payload.workspace) return false;
   state.workspace = payload.workspace;
   state.recentFolders = Array.isArray(payload.recent) ? payload.recent : [];
+  syncWorkspacePath();
   resetTree();
   renderWorkspaceHeader();
   await loadDir("", { refresh: true });
@@ -4518,7 +4670,7 @@ async function openFile(path, options = {}) {
   }
   const result = await api(`/api/workspace/file?path=${encodeURIComponent(path)}`);
   if (!result.ok) {
-    toast(result.data.error || "Could not open that file.");
+    if (!options.quiet) toast(result.data.error || "Could not open that file.");
     return;
   }
   const file = {
@@ -4532,10 +4684,31 @@ async function openFile(path, options = {}) {
   };
   state.files.set(file.path, file);
   state.openTabs.push(fileKey(file.path));
-  activateTab(fileKey(file.path));
+  if (options.activate === false) renderTabs();
+  else activateTab(fileKey(file.path));
   await restoreDraft(file);
   scheduleDraftsRefresh();
-  if (options.focus !== false) $("codeArea").focus();
+  if (options.focus !== false && options.activate !== false) $("codeArea").focus();
+}
+
+/* Reopen the file tabs the workspace had last time, but only when the same
+   folder is open. A path is checked against the live workspace again, so a
+   deleted or renamed file is skipped instead of being synthesized. */
+async function restoreWorkspaceTabs(snapshot = null) {
+  const saved = snapshot || (window.SaarthiWorkspace ? window.SaarthiWorkspace.get() : null);
+  if (!saved || !saved.workspacePath || !state.workspace) return false;
+  const current = state.workspace.absolute_path || state.workspace.path || "";
+  if (saved.workspacePath !== current) return false;
+  const tabs = Array.isArray(saved.openTabs) ? saved.openTabs : [];
+  for (const key of tabs) {
+    if (typeof key !== "string" || !key.startsWith("file:")) continue;
+    const path = key.slice(5);
+    if (!path || state.files.has(path)) continue;
+    await openFile(path, { activate: false, focus: false, quiet: true });
+  }
+  const active = saved.activeTab && state.openTabs.includes(saved.activeTab) ? saved.activeTab : chatTabKey();
+  activateTab(active);
+  return true;
 }
 
 function openScratchPad() {
@@ -13385,7 +13558,9 @@ function bindEvents() {
   /* Sizes and visibility live in localStorage with the same pattern as the
      theme, and drive :root custom properties — no re-render involved. */
   state.panelSize = JSON.parse(localStorage.getItem("freeai-panel-size") || "{}") || {};
-  const storedPanelShow = JSON.parse(localStorage.getItem("freeai-panel-show") || "{}") || {};
+  const storedPanelShow = (window.SaarthiWorkspace
+    ? window.SaarthiWorkspace.get().panels
+    : null) || JSON.parse(localStorage.getItem("freeai-panel-show") || "{}") || {};
   // No dock exists yet (ide.js builds it), so this is the legacy default; the IDE
   // shell recomputes it with hasDock once the dock is in place.
   state.panelShow = defaultPanelShow(storedPanelShow, Boolean(document.getElementById("aiDock")));
@@ -13590,6 +13765,14 @@ function bindEvents() {
   });
   $("renameBtn").addEventListener("click", renameSelected);
   $("deleteBtn").addEventListener("click", deleteSelected);
+  if ($("previewBtn")) {
+    $("previewBtn").addEventListener("click", () => {
+      const selected = state.tree.selected;
+      if (selected && !selected.dir && typeof window.previewArtifact === "function") {
+        void window.previewArtifact(selected.path);
+      }
+    });
+  }
 
   $("saveBtn").addEventListener("click", saveActiveFile);
   $("formatBtn").addEventListener("click", formatActiveFile);
@@ -14951,11 +15134,14 @@ async function emergencyStopAll() {
     : "Nothing was live — every run and terminal is already stopped.");
   state.openRun = null;
   state.runDetail = null;
-  // Every session was closed server-side; drop the client's attachment so the
-  // panel's Restart opens a fresh shell instead of talking to a dead id.
-  if (termState.source) termState.source.close();
-  termState.source = null;
+  // Every session was closed server-side; drop every client attachment so the
+  // panel's New terminal action starts a fresh shell instead of talking to a
+  // dead id.
+  termState.sessions.forEach((session) => { if (session.source) session.source.close(); });
+  termState.sessions.clear();
   termState.id = null;
+  termState.cwd = "";
+  if (typeof renderActiveTerminal === "function") renderActiveTerminal();
   await loadRuns();
 }
 
@@ -16502,7 +16688,8 @@ async function loadIntegrationLogs(id = "") {
 (async function init() {
   loadTheme();
   setupThemeToggle();
-  applyAccent(localStorage.getItem("freeai-accent") || "classic");
+  applyAccent((window.SaarthiWorkspace ? window.SaarthiWorkspace.get().accent : null)
+    || localStorage.getItem("freeai-accent") || "classic");
   setupSettingsNav();
   renderAccentPicker();
   setSettingsSection(localStorage.getItem("freeai-settings-section") || "connection");
@@ -16539,6 +16726,12 @@ async function loadIntegrationLogs(id = "") {
   setupSecurityControls();
   if (state.panelShow.bottom) showTerminalPanel();
   maybeShowOnboarding();
+  // The unified shell waits for this before restoring the last activity and
+  // file tabs; opening a thread during init must finish first so the restored
+  // activity is the final placement, not a transient one.
+  if (typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("saarthi:app-ready"));
+  }
 })();
 
 /* ------------------------------------------------------------------ */
@@ -16548,13 +16741,143 @@ async function loadIntegrationLogs(id = "") {
 /* A plain-text view of the PTY (nothing vendored): the shell echoes
    everything, so we capture keystrokes server-side and draw what comes back,
    with ANSI control sequences stripped. */
-const termState = { open: false, id: null, source: null, cwd: "", busy: false };
+const termState = {
+  open: false,
+  id: null,
+  cwd: "",
+  busy: false,
+  sessions: new Map(),
+  discovered: false,
+};
+
+function terminalLabel(cwd) {
+  const parts = String(cwd || "").split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || "terminal";
+}
+
+function terminalSession(id) {
+  return termState.sessions.get(Number(id)) || null;
+}
+
+function activeTerminalSession() {
+  return termState.id ? terminalSession(termState.id) : null;
+}
+
+function terminalStatus(session, text) {
+  if (!session || session.alive === false) return;
+  session.buffer += text;
+  terminalTrimBuffer(session);
+  if (termState.id === session.id) terminalAppendVisible(text);
+}
+
+function terminalTrimBuffer(session) {
+  // Scrollback has to stay bounded: a noisy command can otherwise grow the
+  // page until the webview slows down. Keep the newest 300k characters.
+  if (session.buffer.length > 400_000) session.buffer = session.buffer.slice(-300_000);
+}
+
+function terminalAppendVisible(text) {
+  const pre = $("terminalHost") ? $("terminalHost").querySelector("pre.terminal") : null;
+  if (!pre) return;
+  pre.append(document.createTextNode(text));
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function renderTerminalSessions() {
+  const bar = $("terminalSessions");
+  if (!bar) return;
+  bar.replaceChildren();
+  const sessions = [...termState.sessions.values()].sort((a, b) => a.id - b.id);
+  sessions.forEach((session) => {
+    const tab = document.createElement("div");
+    tab.className = "terminal-session" + (session.id === termState.id ? " active" : "") + (session.alive === false ? " ended" : "");
+    tab.dataset.terminalId = String(session.id);
+    const label = document.createElement("button");
+    label.type = "button";
+    label.className = "terminal-session-label";
+    label.textContent = terminalLabel(session.cwd);
+    label.title = session.cwd;
+    label.setAttribute("aria-pressed", String(session.id === termState.id));
+    label.addEventListener("click", () => void switchTerminalSession(session.id));
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "terminal-session-close";
+    close.setAttribute("aria-label", `Close ${terminalLabel(session.cwd)} terminal`);
+    close.title = "Close this terminal";
+    close.textContent = "×";
+    close.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void closeTerminalSession(session.id);
+    });
+    tab.append(label, close);
+    bar.appendChild(tab);
+  });
+  bar.classList.toggle("hidden", sessions.length === 0);
+}
+
+function renderActiveTerminal() {
+  const host = $("terminalHost");
+  if (!host) return;
+  const session = activeTerminalSession();
+  renderTerminalSessions();
+  host.replaceChildren();
+  if (!session) {
+    const empty = document.createElement("p");
+    empty.className = "pane-empty terminal-empty";
+    empty.textContent = state.workspace
+      ? "No terminal is open in this folder. Open one to start a shell here."
+      : "Open a project folder to start a terminal in it. The shell always starts inside that folder.";
+    host.appendChild(empty);
+    return;
+  }
+  const pre = document.createElement("pre");
+  pre.className = "terminal";
+  pre.tabIndex = 0;
+  pre.setAttribute("aria-label", `Terminal output for ${terminalLabel(session.cwd)}`);
+  pre.textContent = session.buffer || "\n";
+  host.appendChild(pre);
+  pre.scrollTop = pre.scrollHeight;
+  pre.focus();
+}
+
+async function switchTerminalSession(id) {
+  const session = terminalSession(id);
+  if (!session) return;
+  termState.id = session.id;
+  termState.cwd = session.cwd;
+  if ($("terminalFolder")) $("terminalFolder").textContent = session.cwd;
+  renderActiveTerminal();
+  if (!session.source && session.alive !== false) connectTerminalStream(session);
+  terminalFit();
+}
+
+async function discoverTerminalSessions() {
+  if (termState.discovered) return;
+  const result = await api("/api/terminal");
+  if (!result.ok) return;
+  termState.discovered = true;
+  (result.data.sessions || []).forEach((row) => {
+    if (!row || !row.alive || termState.sessions.has(Number(row.id))) return;
+    termState.sessions.set(Number(row.id), {
+      id: Number(row.id),
+      cwd: String(row.cwd || ""),
+      buffer: "",
+      alive: true,
+      source: null,
+      openedAt: Date.now(),
+    });
+  });
+  renderTerminalSessions();
+}
 
 function showTerminalPanel() {
   if (!state.workspace) return;
   const cwd = state.workspace.absolute_path || state.workspace.path || "";
   if (!cwd) return;
-  void openTerminalSession(cwd);
+  void (async () => {
+    await discoverTerminalSessions();
+    await openTerminalSession(cwd);
+  })();
 }
 
 // Called whenever the open workspace changes (or loads): attach the panel to
@@ -16563,62 +16886,120 @@ function terminalFollowWorkspace() {
   if (state.panelShow?.bottom) showTerminalPanel();
 }
 
-async function openTerminalSession(cwd) {
+async function openTerminalSession(cwd, options = {}) {
   if (termState.busy || !cwd) return;
-  // Same folder, already attached: nothing to do (keeps scrollback alive).
-  if (termState.id && termState.cwd === cwd) return;
+  // Returning to a folder keeps its live shell and scrollback. Only the New
+  // terminal action asks the server for a second shell in the same folder.
+  if (!options.newSession) {
+    const existing = [...termState.sessions.values()].find((session) => session.cwd === cwd && session.alive !== false);
+    if (existing) {
+      await switchTerminalSession(existing.id);
+      return;
+    }
+  }
   termState.busy = true;
   try {
-    if (termState.id) {
-      await api(`/api/terminal/${termState.id}/close`, { method: "POST", body: JSON.stringify({}) });
-      if (termState.source) termState.source.close();
-      termState.id = null;
-      termState.source = null;
-      $("terminalHost").replaceChildren();
-    }
     const result = await api("/api/terminal/open", {
       method: "POST",
       confirmApproval: true,
-      body: JSON.stringify({ cwd, ...terminalSize() }),
+      body: JSON.stringify({ cwd, ...terminalSize(), new: Boolean(options.newSession) }),
     });
     if (!result.ok || !result.data.ok) {
       toast(result.data.error || "Could not open a terminal.");
       return;
     }
-    termState.id = result.data.id;
+    const id = Number(result.data.id);
+    let session = termState.sessions.get(id);
+    if (!session) {
+      session = { id, cwd: result.data.cwd, buffer: "", alive: true, source: null, openedAt: Date.now() };
+      termState.sessions.set(id, session);
+    } else {
+      session.cwd = result.data.cwd;
+      session.alive = true;
+    }
+    termState.id = id;
     termState.cwd = result.data.cwd;
     $("terminalFolder").textContent = result.data.cwd;
-    if (result.data.reused) $("terminalHost").replaceChildren();
-    void connectTerminalStream();
+    renderActiveTerminal();
+    if (!session.source) connectTerminalStream(session);
+    terminalFit();
   } finally {
     termState.busy = false;
   }
 }
 
-function connectTerminalStream() {
-  const pre = document.createElement("pre");
-  pre.className = "terminal";
-  pre.tabIndex = 0;
-  pre.setAttribute("aria-label", "Terminal output");
-  $("terminalHost").replaceChildren(pre);
-  // A blank session opens with a visible caret line instead of feeling dead.
-  pre.append(document.createTextNode("\n"));
-  if (termState.source) termState.source.close();
-  const source = new EventSource(`/api/terminal/${termState.id}/stream`);
-  termState.source = source;
+function connectTerminalStream(session) {
+  if (!session || session.source) return;
+  const source = new EventSource(`/api/terminal/${session.id}/stream`);
+  session.source = source;
+  source.onopen = () => {
+    session.disconnected = false;
+    renderTerminalSessions();
+  };
   source.onmessage = (event) => {
     try {
       const chunk = JSON.parse(event.data);
       if (chunk === "__exit__") {
-        pre.append(document.createTextNode("\n[process exited — click Restart for a new shell]\n"));
+        terminalStatus(session, "\n[process exited — Restart opens a new shell]\n");
+        session.alive = false;
+        renderTerminalSessions();
         return;
       }
-      pre.append(document.createTextNode(termSanitize(chunk)));
-      pre.scrollTop = pre.scrollHeight;
+      terminalStatus(session, termSanitize(chunk));
     } catch { /* ignore malformed frames */ }
   };
-  source.addEventListener("done", () => { source.close(); });
-  pre.focus();
+  source.addEventListener("done", () => {
+    source.close();
+    session.source = null;
+    if (session.alive !== false) {
+      session.disconnected = true;
+      terminalStatus(session, "\n[terminal session ended]\n");
+    }
+    renderTerminalSessions();
+  });
+  source.onerror = () => {
+    // EventSource reconnects silently, but a PTY stream has no replay: close it
+    // and let the session tab reconnect explicitly instead of pretending output
+    // is continuous across the gap. A deliberate close has already cleared
+    // `source`, so it cannot append this note after the session ended.
+    if (session.source !== source) return;
+    source.close();
+    session.source = null;
+    session.disconnected = true;
+    terminalStatus(session, "\n[terminal connection lost — select the tab to reconnect]\n");
+    renderTerminalSessions();
+  };
+}
+
+async function closeTerminalSession(id, options = {}) {
+  const session = terminalSession(id);
+  if (!session) return;
+  await api(`/api/terminal/${session.id}/close`, { method: "POST", body: JSON.stringify({}) });
+  if (session.source) session.source.close();
+  termState.sessions.delete(session.id);
+  if (termState.id === session.id) {
+    const next = [...termState.sessions.values()].sort((a, b) => a.id - b.id).pop();
+    termState.id = next ? next.id : null;
+    termState.cwd = next ? next.cwd : "";
+    if (next && $("terminalFolder")) $("terminalFolder").textContent = next.cwd;
+    renderActiveTerminal();
+    if (next && !next.source) connectTerminalStream(next);
+  } else {
+    renderTerminalSessions();
+  }
+  if (!options.quiet) toast("Terminal closed.");
+}
+
+async function restartTerminal() {
+  if (termState.busy) return;
+  const active = activeTerminalSession();
+  // The API only starts shells in the currently open project. Restarting a
+  // session that belongs to a project the person has left therefore starts a
+  // fresh shell here rather than pretending it can reopen the old folder.
+  const cwd = state.workspace ? (state.workspace.absolute_path || state.workspace.path) : "";
+  if (!cwd) return;
+  if (active) await closeTerminalSession(active.id, { quiet: true });
+  await openTerminalSession(cwd, { newSession: true });
 }
 
 function termSanitize(text) {
@@ -16641,6 +17022,8 @@ function terminalSize() {
 
 function terminalFit() {
   if (!termState.id || termState.busy) return;
+  const session = activeTerminalSession();
+  if (!session || session.alive === false) return;
   const { cols, rows } = terminalSize();
   void api(`/api/terminal/${termState.id}/resize`, {
     method: "POST",
@@ -16673,6 +17056,31 @@ function terminalSend(data) {
 
 function setupTerminal() {
   const host = $("terminalHost");
+  const head = $("bottomPanel") ? $("bottomPanel").querySelector(".panel-head") : null;
+  if (head && !$("terminalSessions")) {
+    const bar = document.createElement("div");
+    bar.id = "terminalSessions";
+    bar.className = "terminal-sessions hidden";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Terminal sessions");
+    const add = document.createElement("button");
+    add.type = "button";
+    add.id = "terminalNew";
+    add.className = "terminal-new";
+    add.title = "New terminal in this project folder";
+    add.setAttribute("aria-label", "New terminal in this project folder");
+    add.textContent = "+";
+    add.addEventListener("click", () => {
+      if (termState.busy) return;
+      if (!state.workspace) {
+        toast("Open a project folder before starting a terminal.");
+        return;
+      }
+      void openTerminalSession(state.workspace.absolute_path || state.workspace.path || "", { newSession: true });
+    });
+    head.insertBefore(bar, $("terminalFolder"));
+    head.insertBefore(add, $("terminalRestart"));
+  }
   host.addEventListener("click", () => host.querySelector("pre")?.focus());
   host.addEventListener("keydown", (event) => {
     if (event.ctrlKey) {
@@ -16695,11 +17103,7 @@ function setupTerminal() {
     event.preventDefault();
     terminalSend(event.clipboardData ? event.clipboardData.getData("text") : "");
   });
-  $("terminalRestart").addEventListener("click", () => {
-    if (state.workspace && !termState.busy) {
-      void openTerminalSession(state.workspace.absolute_path || state.workspace.path || "");
-    }
-  });
+  $("terminalRestart").addEventListener("click", () => void restartTerminal());
   if (window.ResizeObserver) {
     let timer = null;
     new ResizeObserver(() => {
@@ -16707,6 +17111,7 @@ function setupTerminal() {
       timer = setTimeout(() => terminalFit(), 250);
     }).observe(host);
   }
+  renderActiveTerminal();
 }
 
 /* ------------------------------------------------------------------ */

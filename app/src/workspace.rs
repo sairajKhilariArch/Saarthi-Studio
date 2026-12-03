@@ -10,7 +10,7 @@ use super::{home_dir, json_error, AppState};
 use axum::{
     body::Body,
     extract::{DefaultBodyLimit, Query, State},
-    http::{header, Request, StatusCode},
+    http::{header, HeaderValue, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -38,6 +38,10 @@ const MAX_RECENT_FOLDERS: usize = 6;
 /// Artifacts view: how deep and how many files one recursive listing may walk.
 const MAX_ARTIFACT_DEPTH: usize = 6;
 const MAX_ARTIFACTS: usize = 500;
+/// Preview limits are separate from the editor limit: an image needs its bytes,
+/// while a download must never make the UI read an unbounded file into memory.
+const MAX_PREVIEW_BYTES: u64 = 12 * 1024 * 1024;
+const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub(crate) struct WorkspaceError {
@@ -615,6 +619,184 @@ struct ArtifactEntry {
     path: String,
     size: u64,
     ext: String,
+}
+
+#[derive(Serialize)]
+struct PreviewPayload {
+    path: String,
+    size: u64,
+    kind: String,
+    mime: String,
+    language: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data_url: Option<String>,
+}
+
+/// The preview endpoint only needs a conservative MIME map. Anything it does
+/// not recognise is reported as a binary file rather than being guessed or
+/// served as executable text.
+fn artifact_mime(path: &FsPath) -> &'static str {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A filename is user data. Quotes, control characters and path separators are
+/// removed before it is placed in `Content-Disposition`.
+fn download_filename(relative: &str) -> String {
+    let name = FsPath::new(relative)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("artifact");
+    let cleaned: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_graphic() && ch != '"' && ch != '\\' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .take(180)
+        .collect();
+    if cleaned.is_empty() {
+        "artifact".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn preview_file(root: &FsPath, relative: &str) -> Result<PreviewPayload, WorkspaceError> {
+    let path = resolve_inside(root, relative)?;
+    let meta = fs::metadata(&path).map_err(|_| not_found("That file does not exist."))?;
+    if meta.is_dir() {
+        return Err(bad_request("That path is a folder, not a file."));
+    }
+    let mime = artifact_mime(&path);
+    let label = relative_label(root, &path);
+    if mime.starts_with("image/") {
+        if meta.len() > MAX_PREVIEW_BYTES {
+            return Err(too_large(format!(
+                "This image is {} MB. Preview images up to {} MB, or download it.",
+                meta.len() / (1024 * 1024),
+                MAX_PREVIEW_BYTES / (1024 * 1024)
+            )));
+        }
+        let bytes = fs::read(&path).map_err(internal)?;
+        return Ok(PreviewPayload {
+            path: label,
+            size: meta.len(),
+            kind: "image".to_string(),
+            mime: mime.to_string(),
+            language: String::new(),
+            content: None,
+            data_url: Some(format!(
+                "data:{mime};base64,{}",
+                crate::media::encode_base64(&bytes)
+            )),
+        });
+    }
+    match read_text_file(root, &label) {
+        Ok(file) => Ok(PreviewPayload {
+            path: file.path,
+            size: file.size,
+            kind: "text".to_string(),
+            mime: "text/plain".to_string(),
+            language: file.language,
+            content: Some(file.content),
+            data_url: None,
+        }),
+        Err(error) if error.status() == StatusCode::UNSUPPORTED_MEDIA_TYPE => Ok(PreviewPayload {
+            path: label,
+            size: meta.len(),
+            kind: "binary".to_string(),
+            mime: mime.to_string(),
+            language: String::new(),
+            content: None,
+            data_url: None,
+        }),
+        Err(error) => Err(error),
+    }
+}
+
+async fn preview_artifact(
+    State(state): State<AppState>,
+    Query(query): Query<PathQuery>,
+) -> Result<Json<PreviewPayload>, WorkspaceError> {
+    let root = state.workspace.root()?;
+    preview_file(&root, &query.path).map(Json)
+}
+
+async fn download_file(
+    State(state): State<AppState>,
+    Query(query): Query<PathQuery>,
+) -> Response<Body> {
+    let root = match state.workspace.root() {
+        Ok(root) => root,
+        Err(error) => return error.into_response(),
+    };
+    let path = match resolve_inside(&root, &query.path) {
+        Ok(path) => path,
+        Err(error) => return error.into_response(),
+    };
+    let meta = match fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(_) => return not_found("That file does not exist.").into_response(),
+    };
+    if !meta.is_file() {
+        return bad_request("Only files can be downloaded.").into_response();
+    }
+    if meta.len() > MAX_DOWNLOAD_BYTES {
+        return too_large(format!(
+            "This file is {} MB. Downloads are limited to {} MB.",
+            meta.len() / (1024 * 1024),
+            MAX_DOWNLOAD_BYTES / (1024 * 1024)
+        ))
+        .into_response();
+    }
+    let filename = download_filename(&query.path);
+    let mime = artifact_mime(&path);
+    let bytes = match tokio::task::spawn_blocking(move || fs::read(path)).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(error)) => return internal(error).into_response(),
+        Err(error) => return internal(error).into_response(),
+    };
+    let mut response = Response::new(Body::from(bytes));
+    let headers = response.headers_mut();
+    if let Ok(value) = HeaderValue::from_str(mime) {
+        headers.insert(header::CONTENT_TYPE, value);
+    }
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
 }
 
 pub(crate) fn list_directory(
@@ -1558,6 +1740,8 @@ pub(crate) fn router(port: u16) -> Router<AppState> {
         .route("/api/workspace/entries", get(list_entries))
         .route("/api/workspace/fingerprint", get(workspace_fingerprint))
         .route("/api/workspace/files", get(list_artifacts))
+        .route("/api/workspace/preview", get(preview_artifact))
+        .route("/api/workspace/download", get(download_file))
         .route("/api/workspace/file", get(read_file).put(write_file))
         .route("/api/workspace/create", post(create))
         .route("/api/workspace/rename", post(rename))
@@ -2015,6 +2199,41 @@ mod tests {
         assert!(guard.matches_origin("http://localhost:8765/"));
         assert!(!guard.matches_origin("http://evil.example"));
         assert!(!guard.matches_origin("null"));
+    }
+
+    #[test]
+    fn previews_text_and_images_without_leaving_the_workspace() {
+        let fixture = Fixture::new("preview");
+        fs::write(fixture.path("notes.md"), "# Notes\n\nHello.\n").unwrap();
+        fs::write(
+            fixture.path("pixel.png"),
+            [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0],
+        )
+        .unwrap();
+        let root = fs::canonicalize(&fixture.root).unwrap();
+
+        let text = preview_file(&root, "notes.md").expect("text preview");
+        assert_eq!(text.kind, "text");
+        assert_eq!(text.language, "markdown");
+        assert!(text.content.unwrap().contains("Hello."));
+
+        let image = preview_file(&root, "pixel.png").expect("image preview");
+        assert_eq!(image.kind, "image");
+        assert_eq!(image.mime, "image/png");
+        assert!(image
+            .data_url
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+
+        assert!(preview_file(&root, "../outside.md").is_err());
+    }
+
+    #[test]
+    fn download_names_cannot_break_their_header() {
+        assert_eq!(download_filename("src/main.rs"), "main.rs");
+        assert_eq!(download_filename("odd\"name.txt"), "odd_name.txt");
+        assert_eq!(download_filename(""), "artifact");
+        assert!(!download_filename("a\nb\u{7f}.txt").contains('\n'));
     }
 
     #[test]
