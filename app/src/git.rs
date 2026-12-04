@@ -1403,6 +1403,218 @@ fn checkout_branch(root: &Path, raw: &str) -> Result<Value, String> {
     Ok(json!({ "ok": true, "branch": name }))
 }
 
+/// Rename a local branch with `git branch -m`. The old name is checked against
+/// the repository before git runs, so a typo is reported as a missing branch
+/// rather than as a cryptic ref error, and the new name goes through the same
+/// `check-ref-format` validation every other branch operation uses.
+fn rename_branch(root: &Path, old: &str, new: &str) -> Result<Value, String> {
+    let from = validate_branch(root, old)?;
+    let to = validate_branch(root, new)?;
+    if from == to {
+        return Err("The new branch name is the same as the old one.".to_string());
+    }
+    let exists = git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{from}"),
+        ],
+    )?
+    .ok;
+    if !exists {
+        return Err(format!("There is no local branch named `{from}`."));
+    }
+    let output = git(root, &["branch", "-m", &from, &to])?;
+    if !output.ok {
+        return Err(git_error(&output, "git could not rename the branch"));
+    }
+    Ok(json!({
+        "ok": true,
+        "from": from,
+        "to": to,
+        "current": branch_at_head(root).unwrap_or_else(|| "HEAD".to_string()),
+    }))
+}
+
+/// Delete a local branch. `main`, `master` and the branch checked out here are
+/// refused outright; every other branch uses `git branch -d`, which itself
+/// refuses a branch with commits that are not merged anywhere. `force` is only
+/// for the second, explicitly confirmed request: it uses `-D` and is therefore
+/// never the result of an automatic retry.
+fn delete_branch(root: &Path, raw: &str, force: bool) -> Result<Value, (StatusCode, String)> {
+    let name = validate_branch(root, raw).map_err(|message| (StatusCode::BAD_REQUEST, message))?;
+    match name.as_str() {
+        "main" | "master" => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("`{name}` is the repository's primary branch and cannot be deleted here."),
+            ))
+        }
+        _ => {}
+    }
+    if branch_at_head(root).as_deref() == Some(name.as_str()) {
+        return Err((
+            StatusCode::CONFLICT,
+            format!(
+                "`{name}` is checked out right now. Switch to another branch before deleting it."
+            ),
+        ));
+    }
+    let exists = git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{name}"),
+        ],
+    )
+    .map_err(|message| (StatusCode::INTERNAL_SERVER_ERROR, message))?
+    .ok;
+    if !exists {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("There is no local branch named `{name}`."),
+        ));
+    }
+    let flag = if force { "-D" } else { "-d" };
+    let output = git(root, &["branch", flag, &name])
+        .map_err(|message| (StatusCode::INTERNAL_SERVER_ERROR, message))?;
+    if !output.ok {
+        let message = git_error(&output, "git could not delete the branch");
+        // `-d` refusing an unmerged branch is an expected safety stop, not a
+        // malformed request. Name the confirmation the pane must ask for.
+        if !force && message.to_ascii_lowercase().contains("not fully merged") {
+            return Err((
+                StatusCode::CONFLICT,
+                format!(
+                    "`{name}` has commits that are not merged. Confirm a forced delete only after reviewing them."
+                ),
+            ));
+        }
+        return Err((StatusCode::CONFLICT, message));
+    }
+    Ok(json!({ "ok": true, "branch": name, "forced": force }))
+}
+
+/// What one branch has that the other does not, newest first. Bounded so a
+/// comparison of two long-lived branches stays a readable pane instead of a
+/// whole history dump.
+fn compare_commits(root: &Path, include: &str, exclude: &str) -> Result<Vec<Value>, String> {
+    // `b..a` is "reachable from a, not from b": the commits only `include` has.
+    let range = format!("{exclude}..{include}");
+    let output = git(
+        root,
+        &[
+            "log",
+            "--format=%h%x09%an%x09%s",
+            "--max-count=20",
+            &range,
+            "--",
+        ],
+    )?;
+    if !output.ok {
+        return Err(git_error(
+            &output,
+            "git could not list the branch's commits",
+        ));
+    }
+    let mut commits = Vec::new();
+    for line in output.stdout.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let short = parts.next().unwrap_or_default().trim();
+        if short.is_empty() {
+            continue;
+        }
+        commits.push(json!({
+            "short": short,
+            "author": parts.next().unwrap_or_default().trim(),
+            "subject": parts.next().unwrap_or_default().trim(),
+        }));
+    }
+    Ok(commits)
+}
+
+/// A read-only comparison of two local branches: how far each has moved, the
+/// commits unique to each side, and a bounded diffstat. Nothing is checked out,
+/// merged or fetched, so this is safe to call from the Source Control pane.
+fn compare_branches(root: &Path, left: &str, right: &str) -> Result<Value, String> {
+    let a = valid_ref(left)?;
+    let b = valid_ref(right)?;
+    if a == b {
+        return Err("Choose two different branches to compare.".to_string());
+    }
+    for name in [&a, &b] {
+        let found = git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{name}"),
+            ],
+        )?
+        .ok;
+        let remote = if found {
+            true
+        } else {
+            git(
+                root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("refs/remotes/{name}"),
+                ],
+            )?
+            .ok
+        };
+        if !remote {
+            return Err(format!(
+                "There is no branch named `{name}` in this repository."
+            ));
+        }
+    }
+    let counts = git(
+        root,
+        &["rev-list", "--left-right", "--count", &format!("{a}...{b}")],
+    )?;
+    if !counts.ok {
+        return Err(git_error(&counts, "git could not compare the branches"));
+    }
+    let mut numbers = counts.stdout.split_whitespace();
+    let ahead = numbers
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    let behind = numbers
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    let commits_a = compare_commits(root, &a, &b)?;
+    let commits_b = compare_commits(root, &b, &a)?;
+    let stat = git(
+        root,
+        &["diff", "--stat", "--no-color", &format!("{a}...{b}")],
+    )?;
+    if !stat.ok {
+        return Err(git_error(&stat, "git could not diff the branches"));
+    }
+    let (diffstat, truncated) = truncate(&stat.stdout, MAX_DIFF_BYTES);
+    Ok(json!({
+        "a": a,
+        "b": b,
+        "ahead": ahead,
+        "behind": behind,
+        "commitsA": commits_a,
+        "commitsB": commits_b,
+        "diffstat": diffstat.trim(),
+        "truncated": truncated,
+    }))
+}
+
 /// What a merge attempt actually did. A conflict is not an error in the same
 /// sense as a bad ref: git stops on purpose with markers in the files and
 /// `MERGE_HEAD` set, so the person can resolve it or abort. Reporting that as a
@@ -3028,6 +3240,74 @@ async fn checkout_route(State(state): State<AppState>, Json(input): Json<Value>)
     }
 }
 
+async fn rename_branch_route(State(state): State<AppState>, Json(input): Json<Value>) -> Response {
+    let root = match workspace_root(&state) {
+        Ok(root) => root,
+        Err(response) => return *response,
+    };
+    let from = input.get("from").and_then(Value::as_str).unwrap_or("");
+    let to = input.get("to").and_then(Value::as_str).unwrap_or("");
+    let approve = approval(&input);
+    if let Some(response) = guard_user(
+        &state,
+        Action::Git,
+        &format!("rename {} to {}", from.trim(), to.trim()),
+        "",
+        approve,
+        "rename a branch",
+    ) {
+        return response;
+    }
+    match rename_branch(&root, from, to) {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => git_failure(message),
+    }
+}
+
+async fn delete_branch_route(State(state): State<AppState>, Json(input): Json<Value>) -> Response {
+    let root = match workspace_root(&state) {
+        Ok(root) => root,
+        Err(response) => return *response,
+    };
+    let name = input.get("name").and_then(Value::as_str).unwrap_or("");
+    let force = input.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let approve = approval(&input);
+    if let Some(response) = guard_user(
+        &state,
+        Action::Git,
+        &format!("delete {}", name.trim()),
+        "",
+        approve,
+        if force {
+            "force-delete a branch"
+        } else {
+            "delete a merged branch"
+        },
+    ) {
+        return response;
+    }
+    match delete_branch(&root, name, force) {
+        Ok(value) => Json(value).into_response(),
+        Err((status, message)) => fail(status, message),
+    }
+}
+
+async fn compare_route(
+    State(state): State<AppState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let root = match workspace_root(&state) {
+        Ok(root) => root,
+        Err(response) => return *response,
+    };
+    let a = query.get("a").map(String::as_str).unwrap_or("");
+    let b = query.get("b").map(String::as_str).unwrap_or("");
+    match compare_branches(&root, a, b) {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => git_failure(message),
+    }
+}
+
 async fn fetch_route(State(state): State<AppState>, Json(input): Json<Value>) -> Response {
     let root = match workspace_root(&state) {
         Ok(root) => root,
@@ -3451,6 +3731,15 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route("/api/workspace/git/branches", get(branches_route))
         .route("/api/workspace/git/branch", post(create_branch_route))
+        .route(
+            "/api/workspace/git/branch/rename",
+            post(rename_branch_route),
+        )
+        .route(
+            "/api/workspace/git/branch/delete",
+            post(delete_branch_route),
+        )
+        .route("/api/workspace/git/compare", get(compare_route))
         .route("/api/workspace/git/merge", post(merge_route))
         .route("/api/workspace/git/merge/abort", post(abort_merge_route))
         .route("/api/workspace/git/rebase", post(rebase_route))
@@ -4456,6 +4745,102 @@ mod tests {
         assert!(create_branch(&root, "-evil").is_err());
         assert!(create_branch(&root, "bad name").is_err());
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renames_a_branch_and_reports_the_new_current_name() {
+        let Some(root) = branch_fixture("branch-rename") else {
+            return;
+        };
+        create_branch(&root, "feature/old").unwrap();
+        let renamed = rename_branch(&root, "feature/old", "feature/new").unwrap();
+        assert_eq!(renamed["from"], "feature/old");
+        assert_eq!(renamed["to"], "feature/new");
+        assert_eq!(renamed["current"], "feature/new");
+        let listed = branches(&root).unwrap();
+        assert_eq!(listed["current"], "feature/new");
+        assert!(listed["branches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|branch| branch["name"] == "feature/new"));
+        assert!(!listed["branches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|branch| branch["name"] == "feature/old"));
+        assert!(rename_branch(&root, "feature/missing", "feature/x").is_err());
+        assert!(rename_branch(&root, "feature/new", "bad name").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deletes_only_merged_branches_unless_forced_and_protects_primary() {
+        let Some(root) = branch_fixture("branch-delete") else {
+            return;
+        };
+        create_branch(&root, "merged").unwrap();
+        checkout_branch(&root, "main").unwrap();
+        let deleted = delete_branch(&root, "merged", false).unwrap();
+        assert_eq!(deleted["branch"], "merged");
+        assert_eq!(deleted["forced"], false);
+
+        // A branch with its own unmerged commit needs the confirmed force path.
+        create_branch(&root, "unmerged").unwrap();
+        commit_file(&root, "only-here.txt", "work\n", "unmerged work");
+        checkout_branch(&root, "main").unwrap();
+        let (status, message) = delete_branch(&root, "unmerged", false).unwrap_err();
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(message.contains("not merged"), "{message}");
+        assert!(
+            git(
+                &root,
+                &["rev-parse", "--verify", "--quiet", "refs/heads/unmerged"]
+            )
+            .unwrap()
+            .ok
+        );
+        let forced = delete_branch(&root, "unmerged", true).unwrap();
+        assert_eq!(forced["forced"], true);
+
+        assert_eq!(
+            delete_branch(&root, "main", true).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+        create_branch(&root, "current").unwrap();
+        assert_eq!(
+            delete_branch(&root, "current", false).unwrap_err().0,
+            StatusCode::CONFLICT
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compares_two_branches_without_changing_either_one() {
+        let Some(root) = branch_fixture("branch-compare") else {
+            return;
+        };
+        create_branch(&root, "feature").unwrap();
+        commit_file(&root, "feature.txt", "feature\n", "feature work");
+        checkout_branch(&root, "main").unwrap();
+        commit_file(&root, "main.txt", "main\n", "main work");
+
+        let compared = compare_branches(&root, "main", "feature").unwrap();
+        assert_eq!(compared["a"], "main");
+        assert_eq!(compared["b"], "feature");
+        assert_eq!(compared["ahead"], 1);
+        assert_eq!(compared["behind"], 1);
+        assert_eq!(compared["commitsA"][0]["subject"], "main work");
+        assert_eq!(compared["commitsB"][0]["subject"], "feature work");
+        assert!(compared["diffstat"]
+            .as_str()
+            .unwrap()
+            .contains("feature.txt"));
+        assert!(compare_branches(&root, "main", "main").is_err());
+        assert!(compare_branches(&root, "main", "missing").is_err());
+        assert!(compare_branches(&root, "main", "-x").is_err());
+        assert_eq!(branches(&root).unwrap()["current"], "main");
         let _ = std::fs::remove_dir_all(&root);
     }
 

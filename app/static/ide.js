@@ -252,7 +252,10 @@
       '<div class="scm-branch-form hidden" id="scmBranchForm">',
       '<input id="scmBranchInput" type="text" placeholder="branch name" aria-label="Branch name" autocomplete="off">',
       '<button id="scmBranchCreate" class="tiny-toggle" type="button">Create</button>',
-      '<button id="scmBranchSwitch" class="tiny-toggle" type="button">Switch</button></div>',
+      '<button id="scmBranchSwitch" class="tiny-toggle" type="button">Switch</button>',
+      '<button id="scmBranchRename" class="tiny-toggle" type="button">Rename…</button>',
+      '<button id="scmBranchDelete" class="tiny-toggle" type="button">Delete…</button>',
+      '<button id="scmBranchCompare" class="tiny-toggle" type="button">Compare…</button></div>',
       '<div class="scm-branch-form hidden" id="scmMergeForm">',
       '<input id="scmMergeInput" type="text" placeholder="branch to merge in" aria-label="Branch to merge" autocomplete="off">',
       '<button id="scmMergeGo" class="tiny-toggle primary" type="button">Merge</button>',
@@ -2107,6 +2110,87 @@
     await refreshScm();
   }
 
+  // Rename, delete and compare are separate actions on purpose. Deleting is
+  // never inferred from a failed switch, and a forced delete only happens after
+  // the server reports that the branch has unmerged work and the person confirms.
+  async function renameBranchScm() {
+    const active = (IDE.vcs && IDE.vcs.branch) || "";
+    if (!active || active === "detached") { toast("Switch to a local branch before renaming it."); return; }
+    const next = window.prompt(`Rename ${active} to:`, active);
+    if (next == null) return;
+    const name = next.trim();
+    if (!name || name === active) return;
+    const result = await api("/api/workspace/git/branch/rename", {
+      method: "POST",
+      body: JSON.stringify({ from: active, to: name }),
+      confirmApproval: true,
+    });
+    if (!result.ok) { toast(result.data.error || "Could not rename the branch."); return; }
+    toast(`Renamed ${active} to ${name}`);
+    await refreshScm();
+  }
+
+  async function deleteBranchScm() {
+    const typed = $("scmBranchInput").value.trim();
+    const name = typed || (IDE.vcs && IDE.vcs.branch) || "";
+    if (!name) { toast("Name the branch to delete."); $("scmBranchInput").focus(); return; }
+    if (!window.confirm(`Delete the local branch ${name}?`)) return;
+    let result = await api("/api/workspace/git/branch/delete", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+      confirmApproval: true,
+    });
+    if (!result.ok && /not merged/i.test(result.data.error || "")) {
+      if (!window.confirm(`${result.data.error}\n\nDelete it anyway? This discards the only reference to those commits.`)) return;
+      result = await api("/api/workspace/git/branch/delete", {
+        method: "POST",
+        body: JSON.stringify({ name, force: true }),
+        confirmApproval: true,
+      });
+    }
+    if (!result.ok) { toast(result.data.error || "Could not delete the branch."); return; }
+    $("scmBranchInput").value = "";
+    toast(`Deleted ${name}`);
+    await refreshScm();
+  }
+
+  async function compareBranchScm() {
+    const active = (IDE.vcs && IDE.vcs.branch) || "";
+    if (!active || active === "detached") { toast("Compare branches from a checked-out local branch."); return; }
+    const answer = window.prompt(`Compare ${active} with:`, $("scmBranchInput").value.trim() || "main");
+    if (answer == null) return;
+    const other = answer.trim();
+    if (!other) return;
+    const result = await api(`/api/workspace/git/compare?a=${encodeURIComponent(active)}&b=${encodeURIComponent(other)}`);
+    if (!result.ok) { toast(result.data.error || "Could not compare the branches."); return; }
+    const data = result.data;
+    const box = $("scmBody");
+    if (!box) return;
+    IDE.scmHistory = true;
+    IDE.diffKey = null;
+    box.innerHTML = "";
+    box.appendChild(el("div", "scm-group-label", `${escapeHtml(data.a)} vs ${escapeHtml(data.b)}`));
+    box.appendChild(el("p", "scm-hint", `${escapeHtml(data.a)} is ${data.ahead} commit(s) ahead and ${data.behind} behind ${escapeHtml(data.b)}.`));
+    for (const [label, commits] of [[`Only in ${data.a}`, data.commitsA || []], [`Only in ${data.b}`, data.commitsB || []]]) {
+      box.appendChild(el("div", "scm-group-label", `${escapeHtml(label)} <span class="count">${commits.length}</span>`));
+      if (!commits.length) box.appendChild(el("p", "empty-note", "No commits on this side."));
+      commits.forEach((commit) => {
+        const row = el("div", "scm-commit-line");
+        row.innerHTML = `<span class="short">${escapeHtml(commit.short || "")}</span>` +
+          `<span class="subject">${escapeHtml(commit.subject || "")}</span>` +
+          `<span class="author">${escapeHtml(commit.author || "")}</span>`;
+        box.appendChild(row);
+      });
+    }
+    box.appendChild(el("div", "scm-group-label", "Changed files"));
+    box.appendChild(el("pre", "scm-diff", escapeHtml(data.diffstat || "No file changes between these branches.")));
+    const back = el("button", "tiny-toggle", "Back to changes");
+    back.type = "button";
+    back.addEventListener("click", () => void refreshScm());
+    box.appendChild(back);
+    setScmHint(`${data.ahead} ahead · ${data.behind} behind ${data.b}`);
+  }
+
   function setBranchStatus(branch) {
     const wrap = $("statusBranchBtn"), label = $("statusBranch");
     if (!wrap || !label) return;
@@ -2598,6 +2682,9 @@
     $("scmSanityBtn").addEventListener("click", () => void checkRepoSanity());
     $("scmBranchCreate").addEventListener("click", () => void branchScm("create"));
     $("scmBranchSwitch").addEventListener("click", () => void branchScm("switch"));
+    $("scmBranchRename").addEventListener("click", () => void renameBranchScm());
+    $("scmBranchDelete").addEventListener("click", () => void deleteBranchScm());
+    $("scmBranchCompare").addEventListener("click", () => void compareBranchScm());
     $("scmMergeBtn").addEventListener("click", () => {
       const form = $("scmMergeForm");
       form.classList.toggle("hidden");

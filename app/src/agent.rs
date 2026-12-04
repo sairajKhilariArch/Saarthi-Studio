@@ -1744,9 +1744,213 @@ where
     (String::from_utf8_lossy(&out).to_string(), truncated)
 }
 
+/// Split a shell command into simple command segments, keeping quoted words
+/// together. This is deliberately a small lexer, not a shell: it exists so the
+/// Git guards below can see `cd repo && git push --force` as two commands
+/// instead of trusting a substring search to a single word.
+fn shell_segments(command: &str) -> Vec<Vec<String>> {
+    let mut segments: Vec<Vec<String>> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let flush_word = |word: &mut String, words: &mut Vec<String>| {
+        if !word.is_empty() {
+            words.push(std::mem::take(word));
+        }
+    };
+    let flush_segment = |words: &mut Vec<String>, segments: &mut Vec<Vec<String>>| {
+        if !words.is_empty() {
+            segments.push(std::mem::take(words));
+        }
+    };
+    for ch in command.chars() {
+        if escaped {
+            word.push(ch);
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            escaped = true;
+            continue;
+        }
+        match quote {
+            Some(open) => {
+                if ch == open {
+                    quote = None;
+                } else {
+                    word.push(ch);
+                }
+            }
+            None => match ch {
+                '\'' | '"' => quote = Some(ch),
+                ' ' | '\t' | '\r' => flush_word(&mut word, &mut words),
+                ';' | '\n' | '&' | '|' | '(' | ')' => {
+                    flush_word(&mut word, &mut words);
+                    flush_segment(&mut words, &mut segments);
+                }
+                _ => word.push(ch),
+            },
+        }
+    }
+    flush_word(&mut word, &mut words);
+    flush_segment(&mut words, &mut segments);
+    segments
+}
+
+/// The arguments after `git` in one simple command, or `None` when the command
+/// is not a Git invocation. Prefixes a person (or a model) commonly writes —
+/// environment assignments, `env`, `command`, `sudo` — are skipped so they
+/// cannot hide the real program. Global options that take a value are skipped
+/// too, which is what makes `git -C repo push` read as `push`.
+fn git_invocation(words: &[String]) -> Option<Vec<String>> {
+    let mut index = 0;
+    while index < words.len() {
+        let word = words[index].as_str();
+        if word.contains('=') && !word.starts_with('-') {
+            index += 1;
+            continue;
+        }
+        if matches!(word, "env" | "command" | "sudo" | "builtin") {
+            index += 1;
+            continue;
+        }
+        break;
+    }
+    let program = words.get(index)?.rsplit(['/', '\\']).next().unwrap_or("");
+    if !program.eq_ignore_ascii_case("git") && !program.eq_ignore_ascii_case("git.exe") {
+        return None;
+    }
+    let mut args = words[index + 1..].to_vec();
+    while let Some(first) = args.first() {
+        let takes_value = matches!(
+            first.as_str(),
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--exec-path"
+        );
+        if takes_value {
+            args.drain(..2.min(args.len()));
+            continue;
+        }
+        if first == "--" {
+            args.remove(0);
+            break;
+        }
+        if first.starts_with('-') {
+            args.remove(0);
+            continue;
+        }
+        break;
+    }
+    Some(args)
+}
+
+fn git_invocations(command: &str) -> Vec<Vec<String>> {
+    shell_segments(command)
+        .iter()
+        .filter_map(|words| git_invocation(words))
+        .collect()
+}
+
+/// The policy target for a command that runs Git: the subcommand and its
+/// arguments, so a saved Git deny rule such as `push` covers the agent's
+/// `git push origin main` just as it covers the Source Control button.
+fn git_policy_target(command: &str) -> Option<String> {
+    git_invocations(command).into_iter().next().map(|args| {
+        if args.is_empty() {
+            "git".to_string()
+        } else {
+            args.join(" ")
+        }
+    })
+}
+
+fn short_flag(args: &[String], flag: char) -> bool {
+    args.iter()
+        .any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains(flag))
+}
+
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|arg| arg == flag)
+}
+
+/// Refuse Git commands that would destroy work without a person asking for that
+/// exact action in the Source Control pane. The agent still has full read and
+/// ordinary branch/commit access; this is the safety floor, not a sandbox.
+fn git_command_refusal(command: &str) -> Option<String> {
+    for args in git_invocations(command) {
+        let Some(sub) = args.first().map(String::as_str) else {
+            continue;
+        };
+        let rest = &args[1..];
+        let refusal = match sub {
+            "push"
+                if short_flag(rest, 'f')
+                    || has_flag(rest, "--force")
+                    || rest.iter().any(|arg| arg.starts_with("--force-with-lease")) =>
+            {
+                Some("force-pushing is never automatic")
+            }
+            "push"
+                if has_flag(rest, "--delete")
+                    || short_flag(rest, 'd')
+                    || rest.iter().any(|arg| arg.starts_with(':')) =>
+            {
+                Some("deleting a remote branch needs the explicit Source Control action")
+            }
+            "reset" if has_flag(rest, "--hard") => {
+                Some("a hard reset would discard the user's work")
+            }
+            "clean" if short_flag(rest, 'f') || has_flag(rest, "--force") => {
+                Some("git clean would delete untracked files")
+            }
+            "checkout" | "switch" if short_flag(rest, 'f') || has_flag(rest, "--force") => {
+                Some("a forced checkout could overwrite the user's changes")
+            }
+            "checkout" if has_flag(rest, "--") || has_flag(rest, ".") => {
+                Some("checking out paths would discard the user's edits")
+            }
+            "restore"
+                if !(rest
+                    .iter()
+                    .any(|arg| arg == "--staged" || arg.starts_with("-S"))
+                    && !rest
+                        .iter()
+                        .any(|arg| arg == "--worktree" || arg.starts_with("-W"))) =>
+            {
+                Some("restoring the worktree would discard the user's edits")
+            }
+            "branch" if has_flag(rest, "-D") => {
+                Some("deleting an unmerged branch needs explicit confirmation")
+            }
+            "worktree"
+                if rest.first().map(String::as_str) == Some("remove")
+                    && (short_flag(rest, 'f') || has_flag(rest, "--force")) =>
+            {
+                Some("force-removing a worktree would discard its uncommitted work")
+            }
+            "stash"
+                if rest.first().map(String::as_str) == Some("clear")
+                    || rest.first().map(String::as_str) == Some("drop") =>
+            {
+                Some("dropping stashes would discard saved work")
+            }
+            _ => None,
+        };
+        if let Some(reason) = refusal {
+            return Some(format!(
+                "Refused `git {sub}`: {reason}. Ask for that operation in the Source Control pane instead."
+            ));
+        }
+    }
+    None
+}
+
 async fn run_command(root: &FsPath, command: &str) -> Result<String, String> {
     if command.trim().is_empty() {
         return Err("Empty command.".to_string());
+    }
+    if let Some(reason) = git_command_refusal(command) {
+        return Err(reason);
     }
     let mut cmd = Command::new(crate::platform::shell_program());
     cmd.arg(crate::platform::shell_flag()).arg(command);
@@ -1772,22 +1976,37 @@ async fn run_command(root: &FsPath, command: &str) -> Result<String, String> {
     match status {
         Err(_) => Err("Command timed out after 90 seconds and was killed.".to_string()),
         Ok(Err(error)) => Err(format!("Failed to run command: {error}")),
-        Ok(Ok(status)) => Ok(format!(
-            "exit: {}\n--- stdout ---\n{}{}\n--- stderr ---\n{}{}",
-            status.code().unwrap_or(-1),
-            cap_chars(stdout.trim(), STEP_OUTPUT_CAP),
-            if stdout_cut {
-                "\n(output truncated)"
+        Ok(Ok(status)) => {
+            let text = format!(
+                "exit: {}\n--- stdout ---\n{}{}\n--- stderr ---\n{}{}",
+                status.code().unwrap_or(-1),
+                cap_chars(stdout.trim(), STEP_OUTPUT_CAP),
+                if stdout_cut {
+                    "\n(output truncated)"
+                } else {
+                    ""
+                },
+                cap_chars(stderr.trim(), STEP_OUTPUT_CAP),
+                if stderr_cut {
+                    "\n(output truncated)"
+                } else {
+                    ""
+                }
+            );
+            // A process that exits non-zero did not do its job. Returning this
+            // as success left Git failures invisible to the model: it saw
+            // `exit: 128` as ordinary output and claimed the step worked. The
+            // error carries both streams and the code so the next step can
+            // diagnose the real cause instead of retrying blindly.
+            if status.success() {
+                Ok(text)
             } else {
-                ""
-            },
-            cap_chars(stderr.trim(), STEP_OUTPUT_CAP),
-            if stderr_cut {
-                "\n(output truncated)"
-            } else {
-                ""
+                Err(format!(
+                    "Command failed (exit {}).\n{text}",
+                    status.code().unwrap_or(-1)
+                ))
             }
-        )),
+        }
     }
 }
 
@@ -1850,7 +2069,14 @@ impl PermissionGate {
 fn policy_for(action: &Action) -> (crate::permissions::Action, String) {
     match action {
         Action::Write { path, .. } => (crate::permissions::Action::FsWrite, path.clone()),
-        Action::Command { command } => (crate::permissions::Action::Command, command.clone()),
+        // A command that invokes Git is governed by Git rules as well as by the
+        // run's command switch. Without this, a saved `git` deny rule protected
+        // the Source Control pane but the agent could run the same operation by
+        // spelling it as a shell command.
+        Action::Command { command } => match git_policy_target(command) {
+            Some(target) => (crate::permissions::Action::Git, target),
+            None => (crate::permissions::Action::Command, command.clone()),
+        },
         Action::Read { path } | Action::List { path } => {
             (crate::permissions::Action::FsRead, path.clone())
         }
@@ -6285,12 +6511,96 @@ if __name__ == \"__main__\":\n    num = int(sys.argv[1])\n    print(\"EVEN\" if 
     }
 
     #[tokio::test]
-    async fn run_command_reports_the_real_exit_code() {
+    async fn run_command_reports_a_nonzero_exit_as_a_failure_with_both_streams() {
         let dir = std::env::temp_dir().join(format!("sarthi-agent-cmd2-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let output = run_command(FsPath::new(&dir), "exit 7").await.unwrap();
-        assert!(output.contains("exit: 7"), "{output}");
+        let error = run_command(
+            FsPath::new(&dir),
+            "echo before-failure; echo real-reason 1>&2; exit 7",
+        )
+        .await
+        .expect_err("a non-zero exit must be an error, not a successful step");
+        assert!(error.contains("exit 7"), "{error}");
+        assert!(error.contains("before-failure"), "{error}");
+        assert!(error.contains("real-reason"), "{error}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_command_surfaces_a_real_git_failure_to_the_agent() {
+        let dir = std::env::temp_dir().join(format!("sarthi-agent-git-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let init = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q", "-b", "main"])
+            .output();
+        if !init.map(|output| output.status.success()).unwrap_or(false) {
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        let error = run_command(FsPath::new(&dir), "git rev-parse --verify no-such-ref")
+            .await
+            .expect_err("git's non-zero exit must reach the model as an error");
+        assert!(error.contains("exit: 128"), "{error}");
+        assert!(error.to_ascii_lowercase().contains("fatal"), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn recognizes_git_invocations_through_the_shell_and_maps_their_policy_target() {
+        assert_eq!(git_policy_target("git status").as_deref(), Some("status"));
+        assert_eq!(
+            git_policy_target("cd repo && git -C . push origin main").as_deref(),
+            Some("push origin main")
+        );
+        assert_eq!(
+            git_policy_target("env GIT_PAGER=cat git log --oneline").as_deref(),
+            Some("log --oneline")
+        );
+        assert_eq!(git_policy_target("echo git status"), None);
+        assert_eq!(git_policy_target("git --version").as_deref(), Some("git"));
+    }
+
+    #[test]
+    fn refuses_destructive_git_commands_before_they_run() {
+        for command in [
+            "git push --force origin main",
+            "git push -f",
+            "git push --force-with-lease origin main",
+            "git reset --hard HEAD~1",
+            "git clean -fdx",
+            "git checkout -f main",
+            "git switch --force feature",
+            "git checkout -- src/main.rs",
+            "git restore src/main.rs",
+            "git branch -D feature",
+            "git worktree remove --force ../repo-run",
+            "git stash clear",
+            "cd repo && git push --force",
+        ] {
+            let refusal =
+                git_command_refusal(command).unwrap_or_else(|| panic!("must refuse: {command}"));
+            assert!(refusal.contains("Refused"), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn allows_ordinary_and_non_destructive_git_commands() {
+        for command in [
+            "git status --short",
+            "git log --oneline -5",
+            "git diff --stat",
+            "git add src/main.rs",
+            "git commit -m 'message'",
+            "git checkout feature",
+            "git switch -c feature/new",
+            "git branch -d merged-feature",
+            "git restore --staged src/main.rs",
+            "npm test",
+        ] {
+            assert_eq!(git_command_refusal(command), None, "must allow: {command}");
+        }
     }
 
     #[test]

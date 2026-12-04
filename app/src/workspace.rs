@@ -1798,11 +1798,15 @@ fn parse_git_status(output: &str) -> (Option<String>, Vec<Value>) {
         let (code, path, conflicted) = if let Some(path) = line.strip_prefix("? ") {
             ("?".to_string(), path.trim().to_string(), false)
         } else if let Some(rest) = line.strip_prefix("u ") {
-            let mut parts = rest.splitn(8, ' ');
+            // `u XY sub m1 m2 m3 mW h1 h2 h3 path` has one more field than a
+            // `1` line; the path is the ninth field after the record type, not
+            // the seventh. Reading it as a `1` line showed a blob hash in the
+            // Source Control pane instead of the conflicted file.
+            let mut parts = rest.splitn(10, ' ');
             let xy = parts.next().unwrap_or_default().to_string();
             (
                 xy,
-                parts.nth(6).unwrap_or_default().trim().to_string(),
+                parts.nth(8).unwrap_or_default().trim().to_string(),
                 true,
             )
         } else if let Some(rest) = line.strip_prefix("1 ") {
@@ -2223,19 +2227,25 @@ mod tests {
             "# branch.head feature/ide\n",
             "1 .M N... 100644 100644 100644 abcdef abcdef src/main.rs\n",
             "2 R. N... 100644 100644 100644 abcdef abcdef R100 src/new name.rs\tsrc/old name.rs\n",
+            "u UU N... 100644 100644 100644 100644 aaaa bbbb cccc src/conflicted.rs\n",
             "? notes.txt\n",
         );
         let (branch, changes) = parse_git_status(output);
         assert_eq!(branch.as_deref(), Some("feature/ide"));
-        assert_eq!(changes.len(), 3);
+        assert_eq!(changes.len(), 4);
         assert_eq!(changes[0]["path"], "src/main.rs");
         assert_eq!(changes[0]["code"], ".M");
         assert_eq!(changes[0]["staged"], false);
         assert_eq!(changes[0]["unstaged"], true);
         assert_eq!(changes[1]["path"], "src/new name.rs");
         assert_eq!(changes[1]["code"], "R.");
-        assert_eq!(changes[2]["code"], "?");
-        assert_eq!(changes[2]["path"], "notes.txt");
+        // A conflicted `u` line carries three hashes before the path; reading
+        // it with a `1` line's field count used to show a hash as the filename.
+        assert_eq!(changes[2]["code"], "UU");
+        assert_eq!(changes[2]["path"], "src/conflicted.rs");
+        assert_eq!(changes[2]["conflicted"], true);
+        assert_eq!(changes[3]["code"], "?");
+        assert_eq!(changes[3]["path"], "notes.txt");
     }
 
     struct Fixture {

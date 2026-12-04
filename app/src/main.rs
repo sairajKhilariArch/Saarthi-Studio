@@ -6673,6 +6673,28 @@ mod tests {
         state
     }
 
+    /// The health route is the first request a client makes; its contract must
+    /// name this build and the router this process actually loaded, not a
+    /// hard-coded default. Calling the handler directly keeps the test focused
+    /// on the payload rather than recreating every mounted sub-router.
+    #[tokio::test]
+    async fn application_health_reports_the_running_build_and_configured_router() {
+        let state = fixture("health-contract");
+        let mut cfg = load_config(&state);
+        cfg.base_url = "http://127.0.0.1:19099/v1".to_string();
+        save_config_file(&state.config_path, &cfg).expect("save config");
+
+        let Json(body) = health(State(state.clone())).await;
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["app"], APP_NAME);
+        assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(body["runtime"], "rust");
+        assert_eq!(body["router"], cfg.base_url);
+        assert!(body["embeddable"].is_boolean());
+
+        let _ = std::fs::remove_dir_all(state.config_path.parent().unwrap());
+    }
+
     /// Thread reads filter by conversation and order by id; the list also asks
     /// for each thread's newest message. The composite index must be present on
     /// a fresh schema and after re-applying it (migrations run every boot).
