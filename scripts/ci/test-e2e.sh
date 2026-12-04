@@ -402,6 +402,130 @@ else
   die "conversation list failed while checking the model"
 fi
 
+# A manual pick is dispatched even when the catalog's cached execution status
+# says `needsKey`: that status is advisory and can be stale, so the router — not
+# the preflight cache — decides whether the key is usable. This is the exact
+# path that used to return HTTP 503 while Auto kept working.
+code="$(http POST "$base/api/conversations" '{"title":"manual model"}')"
+manual_cid="$(field id)"
+code="$(http POST "$base/api/chat" \
+  "{\"conversation_id\":\"$manual_cid\",\"message\":\"manual pick\",\"model\":\"gemini-2.5-pro\"}")"
+if [ "$code" = "200" ] && [ "$(field meta.model)" = "gemini-2.5-pro" ]; then
+  pass "a manual model marked needsKey is dispatched and answers as itself"
+else
+  die "manual model dispatch failed (HTTP $code: $(cat "$work/body"))"
+fi
+if [ "$(http GET "$base/api/conversations")" = "200" ]; then
+  manual_selection="$("$py" - "$work/body" "$manual_cid" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8"))
+row = next((row for row in rows if row.get("id") == sys.argv[2]), {})
+print(row.get("model_selection", ""))
+PY
+)"
+  auto_selection="$("$py" - "$work/body" "$cid" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8"))
+row = next((row for row in rows if row.get("id") == sys.argv[2]), {})
+print(row.get("model_selection", ""))
+PY
+)"
+  if [ "$manual_selection" = "gemini-2.5-pro" ] && [ -z "$auto_selection" ]; then
+    pass "a thread keeps its manual pick while an Auto thread stays Auto"
+  else
+    die "thread model selection leaked (manual '$manual_selection', auto '$auto_selection')"
+  fi
+else
+  die "conversation list failed while checking model selections"
+fi
+
+# A named provider may be a keyless local/OpenAI-compatible endpoint. The chat
+# request must omit Authorization instead of sending an empty bearer token, and
+# the model id must reach that endpoint unchanged.
+code="$(http POST "$base/api/providers" \
+  "{\"approve\":true,\"name\":\"E2E Keyless\",\"base_url\":\"http://127.0.0.1:$mock_port/v1\",\"model\":\"llama-3.3-70b-versatile\",\"api_key\":\"\"}")"
+keyless_id="$(field id)"
+if [ "$code" = "201" ] && [ -n "$keyless_id" ]; then
+  pass "a keyless named provider can be added ($keyless_id)"
+else
+  die "keyless provider creation failed (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/providers/$keyless_id/activate" '{"approve":true}')"
+if [ "$code" = "200" ]; then
+  code="$(http POST "$base/api/conversations" '{"title":"keyless model"}')"
+  keyless_cid="$(field id)"
+  code="$(http POST "$base/api/chat" \
+    "{\"conversation_id\":\"$keyless_cid\",\"message\":\"keyless turn\",\"model\":\"llama-3.3-70b-versatile\"}")"
+  if [ "$code" = "200" ] && [ "$(field meta.model)" = "llama-3.3-70b-versatile" ]; then
+    pass "a keyless named provider answers with the selected model"
+  else
+    die "keyless provider chat failed (HTTP $code: $(cat "$work/body"))"
+  fi
+else
+  die "keyless provider activation failed (HTTP $code: $(cat "$work/body"))"
+fi
+# Key add/edit/delete, enable-by-activation, connection test and model refresh
+# all go through the same routes the Settings panel calls.
+code="$(http POST "$base/api/providers" \
+  "{\"approve\":true,\"name\":\"E2E Keyed\",\"base_url\":\"http://127.0.0.1:$mock_port/v1\",\"model\":\"gemini-2.5-flash\",\"api_key\":\"e2e-provider-key\"}")"
+keyed_id="$(field id)"
+if [ "$code" = "201" ] && [ -n "$keyed_id" ]; then
+  pass "a provider key can be added ($keyed_id)"
+else
+  die "provider key add failed (HTTP $code: $(cat "$work/body"))"
+fi
+if [ "$(http GET "$base/api/providers")" = "200" ] &&
+   "$py" - "$work/body" "$keyed_id" <<'PY'
+import json, sys
+raw = open(sys.argv[1], encoding="utf-8").read()
+rows = json.loads(raw).get("providers") or []
+row = next((row for row in rows if row.get("id") == sys.argv[2]), {})
+assert row.get("has_key") is True, row
+assert "e2e-provider-key" not in raw, "the provider key was returned"
+PY
+then
+  pass "the provider list reports the saved key without exposing it"
+else
+  die "provider key was missing or exposed ($(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/providers/$keyed_id" \
+  "{\"approve\":true,\"name\":\"E2E Keyed 2\",\"base_url\":\"http://127.0.0.1:$mock_port/v1\",\"model\":\"gemini-2.5-flash\"}")"
+if [ "$code" = "200" ] && "$py" - "$work/body" "$keyed_id" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8")).get("providers") or []
+row = next((row for row in rows if row.get("id") == sys.argv[2]), {})
+assert row.get("name") == "E2E Keyed 2", row
+assert row.get("has_key") is True, "an empty update field dropped the key"
+PY
+then
+  pass "editing a provider keeps its key unless removal is explicit"
+else
+  die "provider edit lost its key (HTTP $code: $(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/providers/$keyed_id/test" '{"approve":true}')"
+if [ "$code" = "200" ] && [ "$(field ok)" = "True" ] && [ "$(field model_count)" = "5" ]; then
+  pass "the provider connection test refreshes the real model list"
+else
+  die "provider connection test failed (HTTP $code: $(cat "$work/body"))"
+fi
+if [ "$(http GET "$base/api/providers/$keyed_id/models")" = "200" ] &&
+   grep -q 'gemini-2.5-flash' "$work/body"; then
+  pass "the saved provider model list can be refreshed on demand"
+else
+  die "provider model refresh failed ($(cat "$work/body"))"
+fi
+code="$(http POST "$base/api/providers/$keyed_id/delete" '{"approve":true}')"
+if [ "$code" = "200" ] && ! grep -q "$keyed_id" "$work/body"; then
+  pass "a provider and its key can be deleted"
+else
+  die "provider delete failed (HTTP $code: $(cat "$work/body"))"
+fi
+
+code="$(http POST "$base/api/providers/default/activate" '{"approve":true}')"
+if [ "$code" != "200" ]; then
+  die "could not restore the built-in router after the provider checks"
+fi
+
 # The streaming route is a separate body machine from /api/chat and has its own
 # partial-reply recorder. A router that answers plain JSON (the mock does) must
 # still become one delta plus a done frame, and the reply must be stored once.
@@ -958,6 +1082,19 @@ if [ "$(http GET "$base/api/conversations/$cid/messages")" = "200" ]; then
   fi
 else
   die "the conversation is gone after the restart"
+fi
+
+if [ "$(http GET "$base/api/conversations")" = "200" ] &&
+   "$py" - "$work/body" "$manual_cid" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8"))
+row = next((row for row in rows if row.get("id") == sys.argv[2]), {})
+assert row.get("model_selection") == "gemini-2.5-pro", row
+PY
+then
+  pass "a thread's manual model pick survives a restart"
+else
+  die "the manual model pick was lost after the restart ($(cat "$work/body"))"
 fi
 
 # The database file itself must exist where the app documents it, or a user

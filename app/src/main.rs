@@ -599,6 +599,8 @@ fn apply_schema(conn: &Connection) -> Result<(), String> {
     migrate_conversation_archive(conn).map_err(|error| format!("conversation archive: {error}"))?;
     migrate_request_log_costs(conn).map_err(|error| format!("request log costs: {error}"))?;
     migrate_conversation_model(conn).map_err(|error| format!("conversation model: {error}"))?;
+    migrate_conversation_model_selection(conn)
+        .map_err(|error| format!("conversation model selection: {error}"))?;
     permissions::initialize(conn).map_err(|error| format!("permissions: {error}"))?;
     migrate_permission_request_id(conn)
         .map_err(|error| format!("permission request ids: {error}"))?;
@@ -726,6 +728,27 @@ fn migrate_conversation_model(conn: &Connection) -> rusqlite::Result<()> {
     };
     if !has_column {
         conn.execute_batch("ALTER TABLE conversations ADD COLUMN model TEXT NOT NULL DEFAULT '';")?;
+    }
+    Ok(())
+}
+
+/// Give a conversation the model the user picked for it, separately from the
+/// model that actually answered. The existing `model` column is written after
+/// a reply and may name an Auto-selected model; using it as the next request's
+/// pick would silently turn Auto into a manual pin and carry one thread's pick
+/// into another. An empty selection means "use the configured default".
+fn migrate_conversation_model_selection(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = {
+        let mut stmt = conn.prepare("PRAGMA table_info(conversations)")?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        names.iter().any(|name| name == "model_selection")
+    };
+    if !has_column {
+        conn.execute_batch(
+            "ALTER TABLE conversations ADD COLUMN model_selection TEXT NOT NULL DEFAULT '';",
+        )?;
     }
     Ok(())
 }
@@ -1387,32 +1410,6 @@ async fn catalog_row(state: &AppState, cfg: &Config, id: &str) -> Option<Value> 
     answer
 }
 
-/// Why an explicitly selected router model cannot be sent right now. The
-/// router publishes `execution_status` on each catalog row; `needsKey` means
-/// the request would fail its provider-key lookup before any upstream call,
-/// which is the 503 this check turns into an actionable, model-named error.
-/// An unknown status (a custom endpoint that publishes none) is left alone.
-fn model_refusal_message(model: &str, row: &Value) -> Option<String> {
-    let status = row
-        .get("execution_status")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if !status.eq_ignore_ascii_case("needsKey") {
-        return None;
-    }
-    let platform = row
-        .get("platform")
-        .or_else(|| row.get("owner"))
-        .or_else(|| row.get("owned_by"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("its provider");
-    Some(format!(
-        "{model} is not usable through the Router: no usable provider key is configured for {platform}, or the model is disabled. Add or re-enable that provider's key or model in the Router dashboard, choose Auto, or pick a model marked ready."
-    ))
-}
-
 /// Name the failed pick and whichever provider identity is authoritative: the
 /// named provider actually used, or the router catalog's platform.
 fn selected_failure_context(cfg: &Config, model: &str, platform: Option<&str>) -> String {
@@ -1425,22 +1422,6 @@ fn selected_failure_context(cfg: &Config, model: &str, platform: Option<&str>) -
         Some(provider) => format!("selected model: {model} ({provider})"),
         None => format!("selected model: {model}"),
     }
-}
-
-/// Guard only the legacy router path. A named OpenAI-compatible provider may
-/// not publish router execution statuses, and a local endpoint needs no key.
-async fn router_model_refusal(state: &AppState, cfg: &Config, model: &str) -> Option<String> {
-    if providers::select(cfg).is_some()
-        || model.is_empty()
-        || model == "auto"
-        || model == "fusion"
-        || model.starts_with("auto:")
-        || model.starts_with("local:")
-    {
-        return None;
-    }
-    let row = catalog_row(state, cfg, model).await?;
-    model_refusal_message(model, &row)
 }
 
 async fn catalog_reasoning(state: &AppState, cfg: &Config, id: &str) -> Option<bool> {
@@ -1858,7 +1839,7 @@ pub(crate) async fn call_router_with(
         return Err(refusal);
     }
     let resolved = model_scope::resolve(model_override, None, None, Some(&cfg.model));
-    let chain = model_scope::chain(&resolved.model, &cfg.fallback_models);
+    let chain = model_scope::request_chain(&resolved.model, &cfg.fallback_models);
     let scope = breaker_scope(state);
     let mut tried: Vec<Value> = Vec::new();
     let mut last_error = String::new();
@@ -1939,9 +1920,6 @@ async fn attempt_router_once(
     let named_provider = providers::select(&cfg).is_some();
     if cfg.api_key.trim().is_empty() && !named_provider {
         return Err("Add your router's unified API key in Settings first.".into());
-    }
-    if let Some(refusal) = router_model_refusal(state, &cfg, &chosen).await {
-        return Err(refusal);
     }
     let mut request_body = json!({
         "model": &chosen,
@@ -2074,14 +2052,6 @@ async fn open_stream(
         if !breaker::allow(&scope, candidate) {
             skipped += 1;
             fallbacks.push(json!({ "model": candidate, "error": "circuit open: skipped" }));
-            continue;
-        }
-        if let Some(refusal) = router_model_refusal(state, cfg, candidate).await {
-            if index == 0 {
-                return Err((StatusCode::SERVICE_UNAVAILABLE, refusal));
-            }
-            skipped += 1;
-            fallbacks.push(json!({ "model": candidate, "error": refusal }));
             continue;
         }
         let mut request_body = json!({ "model": candidate, "messages": messages, "stream": true });
@@ -3565,8 +3535,8 @@ async fn list_conversations(
             format!("SELECT v.id, v.title, v.created_at, v.updated_at,
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
              COALESCE(p.name, 'No project') AS project, COALESCE(v.token_budget,0),
-             COALESCE(v.model,'') AS model, COALESCE(v.project_id,'') AS project_id,
-             COALESCE(v.archived_at,0) AS archived_at
+             COALESCE(v.model,'') AS model, COALESCE(v.model_selection,'') AS model_selection,
+             COALESCE(v.project_id,'') AS project_id, COALESCE(v.archived_at,0) AS archived_at
              FROM conversations v LEFT JOIN projects p ON p.id=v.project_id
              WHERE 1=1 {archived_clause}
              ORDER BY {order_clause} LIMIT 500")
@@ -3575,6 +3545,7 @@ async fn list_conversations(
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
              (SELECT COALESCE(name, 'No project') FROM projects p WHERE p.id=v.project_id) AS project,
              COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model,
+             COALESCE(v.model_selection,'') AS model_selection,
              COALESCE(v.project_id,'') AS project_id, COALESCE(v.archived_at,0) AS archived_at
              FROM conversations v WHERE v.project_id=?1 {archived_clause}
              ORDER BY {order_clause}")
@@ -3589,8 +3560,9 @@ async fn list_conversations(
                     "project": row.get::<_, String>(5)?,
                     "token_budget": row.get::<_, i64>(6)?,
                     "model": row.get::<_, String>(7)?,
-                    "project_id": row.get::<_, String>(8)?,
-                    "archived_at": row.get::<_, f64>(9)?
+                    "model_selection": row.get::<_, String>(8)?,
+                    "project_id": row.get::<_, String>(9)?,
+                    "archived_at": row.get::<_, f64>(10)?
                 }))
             })?;
             rows.collect::<rusqlite::Result<Vec<Value>>>()
@@ -3604,8 +3576,9 @@ async fn list_conversations(
                     "project": row.get::<_, String>(5)?,
                     "token_budget": row.get::<_, i64>(6)?,
                     "model": row.get::<_, String>(7)?,
-                    "project_id": row.get::<_, String>(8)?,
-                    "archived_at": row.get::<_, f64>(9)?
+                    "model_selection": row.get::<_, String>(8)?,
+                    "project_id": row.get::<_, String>(9)?,
+                    "archived_at": row.get::<_, f64>(10)?
                 }))
             })?;
             rows.collect::<rusqlite::Result<Vec<Value>>>()
@@ -4344,6 +4317,9 @@ fn prepare_chat(state: &AppState, input: &mut Value) -> Result<ChatPrep, Box<Res
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .map(str::to_string);
+    // The thread remembers the pick, not the model that eventually answered:
+    // Auto stays Auto, and a manual pick cannot leak into another thread.
+    let model_selection = model.clone().unwrap_or_default();
 
     let history_limit =
         cfg.history_messages
@@ -4378,8 +4354,8 @@ fn prepare_chat(state: &AppState, input: &mut Value) -> Result<ChatPrep, Box<Res
                 )?;
             }
             tx.execute(
-                "UPDATE conversations SET updated_at=?1 WHERE id=?2",
-                params![now_seconds(), cid],
+                "UPDATE conversations SET updated_at=?1, model_selection=?3 WHERE id=?2",
+                params![now_seconds(), cid, model_selection],
             )?;
         } else {
             tx.execute(
@@ -4395,13 +4371,13 @@ fn prepare_chat(state: &AppState, input: &mut Value) -> Result<ChatPrep, Box<Res
             )?;
             if count == 1 {
                 tx.execute(
-                    "UPDATE conversations SET title=?1, updated_at=?2 WHERE id=?3",
-                    params![clean_title(&message), now_seconds(), cid],
+                    "UPDATE conversations SET title=?1, updated_at=?2, model_selection=?4 WHERE id=?3",
+                    params![clean_title(&message), now_seconds(), cid, model_selection],
                 )?;
             } else {
                 tx.execute(
-                    "UPDATE conversations SET updated_at=?1 WHERE id=?2",
-                    params![now_seconds(), cid],
+                    "UPDATE conversations SET updated_at=?1, model_selection=?3 WHERE id=?2",
+                    params![now_seconds(), cid, model_selection],
                 )?;
             }
         }
@@ -5419,7 +5395,7 @@ async fn chat_stream(
     // The same precedence as chat: task, then project, then global. Each
     // configured fallback is tried only while nothing has been streamed yet, so
     // a half-read answer is never replayed on another model.
-    let chain = model_scope::chain(&chosen_model, &cfg.fallback_models);
+    let chain = model_scope::request_chain(&chosen_model, &cfg.fallback_models);
     let start = match open_stream(
         &state,
         &cfg,
@@ -6193,38 +6169,6 @@ const USAGE_BY_AGENT_SQL: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_keyless_model_refusal_names_the_model_and_provider() {
-        let row = json!({
-            "id": "gemini-2.5-pro",
-            "execution_status": "needsKey",
-            "platform": "google"
-        });
-        let message = model_refusal_message("gemini-2.5-pro", &row).expect("refused");
-        assert!(message.contains("gemini-2.5-pro"), "{message}");
-        assert!(message.contains("google"), "{message}");
-        assert!(message.contains("no usable provider key"), "{message}");
-    }
-
-    #[test]
-    fn only_needs_key_refuses_before_dispatch() {
-        for status in ["ready", "exhausted", ""] {
-            let row = json!({ "id": "m", "execution_status": status, "platform": "p" });
-            assert!(model_refusal_message("m", &row).is_none(), "{status}");
-        }
-    }
-
-    #[test]
-    fn a_refusal_falls_back_to_owner_when_platform_is_absent() {
-        let row = json!({
-            "id": "m",
-            "execution_status": "needsKey",
-            "owned_by": "groq"
-        });
-        let message = model_refusal_message("m", &row).expect("refused");
-        assert!(message.contains("groq"), "{message}");
-    }
 
     #[test]
     fn router_chat_response_extracts_plain_text() {
@@ -7093,13 +7037,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_rate_limited_model_falls_through_to_the_configured_fallback() {
+    async fn a_rate_limited_auto_request_falls_through_to_the_configured_fallback() {
         let (base, seen) = scripted_router(&[429, 200], "answered by the fallback").await;
         let state = fixture("model-fallback");
         let mut cfg = load_config(&state);
         cfg.base_url = base;
         cfg.api_key = "test-key".to_string();
-        cfg.model = "primary-model".to_string();
+        cfg.model = "auto".to_string();
         cfg.fallback_models = vec!["backup-model".to_string()];
         save_config_file(&state.config_path, &cfg).expect("save config");
 
@@ -7113,15 +7057,38 @@ mod tests {
         assert_eq!(answer, "answered by the fallback");
         assert_eq!(
             seen.lock().unwrap().as_slice(),
-            ["primary-model", "backup-model"],
+            ["auto", "backup-model"],
             "both candidates were asked, in order"
         );
-        assert_eq!(
-            meta["fallbacks"][0]["model"],
-            json!("primary-model"),
-            "{meta}"
-        );
+        assert_eq!(meta["fallbacks"][0]["model"], json!("auto"), "{meta}");
         assert_eq!(meta["model"], json!("backup-model"), "{meta}");
+        let _ = std::fs::remove_dir_all(state.config_path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_manual_pick_reports_its_own_failure_without_substitution() {
+        let (base, seen) = scripted_router(&[429, 200], "must not be used").await;
+        let state = fixture("manual-no-fallback");
+        let mut cfg = load_config(&state);
+        cfg.base_url = base;
+        cfg.api_key = "test-key".to_string();
+        cfg.model = "auto".to_string();
+        cfg.fallback_models = vec!["backup-model".to_string()];
+        save_config_file(&state.config_path, &cfg).expect("save config");
+
+        let error = call_router(
+            &state,
+            vec![json!({ "role": "user", "content": "hi" })],
+            Some("primary-model"),
+        )
+        .await
+        .expect_err("a manual pick must not be replaced");
+        assert!(error.contains("HTTP 429"), "{error}");
+        assert_eq!(
+            seen.lock().unwrap().as_slice(),
+            ["primary-model"],
+            "the configured fallback was not sent"
+        );
         let _ = std::fs::remove_dir_all(state.config_path.parent().unwrap());
     }
 

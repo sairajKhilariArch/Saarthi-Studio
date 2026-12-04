@@ -3365,12 +3365,12 @@ async function openConversation(id) {
   revealChatDock();
   const match = state.conversations.find((entry) => entry.id === id);
   state.currentTitle = match ? match.title : "Thread";
-  // The thread stores the model that answered it, so reopening it restores that
-  // choice instead of silently switching to today's default.
-  if (match && match.model) {
-    state.model = match.model;
-    $("modelChip").textContent = state.model;
-  }
+  // Restore this thread's own pick, not its last answer's model: an Auto thread
+  // must stay Auto, and one thread's manual pick must not leak into another.
+  // `model` is the model that answered; `model_selection` is what the user chose.
+  state.chatModel = match ? (match.model_selection || null) : null;
+  try { localStorage.setItem("freeai-chat-model", state.chatModel || ""); } catch { /* private mode */ }
+  renderModelChipLabel();
   // A live streaming row for this thread keeps its place across re-renders:
   // switching away and back must not hide the in-flight reply.
   const liveRow = state.busy && streamRow && streamRow.isConnected && streamTargetId === id ? streamRow : null;
@@ -6115,8 +6115,11 @@ async function activateProvider(id) {
     return;
   }
   toast("Provider switched. Chat, runs and the model list now use it.");
-  await loadProviders();
-  await loadModels();
+  // Model ids belong to the provider that published them. Keeping the previous
+  // provider's manual pick would send that id to the new endpoint.
+  state.chatModel = null;
+  try { localStorage.setItem("freeai-chat-model", ""); } catch { /* private mode */ }
+  await loadSettings();
 }
 
 async function testProvider(id) {
@@ -6148,8 +6151,10 @@ async function deleteProvider(id) {
   }
   if (PROVIDER_EDIT === id) resetProviderForm();
   toast("Provider removed. The built-in Router stays available.");
-  await loadProviders();
-  await loadModels();
+  // Removing the active provider changes the endpoint and its default model.
+  state.chatModel = null;
+  try { localStorage.setItem("freeai-chat-model", ""); } catch { /* private mode */ }
+  await loadSettings();
 }
 
 function wireProviders() {

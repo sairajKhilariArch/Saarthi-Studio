@@ -110,6 +110,16 @@ test("the model picker refuses catalog entries the router cannot dispatch", () =
   assert.match(app, /provider: model\.platform \|\| model\.owner/);
 });
 
+test("a thread restores its own model pick instead of the last answer's model", () => {
+  assert.match(app, /state\.chatModel = match \? \(match\.model_selection \|\| null\) : null;/);
+  assert.match(app, /freeai-chat-model/);
+  assert.doesNotMatch(
+    app,
+    /state\.model = match\.model;\n\s*\$\("modelChip"\)\.textContent = state\.model;/,
+    "the answered model is not reused as the next manual pick",
+  );
+});
+
 test("the activity rail and panels keep keyboard and collapse semantics", () => {
   assert.match(ide, /button\.setAttribute\("aria-pressed", "false"\)/);
   assert.match(ide, /button\.title = activity\.label/);

@@ -72,6 +72,25 @@ pub(crate) fn normalised(fallbacks: &[String]) -> Vec<String> {
     out
 }
 
+/// Whether a model id asks the router to choose. Only these picks may fall
+/// through to another model; an explicit pick is a decision the user made.
+pub(crate) fn is_auto(model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    model == "auto" || model == "fusion" || model.starts_with("auto:")
+}
+
+/// The models one request may try. Auto keeps its configured fallback chain;
+/// a manual pick is tried alone, so a rate limit or outage reports the chosen
+/// model's failure instead of silently answering with a different one.
+pub(crate) fn request_chain(chosen: &str, fallbacks: &[String]) -> Vec<String> {
+    if is_auto(chosen) {
+        chain(chosen, fallbacks)
+    } else {
+        let chosen = chosen.trim();
+        vec![if chosen.is_empty() { "auto" } else { chosen }.to_string()]
+    }
+}
+
 /// The models to try, in order: the chosen one first, then the configured
 /// fallbacks that are not the chosen one already.
 pub(crate) fn chain(chosen: &str, fallbacks: &[String]) -> Vec<String> {
@@ -187,6 +206,26 @@ mod tests {
         assert_eq!(chain("Model-B", &fallbacks), ["Model-B", "model-c"]);
         // An empty pick still starts from `auto`.
         assert_eq!(chain("", &fallbacks)[0], "auto");
+    }
+
+    #[test]
+    fn only_auto_may_fall_through_to_another_model() {
+        let fallbacks = vec!["fallback-a".to_string(), "fallback-b".to_string()];
+        for auto in ["auto", "fusion", "auto:cheap", " AUTO "] {
+            assert_eq!(
+                request_chain(auto, &fallbacks).len(),
+                3,
+                "{auto} keeps its fallback chain"
+            );
+        }
+        // A manual pick is authoritative: no substitution after a failure.
+        for manual in [
+            "gpt-4.1",
+            "openrouter/anthropic/claude-sonnet-4",
+            "local:llama3",
+        ] {
+            assert_eq!(request_chain(manual, &fallbacks), [manual]);
+        }
     }
 
     #[test]
