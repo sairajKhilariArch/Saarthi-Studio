@@ -234,6 +234,11 @@ test("terminal sessions are listed, switchable and never replace old scrollback"
   assert.match(terminal, /SseEvent::default\(\)\.event\("replay"\)/);
   assert.match(app, /addEventListener\("replay"/);
   assert.match(app, /function reconcileTerminalSession\(session, attempts = 0\)/);
+  // The renderer interprets the PTY's ANSI screen instead of stripping it.
+  assert.match(html, /\/static\/terminal-screen\.js/);
+  assert.match(app, /SaarthiTerminal/);
+  assert.match(app, /function terminalResizeScreen\(session, cols, rows\)/);
+  assert.match(app, /Starting shell/);
   assert.match(css, /\.terminal-sessions/);
   assert.match(css, /\.terminal-session\.active/);
   assert.match(css, /\.terminal-new/);

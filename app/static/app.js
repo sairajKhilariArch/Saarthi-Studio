@@ -16797,8 +16797,19 @@ function terminalStatus(session, text) {
   terminalRender(session);
 }
 
-function terminalResetScreen(session) {
-  session.term = { screen: "", line: "", column: 0 };
+function terminalScreenLib() {
+  return window.SaarthiTerminal || null;
+}
+
+function terminalResetScreen(session, cols, rows) {
+  const lib = terminalScreenLib();
+  if (!lib) return;
+  const fallback = terminalSize();
+  const width = cols || (session.term && session.term.cols) || fallback.cols;
+  const height = rows || (session.term && session.term.rows) || fallback.rows;
+  session.term = session.term
+    ? lib.reset(session.term, width, height)
+    : lib.create(width, height);
   session.buffer = "";
 }
 
@@ -16875,66 +16886,23 @@ async function settleTerminalInput(session) {
   }
 }
 
-/* Strip the escape sequences, but keep enough information to emulate the two
-   operations a shell uses to redraw its line: backspace and carriage return.
-   ANSI erase-to-end markers become a sentinel so prompt repaints do not leave
-   the padding zsh writes before the next prompt. */
-function termSanitize(text) {
-  return String(text == null ? "" : text)
-    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // window title
-    .replace(/\x1b\[[0-9;?]*[JK]/g, "\u0000")              // erase to end
-    .replace(/\x1b\[[?0-9;]*[ -/]*[@-~]/g, "")            // cursor + color
-    .replace(/\x1b[^\x1b]/g, "")                           // anything left
-    .replace(/\r\n/g, "\n");
+/* Feed the real PTY bytes through the ANSI screen. The shell stays the
+   source of truth; this only interprets cursor addressing, erases, scrolling
+   and alternate screens so curses output paints instead of accumulating. */
+function terminalApply(session, text) {
+  const lib = terminalScreenLib();
+  if (!lib) return;
+  if (!session.term) terminalResetScreen(session);
+  lib.feed(session.term, text);
+  session.buffer = lib.text(session.term);
 }
 
-function terminalApply(session, text) {
-  if (!session.term) terminalResetScreen(session);
-  const term = session.term;
-  const write = (character) => {
-    if (term.column < term.line.length) {
-      term.line = term.line.slice(0, term.column) + character + term.line.slice(term.column + 1);
-    } else {
-      term.line += character;
-    }
-    term.column += 1;
-  };
-  for (const character of termSanitize(text)) {
-    if (character === "\n") {
-      term.screen += `${term.line}\n`;
-      term.line = "";
-      term.column = 0;
-    } else if (character === "\r") {
-      term.column = 0;
-    } else if (character === "\b") {
-      if (term.column > 0) {
-        term.line = term.line.slice(0, term.column - 1) + term.line.slice(term.column);
-        term.column -= 1;
-      }
-    } else if (character === "\u0000") {
-      term.line = term.line.slice(0, term.column);
-    } else if (character === "\t") {
-      const spaces = 8 - (term.column % 8);
-      for (let index = 0; index < spaces; index += 1) write(" ");
-    } else if (character >= " ") {
-      write(character);
-    }
-  }
-  // Scrollback stays bounded. Drop whole old lines where possible so the
-  // stateful line/column view never disagrees with the text shown.
-  while (term.screen.length > 400_000) {
-    const newline = term.screen.indexOf("\n");
-    if (newline < 0) {
-      term.screen = term.screen.slice(-300_000);
-      break;
-    }
-    term.screen = term.screen.slice(newline + 1);
-  }
-  if (term.line.length > 300_000) {
-    term.line = term.line.slice(-300_000);
-    term.column = Math.min(term.column, term.line.length);
-  }
-  session.buffer = term.screen + term.line;
+function terminalResizeScreen(session, cols, rows) {
+  const lib = terminalScreenLib();
+  if (!lib || !session) return;
+  if (!session.term) terminalResetScreen(session, cols, rows);
+  else lib.resize(session.term, cols, rows);
+  session.buffer = lib.text(session.term);
 }
 
 function terminalRender(session) {
@@ -16998,6 +16966,14 @@ function renderActiveTerminal() {
       ? "No terminal is open in this folder. Open one to start a shell here."
       : "Open a project folder to start a terminal in it. The shell always starts inside that folder.";
     host.appendChild(empty);
+    return;
+  }
+  if (session.opening && !session.buffer) {
+    const opening = document.createElement("p");
+    opening.className = "terminal-opening";
+    opening.setAttribute("role", "status");
+    opening.textContent = "Starting shell…";
+    host.appendChild(opening);
     return;
   }
   const pre = document.createElement("pre");
@@ -17103,6 +17079,7 @@ async function openTerminalSession(cwd, options = {}) {
       session.cwd = result.data.cwd;
       session.alive = true;
     }
+    session.opening = !session.buffer;
     termState.id = id;
     termState.cwd = result.data.cwd;
     $("terminalFolder").textContent = result.data.cwd;
@@ -17131,6 +17108,7 @@ function connectTerminalStream(session) {
     try {
       terminalResetScreen(session);
       terminalApply(session, JSON.parse(event.data));
+      session.opening = false;
       session.replayed = true;
       if (termState.id === session.id) renderActiveTerminal();
       else renderTerminalSessions();
@@ -17148,6 +17126,7 @@ function connectTerminalStream(session) {
         renderTerminalSessions();
         return;
       }
+      session.opening = false;
       terminalStatus(session, chunk);
     } catch { /* ignore malformed frames */ }
   };
@@ -17271,6 +17250,10 @@ function terminalFit() {
   const session = activeTerminalSession();
   if (!session || session.alive === false) return;
   const { cols, rows } = terminalSize();
+  // Keep the local grid in step before the PTY gets SIGWINCH; the program
+  // redraws against the new size when the server has applied it.
+  terminalResizeScreen(session, cols, rows);
+  terminalRender(session);
   void api(`/api/terminal/${termState.id}/resize`, {
     method: "POST",
     body: JSON.stringify({ cols, rows }),
@@ -17367,7 +17350,12 @@ function setupTerminal() {
     if (fitTimer) clearTimeout(fitTimer);
     fitTimer = setTimeout(() => terminalFit(), 150);
   };
-  if (window.ResizeObserver) new ResizeObserver(scheduleFit).observe(host);
+  // Keep the observer referenced: an unreferenced observer can be collected
+  // while the panel is open, leaving live sizes stale after a drag.
+  if (window.ResizeObserver) {
+    termState.resizeObserver = new ResizeObserver(scheduleFit);
+    termState.resizeObserver.observe(host);
+  }
   // A window resize is the reliable path when the bottom panel goes from
   // `display: none` back to visible at a responsive breakpoint; ResizeObserver
   // alone did not deliver that transition in the webview.
