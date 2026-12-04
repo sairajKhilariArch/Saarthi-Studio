@@ -102,6 +102,14 @@ test("the chat header shows the real thread, project and model", () => {
   assert.match(unified, /MutationObserver\(renderChatHead\)/);
 });
 
+test("the model picker refuses catalog entries the router cannot dispatch", () => {
+  assert.match(app, /status === "needsKey"/);
+  assert.match(app, /status === "exhausted"/);
+  assert.match(app, /item\.disabled = true/);
+  assert.match(app, /No usable provider key is configured for/);
+  assert.match(app, /provider: model\.platform \|\| model\.owner/);
+});
+
 test("the activity rail and panels keep keyboard and collapse semantics", () => {
   assert.match(ide, /button\.setAttribute\("aria-pressed", "false"\)/);
   assert.match(ide, /button\.title = activity\.label/);
@@ -215,6 +223,17 @@ test("terminal sessions are listed, switchable and never replace old scrollback"
   assert.match(app, /newSession: true/);
   assert.match(app, /terminal connection lost/);
   assert.doesNotMatch(app, /termState\.source/, "the terminal uses per-session streams");
+  // Input is ordered per session; independent fire-and-forget POSTs let fast
+  // typing reach the PTY out of order (echo -> eohc).
+  assert.match(app, /function flushTerminalInput\(session\)/);
+  assert.match(app, /session\.inputQueue/);
+  assert.doesNotMatch(app, /void api\(`\/api\/terminal\/\$\{termState\.id\}\/input`/);
+  assert.match(app, /const TERM_CTRL = \{/);
+  // New streams start with bounded scrollback so reloading is not a blank PTY.
+  assert.match(terminal, /const SCROLLBACK_LIMIT: usize/);
+  assert.match(terminal, /SseEvent::default\(\)\.event\("replay"\)/);
+  assert.match(app, /addEventListener\("replay"/);
+  assert.match(app, /function reconcileTerminalSession\(session, attempts = 0\)/);
   assert.match(css, /\.terminal-sessions/);
   assert.match(css, /\.terminal-session\.active/);
   assert.match(css, /\.terminal-new/);

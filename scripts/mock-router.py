@@ -143,7 +143,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json({"models": STATE["models"]})
         if path == "/v1/models":
-            return self.send_json({"object": "list", "data": [{"id": m["id"]} for m in STATE["models"]]})
+            return self.send_json({"object": "list", "data": [
+                {"id": m["id"], "owned_by": m.get("platform", ""),
+                 "platform": m.get("platform", ""),
+                 "execution_status": m.get("execution_status", "ready")}
+                for m in STATE["models"]
+            ]})
         if path == "/api/fallback/routing":
             if not self.authorized():
                 return self.send_json({"error": "unauthorized"}, 401)
