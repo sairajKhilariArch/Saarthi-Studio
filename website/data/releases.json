@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T10:19:53.421Z",
+  "generated_at": "2026-12-04T04:18:00.525Z",
   "repository": "sairajKhilariArch/Saarthi-Studio",
   "latest_stable_tag": "v4.0.0",
   "latest_with_assets_tag": "v4.0.0",
@@ -100,7 +100,7 @@
           "name": "sarthi-studio_4.0.0_windows-x86_64.zip",
           "size": 9407581,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/sarthi-studio_4.0.0_windows-x86_64.zip",
-          "download_count": 3,
+          "download_count": 4,
           "content_type": "application/zip",
           "key": "windowsZip"
         }
@@ -174,7 +174,7 @@
           "name": "sarthi-studio_4.0.0_windows-x86_64.zip",
           "size": 9407581,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/sarthi-studio_4.0.0_windows-x86_64.zip",
-          "download_count": 3,
+          "download_count": 4,
           "content_type": "application/zip",
           "key": "windowsZip"
         }
@@ -625,7 +625,7 @@
           "name": "SHA256SUMS.txt",
           "size": 214,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.83.0/SHA256SUMS.txt",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "text/plain",
           "key": "sums"
         }
@@ -683,7 +683,7 @@
           "name": "SHA256SUMS.txt",
           "size": 214,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.83.0/SHA256SUMS.txt",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "text/plain",
           "key": "sums"
         }
