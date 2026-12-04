@@ -6300,9 +6300,13 @@ function renderModelMenu() {
   const filter = $("modelFilter").value.trim().toLowerCase();
 
   // The config's own default model, by contract always first.
+  const defaultId = state.model || "auto";
+  const defaultRow = (state.models || []).find((model) => model.id === defaultId);
   list.appendChild(modelMenuItem({
-    id: state.model || "auto",
-    label: `Default — ${state.model || "auto"}`,
+    id: defaultId,
+    label: `Default — ${defaultId}`,
+    provider: defaultRow && (defaultRow.platform || defaultRow.owner),
+    status: defaultRow && defaultRow.execution_status,
     chosen: !state.chatModel,
     onPick: () => { state.chatModel = null; },
   }));
@@ -6352,6 +6356,8 @@ function renderModelMenu() {
         id: model.id,
         context: model.context_window || 0,
         capabilities: model.capabilities,
+        provider: model.platform || model.owner,
+        status: model.execution_status,
         chosen: state.chatModel === model.id,
         onPick: () => { state.chatModel = model.id; },
       }));
@@ -6541,14 +6547,25 @@ async function testOpenAIPlatform() {
   settingsNotice(result.data.error || "The platform key test failed.", false);
 }
 
-function modelMenuItem({ id, label, context, capabilities, chosen, onPick }) {
+function modelMenuItem({ id, label, context, capabilities, chosen, provider, status, onPick }) {
   const item = document.createElement("button");
   item.type = "button";
   item.className = "skill-menu-item model-item" + (chosen ? " active" : "");
   item.setAttribute("role", "option");
   item.setAttribute("aria-selected", String(chosen));
-  const provider = providerOfModel(id);
-  item.appendChild(providerBadge(provider));
+  const providerName = provider || providerOfModel(id);
+  // The router distinguishes callable models from ones it would reject before
+  // dispatch. Never offer a pick that is known to fail its key lookup; the
+  // backend repeats the check so an already-saved model gets the same reason.
+  const unavailable = status === "needsKey" || status === "exhausted";
+  if (unavailable) {
+    item.disabled = true;
+    item.classList.add("model-item-unavailable");
+    item.title = status === "needsKey"
+      ? `No usable provider key is configured for ${providerName}, or this model is disabled. Add or re-enable it in the Router dashboard, or choose Auto.`
+      : `${providerName} has no usable key for ${id} right now — it may be invalid, disabled, or cooling down. Check the Router dashboard or choose Auto.`;
+  }
+  item.appendChild(providerBadge(providerName));
   const main = document.createElement("span");
   main.className = "model-item-main";
   main.textContent = label || id;
@@ -6562,7 +6579,12 @@ function modelMenuItem({ id, label, context, capabilities, chosen, onPick }) {
         capabilities.structured_output === true ? "json" : "",
       ].filter(Boolean).join("/")
     : "";
-  side.textContent = [ctx, marks, modelDailyUsage(id)].filter(Boolean).join(" · ");
+  const availability = status === "needsKey"
+    ? "needs a usable provider key"
+    : status === "exhausted"
+      ? "no usable key right now"
+      : "";
+  side.textContent = [availability, ctx, marks, modelDailyUsage(id)].filter(Boolean).join(" · ");
   if (side.textContent) item.appendChild(side);
   item.addEventListener("click", () => {
     onPick();
@@ -15137,7 +15159,13 @@ async function emergencyStopAll() {
   // Every session was closed server-side; drop every client attachment so the
   // panel's New terminal action starts a fresh shell instead of talking to a
   // dead id.
-  termState.sessions.forEach((session) => { if (session.source) session.source.close(); });
+  termState.sessions.forEach((session) => {
+    session.closing = true;
+    session.inputQueue = "";
+    if (session.inputTimer) clearTimeout(session.inputTimer);
+    session.inputTimer = null;
+    if (session.source) session.source.close();
+  });
   termState.sessions.clear();
   termState.id = null;
   termState.cwd = "";
@@ -16765,22 +16793,164 @@ function activeTerminalSession() {
 
 function terminalStatus(session, text) {
   if (!session || session.alive === false) return;
-  session.buffer += text;
-  terminalTrimBuffer(session);
-  if (termState.id === session.id) terminalAppendVisible(text);
+  terminalApply(session, text);
+  terminalRender(session);
 }
 
-function terminalTrimBuffer(session) {
-  // Scrollback has to stay bounded: a noisy command can otherwise grow the
-  // page until the webview slows down. Keep the newest 300k characters.
-  if (session.buffer.length > 400_000) session.buffer = session.buffer.slice(-300_000);
+function terminalResetScreen(session) {
+  session.term = { screen: "", line: "", column: 0 };
+  session.buffer = "";
 }
 
-function terminalAppendVisible(text) {
-  const pre = $("terminalHost") ? $("terminalHost").querySelector("pre.terminal") : null;
-  if (!pre) return;
-  pre.append(document.createTextNode(text));
-  pre.scrollTop = pre.scrollHeight;
+/* Input has to preserve the order the person typed it. Each keystroke used to
+   be its own fire-and-forget POST, so two requests in flight could reach the
+   PTY in either order ("echo" arrived as "eohc"). A session now owns a small
+   queue: keys typed together are batched, and the next request is only sent
+   after the previous one completed. */
+function terminalSend(data) {
+  const session = activeTerminalSession();
+  if (!session || session.alive === false || session.closing) return;
+  const text = String(data == null ? "" : data);
+  if (!text) return;
+  session.inputQueue = (session.inputQueue || "") + text;
+  if (session.inputTimer || session.inputFlushing) return;
+  // A short timer collapses a fast burst into one request without making a
+  // single key feel delayed.
+  session.inputTimer = setTimeout(() => {
+    session.inputTimer = null;
+    void flushTerminalInput(session);
+  }, 8);
+}
+
+async function flushTerminalInput(session) {
+  if (!session || session.inputFlushing || session.closing) return;
+  session.inputFlushing = true;
+  try {
+    while (session.inputQueue && !session.closing) {
+      const data = session.inputQueue;
+      session.inputQueue = "";
+      const result = await api(`/api/terminal/${session.id}/input`, {
+        method: "POST",
+        body: JSON.stringify({ data }),
+      });
+      if (!result.ok) {
+        const message = result.data.error || `HTTP ${result.status}`;
+        if (session.alive !== false) {
+          terminalStatus(session, `\n[terminal input failed: ${message}]\n`);
+        }
+        if (result.status === 404) {
+          session.alive = false;
+          session.disconnected = true;
+        }
+        session.inputQueue = "";
+        renderTerminalSessions();
+        return;
+      }
+    }
+  } catch (error) {
+    if (session.alive !== false) {
+      terminalStatus(session, `\n[terminal input failed: ${error && error.message ? error.message : "request failed"}]\n`);
+    }
+    session.inputQueue = "";
+    renderTerminalSessions();
+  } finally {
+    session.inputFlushing = false;
+    // A key can arrive between the loop's last check and this block.
+    if (session.inputQueue && !session.closing && session.alive !== false) {
+      session.inputTimer = setTimeout(() => {
+        session.inputTimer = null;
+        void flushTerminalInput(session);
+      }, 0);
+    }
+  }
+}
+
+async function settleTerminalInput(session) {
+  // Closing must not race a command that is already on its way: finish what
+  // was queued, then remove the PTY. Bounded so a lost request cannot make the
+  // close button hang forever.
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (!session.inputTimer && !session.inputFlushing && !session.inputQueue) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/* Strip the escape sequences, but keep enough information to emulate the two
+   operations a shell uses to redraw its line: backspace and carriage return.
+   ANSI erase-to-end markers become a sentinel so prompt repaints do not leave
+   the padding zsh writes before the next prompt. */
+function termSanitize(text) {
+  return String(text == null ? "" : text)
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // window title
+    .replace(/\x1b\[[0-9;?]*[JK]/g, "\u0000")              // erase to end
+    .replace(/\x1b\[[?0-9;]*[ -/]*[@-~]/g, "")            // cursor + color
+    .replace(/\x1b[^\x1b]/g, "")                           // anything left
+    .replace(/\r\n/g, "\n");
+}
+
+function terminalApply(session, text) {
+  if (!session.term) terminalResetScreen(session);
+  const term = session.term;
+  const write = (character) => {
+    if (term.column < term.line.length) {
+      term.line = term.line.slice(0, term.column) + character + term.line.slice(term.column + 1);
+    } else {
+      term.line += character;
+    }
+    term.column += 1;
+  };
+  for (const character of termSanitize(text)) {
+    if (character === "\n") {
+      term.screen += `${term.line}\n`;
+      term.line = "";
+      term.column = 0;
+    } else if (character === "\r") {
+      term.column = 0;
+    } else if (character === "\b") {
+      if (term.column > 0) {
+        term.line = term.line.slice(0, term.column - 1) + term.line.slice(term.column);
+        term.column -= 1;
+      }
+    } else if (character === "\u0000") {
+      term.line = term.line.slice(0, term.column);
+    } else if (character === "\t") {
+      const spaces = 8 - (term.column % 8);
+      for (let index = 0; index < spaces; index += 1) write(" ");
+    } else if (character >= " ") {
+      write(character);
+    }
+  }
+  // Scrollback stays bounded. Drop whole old lines where possible so the
+  // stateful line/column view never disagrees with the text shown.
+  while (term.screen.length > 400_000) {
+    const newline = term.screen.indexOf("\n");
+    if (newline < 0) {
+      term.screen = term.screen.slice(-300_000);
+      break;
+    }
+    term.screen = term.screen.slice(newline + 1);
+  }
+  if (term.line.length > 300_000) {
+    term.line = term.line.slice(-300_000);
+    term.column = Math.min(term.column, term.line.length);
+  }
+  session.buffer = term.screen + term.line;
+}
+
+function terminalRender(session) {
+  if (termState.id !== session.id || session.renderPending) return;
+  session.renderPending = true;
+  // Coalesce output bursts into one paint per task rather than one DOM replace
+  // per PTY read. A timer is used instead of requestAnimationFrame because a
+  // backgrounded Studio tab throttles frames and would leave stale output.
+  setTimeout(() => {
+    session.renderPending = false;
+    if (termState.id !== session.id) return;
+    const pre = $("terminalHost") ? $("terminalHost").querySelector("pre.terminal") : null;
+    if (!pre) return;
+    pre.textContent = session.buffer || "\n";
+    pre.scrollTop = pre.scrollHeight;
+  });
 }
 
 function renderTerminalSessions() {
@@ -16835,6 +17005,7 @@ function renderActiveTerminal() {
   pre.tabIndex = 0;
   pre.setAttribute("aria-label", `Terminal output for ${terminalLabel(session.cwd)}`);
   pre.textContent = session.buffer || "\n";
+  session.renderPending = false;
   host.appendChild(pre);
   pre.scrollTop = pre.scrollHeight;
   pre.focus();
@@ -16864,6 +17035,10 @@ async function discoverTerminalSessions() {
       buffer: "",
       alive: true,
       source: null,
+      inputQueue: "",
+      inputTimer: null,
+      inputFlushing: false,
+      closing: false,
       openedAt: Date.now(),
     });
   });
@@ -16911,7 +17086,18 @@ async function openTerminalSession(cwd, options = {}) {
     const id = Number(result.data.id);
     let session = termState.sessions.get(id);
     if (!session) {
-      session = { id, cwd: result.data.cwd, buffer: "", alive: true, source: null, openedAt: Date.now() };
+      session = {
+        id,
+        cwd: result.data.cwd,
+        buffer: "",
+        alive: true,
+        source: null,
+        inputQueue: "",
+        inputTimer: null,
+        inputFlushing: false,
+        closing: false,
+        openedAt: Date.now(),
+      };
       termState.sessions.set(id, session);
     } else {
       session.cwd = result.data.cwd;
@@ -16922,9 +17108,11 @@ async function openTerminalSession(cwd, options = {}) {
     $("terminalFolder").textContent = result.data.cwd;
     renderActiveTerminal();
     if (!session.source) connectTerminalStream(session);
-    terminalFit();
   } finally {
     termState.busy = false;
+    // `terminalFit` refuses to run while a session is opening, so fit after the
+    // busy flag is cleared; otherwise a new shell keeps the default 80x24.
+    terminalFit();
   }
 }
 
@@ -16936,16 +17124,31 @@ function connectTerminalStream(session) {
     session.disconnected = false;
     renderTerminalSessions();
   };
+  // The server sends the session's bounded scrollback once, before live
+  // frames. Replace (not append) so reconnecting a dropped stream does not
+  // duplicate output already held locally.
+  source.addEventListener("replay", (event) => {
+    try {
+      terminalResetScreen(session);
+      terminalApply(session, JSON.parse(event.data));
+      session.replayed = true;
+      if (termState.id === session.id) renderActiveTerminal();
+      else renderTerminalSessions();
+    } catch { /* ignore malformed frames */ }
+  });
   source.onmessage = (event) => {
     try {
       const chunk = JSON.parse(event.data);
       if (chunk === "__exit__") {
         terminalStatus(session, "\n[process exited — Restart opens a new shell]\n");
         session.alive = false;
+        session.inputQueue = "";
+        if (session.inputTimer) clearTimeout(session.inputTimer);
+        session.inputTimer = null;
         renderTerminalSessions();
         return;
       }
-      terminalStatus(session, termSanitize(chunk));
+      terminalStatus(session, chunk);
     } catch { /* ignore malformed frames */ }
   };
   source.addEventListener("done", () => {
@@ -16958,22 +17161,74 @@ function connectTerminalStream(session) {
     renderTerminalSessions();
   });
   source.onerror = () => {
-    // EventSource reconnects silently, but a PTY stream has no replay: close it
-    // and let the session tab reconnect explicitly instead of pretending output
-    // is continuous across the gap. A deliberate close has already cleared
-    // `source`, so it cannot append this note after the session ended.
+    // EventSource reconnects silently, but a reconnected stream should be an
+    // explicit action so the scrollback replay and the gap are both visible. A
+    // deliberate close has already cleared `source`, so it cannot append this
+    // note after the session ended.
     if (session.source !== source) return;
     source.close();
     session.source = null;
+    if (!session.disconnected) {
+      terminalStatus(session, "\n[terminal connection lost — select the tab to reconnect]\n");
+    }
     session.disconnected = true;
-    terminalStatus(session, "\n[terminal connection lost — select the tab to reconnect]\n");
     renderTerminalSessions();
+    // A backend restart answers the old stream with 404, so the tab would keep
+    // pointing at a session the new server has never heard of. Check the real
+    // session list (retrying while the server is still down) and mark the tab
+    // ended instead of pretending it can reconnect. The delayed check catches
+    // a restart whose new process is already serving by the time the old
+    // EventSource drops.
+    void reconcileTerminalSession(session);
+    setTimeout(() => void reconcileTerminalSession(session), 1500);
   };
+}
+
+async function reconcileTerminalSession(session, attempts = 0) {
+  if (session.reconciling || !termState.sessions.has(session.id) || session.alive === false) return;
+  session.reconciling = true;
+  try {
+    const result = await api("/api/terminal");
+    if (!result.ok) {
+      if (attempts < 8) {
+        setTimeout(() => void reconcileTerminalSession(session, attempts + 1), 1000);
+      }
+      return;
+    }
+    const row = (result.data.sessions || []).find((entry) => Number(entry.id) === session.id);
+    if (!row) {
+      terminalStatus(session, "\n[terminal session no longer exists — Restart opens a new shell]\n");
+      session.alive = false;
+      session.inputQueue = "";
+      if (session.inputTimer) clearTimeout(session.inputTimer);
+      session.inputTimer = null;
+      renderTerminalSessions();
+      return;
+    }
+    if (!row.alive) {
+      terminalStatus(session, "\n[process exited — Restart opens a new shell]\n");
+      session.alive = false;
+      session.inputQueue = "";
+      if (session.inputTimer) clearTimeout(session.inputTimer);
+      session.inputTimer = null;
+      renderTerminalSessions();
+    }
+  } catch {
+    // The server is still down (fetch rejects). Retry long enough for a normal
+    // backend restart, then leave the tab disconnected.
+    if (attempts < 8) {
+      setTimeout(() => void reconcileTerminalSession(session, attempts + 1), 1000);
+    }
+  } finally {
+    session.reconciling = false;
+  }
 }
 
 async function closeTerminalSession(id, options = {}) {
   const session = terminalSession(id);
   if (!session) return;
+  session.closing = true;
+  await settleTerminalInput(session);
   await api(`/api/terminal/${session.id}/close`, { method: "POST", body: JSON.stringify({}) });
   if (session.source) session.source.close();
   termState.sessions.delete(session.id);
@@ -17002,15 +17257,6 @@ async function restartTerminal() {
   await openTerminalSession(cwd, { newSession: true });
 }
 
-function termSanitize(text) {
-  return text
-    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // window title
-    .replace(/\x1b\[[?0-9;]*[ -/]*[@-~]/g, "")            // cursor + color
-    .replace(/\x1b[^\x1b]/g, "")                           // anything left
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "");
-}
-
 function terminalSize() {
   const host = $("terminalHost");
   const box = host.getBoundingClientRect();
@@ -17035,6 +17281,7 @@ const TERM_KEYS = {
   Enter: "\r",
   Backspace: "\x7f",
   Tab: "\t",
+  Escape: "\x1b",
   ArrowUp: "\x1b[A",
   ArrowDown: "\x1b[B",
   ArrowRight: "\x1b[C",
@@ -17042,19 +17289,23 @@ const TERM_KEYS = {
   Home: "\x1b[H",
   End: "\x1b[F",
   Delete: "\x1b[3~",
+  Insert: "\x1b[2~",
   PageUp: "\x1b[5~",
   PageDown: "\x1b[6~",
 };
 
-function terminalSend(data) {
-  if (!termState.id) return;
-  void api(`/api/terminal/${termState.id}/input`, {
-    method: "POST",
-    body: JSON.stringify({ data }),
-  });
-}
+/* Control bytes a terminal shell expects. Ctrl+R is especially important: if
+   it falls through, the browser reloads the whole studio instead of starting
+   reverse history search. */
+const TERM_CTRL = {
+  a: "\x01", b: "\x02", c: "\x03", d: "\x04", e: "\x05", f: "\x06",
+  k: "\x0b", l: "\x0c", n: "\x0e", p: "\x10", r: "\x12", u: "\x15",
+  w: "\x17", z: "\x1a",
+};
 
 function setupTerminal() {
+  if (termState.open) return;
+  termState.open = true;
   const host = $("terminalHost");
   const head = $("bottomPanel") ? $("bottomPanel").querySelector(".panel-head") : null;
   if (head && !$("terminalSessions")) {
@@ -17083,13 +17334,20 @@ function setupTerminal() {
   }
   host.addEventListener("click", () => host.querySelector("pre")?.focus());
   host.addEventListener("keydown", (event) => {
-    if (event.ctrlKey) {
-      if (event.key === "c") { event.preventDefault(); terminalSend("\x03"); return; }
-      if (event.key === "d") { event.preventDefault(); terminalSend("\x04"); return; }
-      if (event.key === "u") { event.preventDefault(); terminalSend("\x15"); return; }
-      return; // browser shortcuts pass through
+    if (event.ctrlKey && !event.metaKey && !event.altKey) {
+      const control = TERM_CTRL[event.key.toLowerCase()];
+      if (control) {
+        event.preventDefault();
+        terminalSend(control);
+      }
+      return; // other browser shortcuts pass through
     }
     if (event.metaKey || event.altKey) return;
+    if (event.key === "Tab" && event.shiftKey) {
+      event.preventDefault();
+      terminalSend("\x1b[Z");
+      return;
+    }
     const mapped = TERM_KEYS[event.key];
     if (mapped) {
       event.preventDefault();
@@ -17104,13 +17362,16 @@ function setupTerminal() {
     terminalSend(event.clipboardData ? event.clipboardData.getData("text") : "");
   });
   $("terminalRestart").addEventListener("click", () => void restartTerminal());
-  if (window.ResizeObserver) {
-    let timer = null;
-    new ResizeObserver(() => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => terminalFit(), 250);
-    }).observe(host);
-  }
+  let fitTimer = null;
+  const scheduleFit = () => {
+    if (fitTimer) clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => terminalFit(), 150);
+  };
+  if (window.ResizeObserver) new ResizeObserver(scheduleFit).observe(host);
+  // A window resize is the reliable path when the bottom panel goes from
+  // `display: none` back to visible at a responsive breakpoint; ResizeObserver
+  // alone did not deliver that transition in the webview.
+  window.addEventListener("resize", scheduleFit);
   renderActiveTerminal();
 }
 

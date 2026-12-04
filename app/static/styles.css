@@ -1334,6 +1334,8 @@ kbd {
 }
 .skill-menu-item:hover { background: var(--surface); color: var(--text); }
 .skill-menu-item.active { color: var(--accent); }
+.skill-menu-item:disabled { opacity: 0.55; cursor: not-allowed; }
+.skill-menu-item:disabled:hover { background: none; color: var(--dim); }
 .skill-menu-item strong { font-weight: 600; }
 .skill-menu-item small {
   display: block; font-size: 11px; color: var(--mute); line-height: 1.5;

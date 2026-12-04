@@ -5,9 +5,12 @@
 //! project switches — one session per directory, reused when that project
 //! returns. Output is broadcast on a session channel; each SSE subscriber gets
 //! a live stream of JSON-quoted chunks (JSON so PTY control bytes cannot break
-//! the framing). A wait thread reaps the child when it exits, and the close
-//! endpoint drops the PTY master so the shell receives SIGHUP. On application
-//! exit the kernel closes the master fds, which SIGHUPs every running shell.
+//! the framing). Each session also keeps a bounded scrollback so reloading the
+//! page, or reconnecting a dropped stream, shows the shell's existing prompt and
+//! output instead of a blank pane. A wait thread reaps the child when it exits,
+//! and the close endpoint drops the PTY master so the shell receives SIGHUP. On
+//! application exit the kernel closes the master fds, which SIGHUPs every
+//! running shell.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -25,6 +28,21 @@ use serde_json::{json, Value};
 
 pub(crate) type Hub = Arc<TerminalHub>;
 
+/// How much recent PTY output each session keeps for reconnects. Enough for a
+/// useful scrollback, bounded so a chatty build cannot grow memory forever.
+const SCROLLBACK_LIMIT: usize = 256 * 1024;
+
+fn append_scrollback(buffer: &mut String, chunk: &str) {
+    buffer.push_str(chunk);
+    if buffer.len() > SCROLLBACK_LIMIT {
+        let mut cut = buffer.len() - SCROLLBACK_LIMIT;
+        while cut < buffer.len() && !buffer.is_char_boundary(cut) {
+            cut += 1;
+        }
+        buffer.drain(..cut);
+    }
+}
+
 pub(crate) struct TerminalHub {
     next_id: AtomicU64,
     sessions: Mutex<HashMap<u64, TerminalSession>>,
@@ -37,6 +55,10 @@ struct TerminalSession {
     master: Box<dyn MasterPty + Send>,
     writer: Mutex<Option<Box<dyn std::io::Write + Send>>>,
     cwd: String,
+    // Recent output, replayed to every new stream subscriber. Appending and
+    // broadcasting happen under this lock so a subscriber cannot receive a
+    // chunk both in the replay and again in the live stream.
+    output: Arc<Mutex<String>>,
 }
 
 impl TerminalSession {
@@ -172,12 +194,14 @@ async fn terminal_open(
 
     let id = hub.next_id.fetch_add(1, Ordering::SeqCst);
     let alive = Arc::new(AtomicBool::new(true));
+    let output = Arc::new(Mutex::new(String::new()));
     let (tx, _) = tokio::sync::broadcast::channel::<String>(1024);
 
     // Fan the PTY master out to every subscriber, JSON-escaped so neither a
     // namespace nor control bytes can break the SSE framing.
     let task_tx = tx.clone();
     let task_alive = alive.clone();
+    let task_output = output.clone();
     std::thread::spawn(move || {
         let mut reader = reader;
         let mut buffer = [0u8; 8192];
@@ -186,7 +210,13 @@ async fn terminal_open(
                 Ok(0) => break,
                 Ok(read_count) => {
                     let chunk = String::from_utf8_lossy(&buffer[..read_count]);
-                    let _ = task_tx.send(serde_json::to_string(chunk.as_ref()).unwrap_or_default());
+                    let payload = serde_json::to_string(chunk.as_ref()).unwrap_or_default();
+                    // Keep replay and live delivery atomic: a stream takes the
+                    // same lock to snapshot and subscribe, so every chunk is
+                    // seen exactly once.
+                    let mut scrollback = task_output.lock().unwrap();
+                    append_scrollback(&mut scrollback, chunk.as_ref());
+                    let _ = task_tx.send(payload);
                 }
                 Err(error) => {
                     if error.kind() != std::io::ErrorKind::Interrupted {
@@ -217,6 +247,7 @@ async fn terminal_open(
             master: pair.master,
             writer: Mutex::new(Some(writer)),
             cwd: cwd.clone(),
+            output,
         },
     );
 
@@ -245,34 +276,50 @@ async fn terminal_list(State(state): State<crate::AppState>) -> AxumJson<Value> 
 
 async fn terminal_stream(State(state): State<crate::AppState>, Path(id): Path<u64>) -> Response {
     let hub = state.terminal.clone();
-    let session = hub
-        .sessions
-        .lock()
-        .unwrap()
-        .get(&id)
-        .map(|s| (s.tx.subscribe(), s.alive.clone()));
-    let Some((rx, alive)) = session else {
+    let session = {
+        let sessions = hub.sessions.lock().unwrap();
+        sessions.get(&id).map(|s| {
+            // Snapshot and subscribe under the output lock (the reader holds it
+            // while broadcasting) so replay + live frames cannot duplicate or
+            // miss a chunk.
+            let replay = s.output.lock().unwrap().clone();
+            (s.tx.subscribe(), s.alive.clone(), replay)
+        })
+    };
+    let Some((rx, alive, replay)) = session else {
         return json_error(
             StatusCode::NOT_FOUND,
             "No such terminal session. Open the panel again.",
         );
     };
-    let stream = futures_util::stream::unfold((rx, alive), |(mut rx, alive)| async move {
-        if !alive.load(Ordering::SeqCst) {
-            return Some((
-                Ok::<_, std::convert::Infallible>(SseEvent::default().event("done")),
-                (rx, alive),
-            ));
-        }
-        match rx.recv().await {
-            Ok(data) => Some((Ok(SseEvent::default().data(data)), (rx, alive))),
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => None,
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => Some((
-                Ok(SseEvent::default().data("\"… output skipped while output was fast …\"")),
-                (rx, alive),
-            )),
-        }
-    });
+    let stream = futures_util::stream::unfold(
+        (rx, alive, Some(replay)),
+        |(mut rx, alive, replay)| async move {
+            if let Some(replay) = replay {
+                let data = serde_json::to_string(&replay).unwrap_or_default();
+                return Some((
+                    Ok::<_, std::convert::Infallible>(
+                        SseEvent::default().event("replay").data(data),
+                    ),
+                    (rx, alive, None),
+                ));
+            }
+            if !alive.load(Ordering::SeqCst) {
+                return Some((
+                    Ok::<_, std::convert::Infallible>(SseEvent::default().event("done")),
+                    (rx, alive, None),
+                ));
+            }
+            match rx.recv().await {
+                Ok(data) => Some((Ok(SseEvent::default().data(data)), (rx, alive, None))),
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => None,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => Some((
+                    Ok(SseEvent::default().data("\"… output skipped while output was fast …\"")),
+                    (rx, alive, None),
+                )),
+            }
+        },
+    );
     Sse::new(stream)
         .keep_alive(KeepAlive::default())
         .into_response()
@@ -386,5 +433,15 @@ mod tests {
         let hub = hub();
         assert!(stop_all(&hub).is_empty());
         assert!(hub.sessions.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn scrollback_is_bounded_and_stays_valid_utf8() {
+        let mut buffer = String::new();
+        append_scrollback(&mut buffer, &"x".repeat(SCROLLBACK_LIMIT));
+        append_scrollback(&mut buffer, "é");
+        assert!(buffer.len() <= SCROLLBACK_LIMIT);
+        assert!(buffer.ends_with('é'));
+        assert!(std::str::from_utf8(buffer.as_bytes()).is_ok());
     }
 }

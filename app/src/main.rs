@@ -1387,6 +1387,62 @@ async fn catalog_row(state: &AppState, cfg: &Config, id: &str) -> Option<Value> 
     answer
 }
 
+/// Why an explicitly selected router model cannot be sent right now. The
+/// router publishes `execution_status` on each catalog row; `needsKey` means
+/// the request would fail its provider-key lookup before any upstream call,
+/// which is the 503 this check turns into an actionable, model-named error.
+/// An unknown status (a custom endpoint that publishes none) is left alone.
+fn model_refusal_message(model: &str, row: &Value) -> Option<String> {
+    let status = row
+        .get("execution_status")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !status.eq_ignore_ascii_case("needsKey") {
+        return None;
+    }
+    let platform = row
+        .get("platform")
+        .or_else(|| row.get("owner"))
+        .or_else(|| row.get("owned_by"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("its provider");
+    Some(format!(
+        "{model} is not usable through the Router: no usable provider key is configured for {platform}, or the model is disabled. Add or re-enable that provider's key or model in the Router dashboard, choose Auto, or pick a model marked ready."
+    ))
+}
+
+/// Name the failed pick and whichever provider identity is authoritative: the
+/// named provider actually used, or the router catalog's platform.
+fn selected_failure_context(cfg: &Config, model: &str, platform: Option<&str>) -> String {
+    let provider = providers::select(cfg)
+        .map(|provider| provider.name.trim())
+        .filter(|name| !name.is_empty())
+        .or(platform)
+        .filter(|name| !name.is_empty());
+    match provider {
+        Some(provider) => format!("selected model: {model} ({provider})"),
+        None => format!("selected model: {model}"),
+    }
+}
+
+/// Guard only the legacy router path. A named OpenAI-compatible provider may
+/// not publish router execution statuses, and a local endpoint needs no key.
+async fn router_model_refusal(state: &AppState, cfg: &Config, model: &str) -> Option<String> {
+    if providers::select(cfg).is_some()
+        || model.is_empty()
+        || model == "auto"
+        || model == "fusion"
+        || model.starts_with("auto:")
+        || model.starts_with("local:")
+    {
+        return None;
+    }
+    let row = catalog_row(state, cfg, model).await?;
+    model_refusal_message(model, &row)
+}
+
 async fn catalog_reasoning(state: &AppState, cfg: &Config, id: &str) -> Option<bool> {
     let row = catalog_row(state, cfg, id).await?;
     row.pointer("/capabilities/reasoning")
@@ -1878,8 +1934,14 @@ async fn attempt_router_once(
         return Ok((answer, meta));
     }
 
-    if cfg.api_key.trim().is_empty() {
+    // A named provider may be a keyless local/OpenAI-compatible endpoint; only
+    // the legacy FreeLLMAPI router requires its unified key up front.
+    let named_provider = providers::select(&cfg).is_some();
+    if cfg.api_key.trim().is_empty() && !named_provider {
         return Err("Add your router's unified API key in Settings first.".into());
+    }
+    if let Some(refusal) = router_model_refusal(state, &cfg, &chosen).await {
+        return Err(refusal);
     }
     let mut request_body = json!({
         "model": &chosen,
@@ -1904,11 +1966,14 @@ async fn attempt_router_once(
     }
 
     let started = Instant::now();
-    let response = state
+    let mut request = state
         .client
         .post(router_url(&cfg, "chat/completions"))
-        .bearer_auth(&cfg.api_key)
-        .json(&request_body)
+        .json(&request_body);
+    if !cfg.api_key.trim().is_empty() {
+        request = request.bearer_auth(cfg.api_key.trim());
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| reach_error(&cfg.base_url, e.to_string()))?;
@@ -1934,8 +1999,21 @@ async fn attempt_router_once(
             .and_then(Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(|| body.chars().take(3000).collect());
+        // Name the pick that failed, and its platform when the catalog knows
+        // it: an upstream "all models exhausted" alone cannot tell the user
+        // which provider configuration to inspect.
+        let platform = catalog_row(state, &cfg, &chosen)
+            .await
+            .and_then(|row| {
+                row.get("platform")
+                    .or_else(|| row.get("owner"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .filter(|platform| !platform.is_empty());
+        let selected = selected_failure_context(&cfg, &chosen, platform.as_deref());
         return Err(format!(
-            "Router returned HTTP {}: {}",
+            "Router returned HTTP {}: {} [{selected}]",
             status.as_u16(),
             detail
         ));
@@ -1998,6 +2076,14 @@ async fn open_stream(
             fallbacks.push(json!({ "model": candidate, "error": "circuit open: skipped" }));
             continue;
         }
+        if let Some(refusal) = router_model_refusal(state, cfg, candidate).await {
+            if index == 0 {
+                return Err((StatusCode::SERVICE_UNAVAILABLE, refusal));
+            }
+            skipped += 1;
+            fallbacks.push(json!({ "model": candidate, "error": refusal }));
+            continue;
+        }
         let mut request_body = json!({ "model": candidate, "messages": messages, "stream": true });
         if let Some(level) = level {
             if let Some(effort) = thinking::completions_reasoning(level) {
@@ -2019,14 +2105,15 @@ async fn open_stream(
                 }
             }
         }
-        let upstream = state
+        let mut request = state
             .client
             .post(router_url(cfg, "chat/completions"))
-            .bearer_auth(&cfg.api_key)
             .header("accept", "text/event-stream")
-            .json(&request_body)
-            .send()
-            .await;
+            .json(&request_body);
+        if !cfg.api_key.trim().is_empty() {
+            request = request.bearer_auth(cfg.api_key.trim());
+        }
+        let upstream = request.send().await;
         let message = match upstream {
             Err(error) => reach_error(&cfg.base_url, error.to_string()),
             Ok(response) if !response.status().is_success() => {
@@ -2041,7 +2128,18 @@ async fn open_stream(
                             .map(str::to_string)
                     })
                     .unwrap_or_else(|| body.chars().take(3000).collect());
-                format!("Router returned HTTP {}: {}", status.as_u16(), detail)
+                let platform = catalog_row(state, cfg, candidate).await.and_then(|row| {
+                    row.get("platform")
+                        .or_else(|| row.get("owner"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                });
+                let selected = selected_failure_context(cfg, candidate, platform.as_deref());
+                format!(
+                    "Router returned HTTP {}: {} [{selected}]",
+                    status.as_u16(),
+                    detail
+                )
             }
             Ok(response) => {
                 breaker::success(&scope, candidate);
@@ -3040,15 +3138,41 @@ pub(crate) async fn fetch_models(state: &AppState, cfg: &Config) -> Result<Vec<V
         models.push(json!({
             "id": id,
             "owner": row.get("owned_by").and_then(Value::as_str).unwrap_or(""),
+            // The router's callable/needsKey/exhausted verdict. Empty for an
+            // endpoint that publishes no such field (custom OpenAI-compatible
+            // providers), which is why an unknown value is never guessed at.
+            "execution_status": row.get("execution_status").and_then(Value::as_str).unwrap_or(""),
+            "platform": row
+                .get("platform")
+                .or_else(|| row.get("owned_by"))
+                .and_then(Value::as_str)
+                .unwrap_or(""),
             "context_window": caps.context_limit,
             "capabilities": caps,
         }));
     }
+    // Ready models first, then unknown, rate-limited and keyless. The picker
+    // caps its menu, so an alphabetical list could otherwise bury every model
+    // that can actually run behind hundreds that cannot.
     models.sort_by(|a, b| {
-        a.get("id")
+        let rank = |model: &Value| match model
+            .get("execution_status")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .cmp(b.get("id").and_then(Value::as_str).unwrap_or(""))
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "ready" => 0,
+            "needskey" => 3,
+            "exhausted" => 2,
+            _ => 1,
+        };
+        rank(a).cmp(&rank(b)).then_with(|| {
+            a.get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .cmp(b.get("id").and_then(Value::as_str).unwrap_or(""))
+        })
     });
     Ok(models)
 }
@@ -3943,19 +4067,19 @@ fn embed_framing_allowed() -> bool {
 
 async fn test_router(State(state): State<AppState>) -> Response<Body> {
     let cfg = router_config(&state);
-    if cfg.api_key.trim().is_empty() {
+    let named_provider = providers::select(&cfg).is_some();
+    if cfg.api_key.trim().is_empty() && !named_provider {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"ok": false, "error": "Add the router API key in Settings first."})),
         )
             .into_response();
     }
-    let response = state
-        .client
-        .get(router_url(&cfg, "models"))
-        .bearer_auth(&cfg.api_key)
-        .send()
-        .await;
+    let mut request = state.client.get(router_url(&cfg, "models"));
+    if !cfg.api_key.trim().is_empty() {
+        request = request.bearer_auth(cfg.api_key.trim());
+    }
+    let response = request.send().await;
     match response {
         Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
             Ok(result) => {
@@ -5140,7 +5264,13 @@ async fn chat_stream(
     let context_saved = packed.tokens_saved;
     media::apply_media(&mut packed.messages, &attachments);
 
-    if ds_answer.is_none() && !cfg.local_chat && cfg.api_key.trim().is_empty() {
+    // A named provider can be a keyless local/OpenAI-compatible endpoint; only
+    // the legacy FreeLLMAPI router requires its unified key before dispatch.
+    if ds_answer.is_none()
+        && !cfg.local_chat
+        && cfg.api_key.trim().is_empty()
+        && providers::select(&cfg).is_none()
+    {
         return json_error(
             StatusCode::BAD_REQUEST,
             "Add your router's unified API key in Settings first.",
@@ -6063,6 +6193,38 @@ const USAGE_BY_AGENT_SQL: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyless_model_refusal_names_the_model_and_provider() {
+        let row = json!({
+            "id": "gemini-2.5-pro",
+            "execution_status": "needsKey",
+            "platform": "google"
+        });
+        let message = model_refusal_message("gemini-2.5-pro", &row).expect("refused");
+        assert!(message.contains("gemini-2.5-pro"), "{message}");
+        assert!(message.contains("google"), "{message}");
+        assert!(message.contains("no usable provider key"), "{message}");
+    }
+
+    #[test]
+    fn only_needs_key_refuses_before_dispatch() {
+        for status in ["ready", "exhausted", ""] {
+            let row = json!({ "id": "m", "execution_status": status, "platform": "p" });
+            assert!(model_refusal_message("m", &row).is_none(), "{status}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_falls_back_to_owner_when_platform_is_absent() {
+        let row = json!({
+            "id": "m",
+            "execution_status": "needsKey",
+            "owned_by": "groq"
+        });
+        let message = model_refusal_message("m", &row).expect("refused");
+        assert!(message.contains("groq"), "{message}");
+    }
 
     #[test]
     fn router_chat_response_extracts_plain_text() {
