@@ -43,6 +43,42 @@ fn append_scrollback(buffer: &mut String, chunk: &str) {
     }
 }
 
+/// Decode the valid part of a PTY read and retain an incomplete trailing UTF-8
+/// sequence for the next read. `read` can split a multi-byte character (for
+/// example Devanagari output) at the buffer boundary; lossy-decoding each chunk
+/// on its own would print replacement characters in the terminal.
+fn decode_utf8(pending: &mut Vec<u8>) -> String {
+    let mut decoded = String::new();
+    loop {
+        match std::str::from_utf8(pending) {
+            Ok(text) => {
+                decoded.push_str(text);
+                pending.clear();
+                break;
+            }
+            Err(error) => {
+                let valid = error.valid_up_to();
+                if valid > 0 {
+                    decoded.push_str(
+                        std::str::from_utf8(&pending[..valid]).expect("valid UTF-8 prefix"),
+                    );
+                    pending.drain(..valid);
+                }
+                match error.error_len() {
+                    Some(length) => {
+                        decoded.push('\u{FFFD}');
+                        pending.drain(..length);
+                    }
+                    // The error starts at the end of the buffer: wait for the
+                    // rest of the character on the next read.
+                    None => break,
+                }
+            }
+        }
+    }
+    decoded
+}
+
 pub(crate) struct TerminalHub {
     next_id: AtomicU64,
     sessions: Mutex<HashMap<u64, TerminalSession>>,
@@ -205,18 +241,25 @@ async fn terminal_open(
     std::thread::spawn(move || {
         let mut reader = reader;
         let mut buffer = [0u8; 8192];
+        let mut pending = Vec::new();
+        let emit = |chunk: &str| {
+            if chunk.is_empty() {
+                return;
+            }
+            let payload = serde_json::to_string(chunk).unwrap_or_default();
+            // Keep replay and live delivery atomic: a stream takes the same
+            // lock to snapshot and subscribe, so every chunk is seen exactly
+            // once.
+            let mut scrollback = task_output.lock().unwrap();
+            append_scrollback(&mut scrollback, chunk);
+            let _ = task_tx.send(payload);
+        };
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(read_count) => {
-                    let chunk = String::from_utf8_lossy(&buffer[..read_count]);
-                    let payload = serde_json::to_string(chunk.as_ref()).unwrap_or_default();
-                    // Keep replay and live delivery atomic: a stream takes the
-                    // same lock to snapshot and subscribe, so every chunk is
-                    // seen exactly once.
-                    let mut scrollback = task_output.lock().unwrap();
-                    append_scrollback(&mut scrollback, chunk.as_ref());
-                    let _ = task_tx.send(payload);
+                    pending.extend_from_slice(&buffer[..read_count]);
+                    emit(&decode_utf8(&mut pending));
                 }
                 Err(error) => {
                     if error.kind() != std::io::ErrorKind::Interrupted {
@@ -224,6 +267,9 @@ async fn terminal_open(
                     }
                 }
             }
+        }
+        if !pending.is_empty() {
+            emit(&String::from_utf8_lossy(&pending));
         }
         task_alive.store(false, Ordering::SeqCst);
     });
@@ -443,5 +489,21 @@ mod tests {
         assert!(buffer.len() <= SCROLLBACK_LIMIT);
         assert!(buffer.ends_with('é'));
         assert!(std::str::from_utf8(buffer.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn utf8_split_across_reads_is_decoded_without_replacement() {
+        let mut pending = vec![0xE2, 0x82];
+        assert_eq!(decode_utf8(&mut pending), "");
+        pending.push(0xAC);
+        assert_eq!(decode_utf8(&mut pending), "€");
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn invalid_utf8_is_replaced_and_decoding_continues() {
+        let mut pending = vec![0xFF, b'o', b'k'];
+        assert_eq!(decode_utf8(&mut pending), "\u{FFFD}ok");
+        assert!(pending.is_empty());
     }
 }
