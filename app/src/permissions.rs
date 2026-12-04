@@ -252,7 +252,23 @@ fn applies(rule: &Rule, action: Action, target: &str, project: &str) -> bool {
         return false;
     }
     let rule_target = normalise_target(&rule.target);
-    rule_target.is_empty() || normalise_target(target).starts_with(&rule_target)
+    if rule_target.is_empty() {
+        return true;
+    }
+    let target = normalise_target(target);
+    // Filesystem targets are paths, not arbitrary string prefixes: a rule for
+    // `src` must not also cover `src2/file.rs`, and a deny for `secrets` must
+    // not quietly extend to `secrets-backup/`. Non-path actions keep prefix
+    // matching because a command rule like `npm test` is meant to cover
+    // `npm test -- --watch`.
+    if matches!(action, Action::FsRead | Action::FsWrite) {
+        target == rule_target
+            || target
+                .strip_prefix(&rule_target)
+                .is_some_and(|rest| rest.starts_with('/'))
+    } else {
+        target.starts_with(&rule_target)
+    }
 }
 
 /// Most specific rule wins: longer target, then deny > ask > allow, then the
@@ -980,5 +996,26 @@ mod tests {
         )];
         assert!(resolve(rules.iter(), Action::Command, "npm test -- --watch", "").is_some());
         assert!(resolve(rules.iter(), Action::Command, "rm -rf /", "").is_none());
+    }
+
+    #[test]
+    fn path_rules_match_whole_segments_not_string_prefixes() {
+        let allow_src = rule(Action::FsWrite, "src", Decision::Allow, Scope::Always);
+        assert!(applies(&allow_src, Action::FsWrite, "src/main.rs", ""));
+        assert!(applies(&allow_src, Action::FsWrite, "src", ""));
+        // The bug this guards: `src2/main.rs` starts with the string "src"
+        // but is a different directory, so an allow for `src` must not widen
+        // to it.
+        assert!(!applies(&allow_src, Action::FsWrite, "src2/main.rs", ""));
+        assert!(!applies(&allow_src, Action::FsWrite, "src.rs", ""));
+
+        let deny_env = rule(Action::FsWrite, "secrets", Decision::Deny, Scope::Always);
+        assert!(applies(&deny_env, Action::FsWrite, "secrets/token.txt", ""));
+        assert!(!applies(
+            &deny_env,
+            Action::FsWrite,
+            "secrets-backup/token.txt",
+            ""
+        ));
     }
 }

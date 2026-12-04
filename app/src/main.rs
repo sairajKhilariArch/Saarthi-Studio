@@ -105,7 +105,12 @@ pub(crate) const MAX_CONCURRENT_RUNS: i64 = 4;
 const MAX_SAVED_LANGUAGE_SERVERS: usize = 16;
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8765;
-const SYSTEM_PROMPT: &str = "You are a concise, helpful AI coding assistant. Be accurate and safe; never claim to run code unless you did.";
+const SYSTEM_PROMPT: &str = "You are a concise, helpful AI coding assistant working in the user's open workspace. \
+When the turn includes current workspace file contents or code excerpts, use them directly: never ask the user \
+to paste a file that is already accessible in the workspace. If a file is named but its contents are not attached, \
+say which path you need rather than asking for a paste. For changes and commands, Agent runs execute real list, \
+read, write and command actions inside the workspace. Be accurate and safe; never claim to have read a file or \
+run code unless you did.";
 
 #[derive(Clone)]
 struct AppState {
@@ -4467,6 +4472,20 @@ fn prepare_chat(state: &AppState, input: &mut Value) -> Result<ChatPrep, Box<Res
     if let Some(block) = index::prompt_block(&snippets) {
         system.push_str("\n\n");
         system.push_str(&block);
+    }
+    // Chat has no tool loop, so it must not be left guessing at source that is
+    // already on disk. Read the files the user named, in full where they fit,
+    // and attach them as current, labelled context. This is the difference
+    // between reviewing `app/src/permissions.rs` and asking the user to paste
+    // it.
+    let referenced = match workspace_root.as_deref() {
+        Some(root) => workspace::referenced_files(root, &message, &cfg.privacy_exclusions),
+        None => Vec::new(),
+    };
+    if !referenced.is_empty() {
+        system.push_str("\n\n");
+        system.push_str(&workspace::reference_block(&referenced));
+        retrieved.extend(referenced.iter().map(|file| file.path.clone()));
     }
     if let Some(block) = knowledge::context_block(
         &state.database_path,

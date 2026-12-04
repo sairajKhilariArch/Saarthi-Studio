@@ -1,9 +1,9 @@
 ---
 name: code-review
-description: Review the attached file or selection for bugs, security problems and readability, then propose a concrete fix.
+description: Review a file in the open workspace (or an attached file/selection) for bugs, security problems and readability, then propose a concrete fix.
 ---
 
-Review the attached code as a senior engineer would.
+Review the code as a senior engineer would. When a workspace is open, read the file at the path the user named from disk; do not ask them to paste a file that is already in the workspace. When its contents are already attached to the message, use those instead of asking again.
 
 Work in this order:
 
@@ -18,4 +18,4 @@ For every finding give:
 - why it is wrong, in one sentence,
 - the smallest change that fixes it.
 
-Finish with the full corrected version of any function you changed, ready to paste. Do not restate the code back unchanged, and do not invent findings to fill a list: "no issues found in this category" is a valid line.
+Finish with the full corrected version of any function you changed, ready to apply. Do not restate the code back unchanged, and do not invent findings to fill a list: "no issues found in this category" is a valid line.

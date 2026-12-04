@@ -345,7 +345,7 @@
           <div id="welcome" class="welcome">
             <div class="welcome-mark"><img src="/static/brand/logo.svg" alt="" width="46" height="46"></div>
             <h1>What are we shipping today?</h1>
-            <p>Ask about your code, paste an error, or open a folder to edit files with your router's models.</p>
+            <p>Ask about your code, paste an error, or open a folder to inspect files and start an agent run that edits them.</p>
             <div class="suggestions">
               <button class="suggestion" data-prompt="Explain the architecture of the project in the open folder. Start with the entry points and how the pieces fit together.">
                 <span class="suggestion-icon"><svg class="icon"><use href="#i-file"/></svg></span>
@@ -355,11 +355,11 @@
                 <span class="suggestion-icon"><svg class="icon"><use href="#i-spark"/></svg></span>
                 <span><strong>Debug an error</strong><small>Trace a failure to its cause</small></span>
               </button>
-              <button class="suggestion" data-prompt="Review the file I attach for bugs, security problems, and readability. Suggest a concrete improved version.">
+              <button class="suggestion" data-prompt="Review the workspace file named in this message for bugs, security problems, and readability. Read it from the open folder; do not ask me to paste it. Suggest a concrete improved version.">
                 <span class="suggestion-icon"><svg class="icon"><use href="#i-spark"/></svg></span>
-                <span><strong>Review my open file</strong><small>Attach a file, then ask</small></span>
+                <span><strong>Review a workspace file</strong><small>Name its path, then ask</small></span>
               </button>
-              <button class="suggestion" data-prompt="Write focused tests for the code I attach, covering edge cases and failure paths.">
+              <button class="suggestion" data-prompt="Write focused tests for the workspace file named in this message, covering edge cases and failure paths. Read it from the open folder; do not ask me to paste it.">
                 <span class="suggestion-icon"><svg class="icon"><use href="#i-copy"/></svg></span>
                 <span><strong>Write tests</strong><small>Cover edges and failures</small></span>
               </button>
@@ -433,7 +433,7 @@
             </div>
             <div class="composer-right">
               <div id="modePicker" class="mode-picker" role="group" aria-label="Thread mode">
-                <button id="modeBuild" class="mode-btn active" title="Build: answer and make changes" aria-pressed="true">Build</button>
+                <button id="modeBuild" class="mode-btn active" title="Build: answer with workspace context. Agent runs apply edits and run commands." aria-pressed="true">Build</button>
                 <button id="modePlan" class="mode-btn" title="Plan: reply with an implementation plan, no changes" aria-pressed="false">Plan</button>
               </div>
               <span id="contextMeter" class="ctx-meter" title="Estimated tokens sent with the next request">~0 / 6k</span>

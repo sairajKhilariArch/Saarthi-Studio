@@ -145,7 +145,9 @@ pub(crate) fn pack(
 
     let mut system_text = match outline {
         Some(outline) if !outline.trim().is_empty() => format!(
-            "{system}\n\nWorkspace files (names only, ask before assuming contents):\n{outline}"
+            "{system}\n\nWorkspace files (an outline, not contents). \
+             Contents of files named in this message are attached above; use \
+             them directly instead of asking the user to paste them:\n{outline}"
         ),
         _ => system.to_string(),
     };
