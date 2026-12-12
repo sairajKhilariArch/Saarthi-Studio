@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04T04:18:00.525Z",
+  "generated_at": "2026-12-12T18:15:38.658Z",
   "repository": "sairajKhilariArch/Saarthi-Studio",
   "latest_stable_tag": "v4.0.0",
   "latest_with_assets_tag": "v4.0.0",
@@ -36,7 +36,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 368544,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/free-ai-studio-vscode.vsix",
-          "download_count": 3,
+          "download_count": 4,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -126,7 +126,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 368544,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/free-ai-studio-vscode.vsix",
-          "download_count": 3,
+          "download_count": 4,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -211,7 +211,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 362718,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.88.0/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -301,7 +301,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 362718,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.88.0/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -402,7 +402,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 359230,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.86.0/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -492,7 +492,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 359230,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.86.0/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -593,7 +593,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 356050,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.83.0/free-ai-studio-vscode.vsix",
-          "download_count": 3,
+          "download_count": 4,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -651,7 +651,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 356050,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.83.0/free-ai-studio-vscode.vsix",
-          "download_count": 3,
+          "download_count": 4,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -831,7 +831,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 342343,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.74.4/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -921,7 +921,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 342343,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.74.4/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -1006,7 +1006,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 340847,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.74.1/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -1056,7 +1056,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 340847,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.74.1/free-ai-studio-vscode.vsix",
-          "download_count": 2,
+          "download_count": 3,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -1117,7 +1117,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 342343,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.74.2/free-ai-studio-vscode.vsix",
-          "download_count": 1,
+          "download_count": 2,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
@@ -1167,7 +1167,7 @@
           "name": "free-ai-studio-vscode.vsix",
           "size": 342343,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v3.74.2/free-ai-studio-vscode.vsix",
-          "download_count": 1,
+          "download_count": 2,
           "content_type": "application/octet-stream",
           "key": "vsix"
         },
