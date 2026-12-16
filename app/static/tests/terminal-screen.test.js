@@ -4,6 +4,16 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const Terminal = require("../terminal-screen.js");
 
+test("a cursor position query is answered with the current row and column", () => {
+  const term = Terminal.create(20, 4);
+  Terminal.feed(term, "hi\x1b[6n");
+  assert.deepEqual(Terminal.drainReplies(term), ["\x1b[1;3R"]);
+  assert.deepEqual(Terminal.drainReplies(term), []);
+  Terminal.feed(term, "\x1b[2;5H\x1b[6");
+  Terminal.feed(term, "n");
+  assert.deepEqual(Terminal.drainReplies(term), ["\x1b[2;5R"]);
+});
+
 test("plain output, carriage return and backspace update the same line", () => {
   const term = Terminal.create(20, 4);
   Terminal.feed(term, "one\r\ntwo\rthree\bX");

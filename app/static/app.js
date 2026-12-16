@@ -16933,8 +16933,8 @@ function terminalResetScreen(session, cols, rows) {
    PTY in either order ("echo" arrived as "eohc"). A session now owns a small
    queue: keys typed together are batched, and the next request is only sent
    after the previous one completed. */
-function terminalSend(data) {
-  const session = activeTerminalSession();
+function terminalSend(data, target = null) {
+  const session = target || activeTerminalSession();
   if (!session || session.alive === false || session.closing) return;
   const text = String(data == null ? "" : data);
   if (!text) return;
@@ -17010,6 +17010,11 @@ function terminalApply(session, text) {
   if (!session.term) terminalResetScreen(session);
   lib.feed(session.term, text);
   session.buffer = lib.text(session.term);
+  // Answer terminal queries (cursor position on Windows PowerShell) so the
+  // shell can finish drawing its prompt instead of waiting forever.
+  if (typeof lib.drainReplies === "function") {
+    lib.drainReplies(session.term).forEach((reply) => terminalSend(reply, session));
+  }
 }
 
 function terminalResizeScreen(session, cols, rows) {

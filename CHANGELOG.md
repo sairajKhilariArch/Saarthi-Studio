@@ -1,3 +1,7 @@
+## 4.21.10
+
+Terminal hang on Windows. The integrated terminal now answers the cursor-position query (`ESC[6n`) that PowerShell/PSReadLine sends at startup, replying with the current cursor position (`ESC[row;colR`) on the same session. Previously the shell waited forever for that reply and the pane stayed blank with no prompt. A query split across output chunks is still handled, and the screen emulator has a unit test for the reply.
+
 ## 4.21.9
 
 No default project. Startup and project selection no longer create a folderless `Default` project; projects exist only when the person creates one. On upgrade, a legacy auto-created `Default` project (name `Default`, empty folder) is removed and its threads are kept as unassigned (`No project`) instead of being deleted by the cascade. With no active project, new and unassigned threads are stored with no project, listed under the default view, and the sidebar labels the switcher `No project`. Threads can still be moved into any project, and `project_id: ""` clears a thread's project. Tests cover fresh-install zero projects, unassigned threads, and the legacy migration.

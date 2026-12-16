@@ -47,6 +47,9 @@
       useG1: false,
       savedCursor: { row: 0, col: 0 },
       pending: "",
+      // Answers the emulator owes the shell (for example a cursor-position
+      // report); drained and written back to the PTY by the caller.
+      replies: [],
     };
   }
 
@@ -275,6 +278,14 @@
       case "u": restoreCursor(term); break;
       case "h": setMode(term, values, true, privateMode); break;
       case "l": setMode(term, values, false, privateMode); break;
+      case "n":
+        // Device Status Report: ESC[6n asks where the cursor is. Windows
+        // PowerShell/PSReadLine waits for this answer before it draws the
+        // prompt, so an unanswered query leaves the terminal blank.
+        if (!privateMode && mode === 6) {
+          term.replies.push(`\x1b[${term.row + 1};${term.col + 1}R`);
+        }
+        break;
       case "m": break; // colour and attributes are display-only here
       default: break;
     }
@@ -406,5 +417,10 @@
     return { row: term.row, col: term.col, visible: term.cursorVisible && !term.alt };
   }
 
-  return { create, reset, resize, feed, text, cursor };
+  function drainReplies(term) {
+    if (!term || !Array.isArray(term.replies) || !term.replies.length) return [];
+    return term.replies.splice(0, term.replies.length);
+  }
+
+  return { create, reset, resize, feed, text, cursor, drainReplies };
 });
