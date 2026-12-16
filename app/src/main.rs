@@ -26,15 +26,17 @@ use std::{
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
+mod agent;
 mod ai;
 mod features;
 mod routing;
 mod server;
 mod workbench;
 
+pub(crate) use agent::multi_agent;
 pub(crate) use ai::{
-    agent, breaker, capabilities, context, cost, embeddings, local, memory, model_scope,
-    multi_agent, openai, providers, skills, thinking, trace,
+    breaker, capabilities, context, cost, embeddings, local, memory, model_scope, openai,
+    providers, skills, thinking, trace,
 };
 pub(crate) use features::{
     collab, deepsearch, devops, engineering, extension_run, extensions, improve, integrations,

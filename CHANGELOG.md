@@ -1,3 +1,7 @@
+## 4.21.17
+
+Moved the agent modules into `app/src/agent/`: `agent.rs` and `multi_agent.rs` now live under one folder with `mod.rs`, and existing module paths continue to work through re-exports in `main.rs` and `agent/mod.rs`.
+
 ## 4.21.16
 
 FreeLLMAPI desktop app detection. Studio now finds the installed FreeLLMAPI desktop app (Windows Store/MSIX and standard per-user data folders), reads its configured port (default 31415), and treats it as the local router when no Docker Compose project exists. Studio reports the desktop app as installed and healthy, never tries to start or stop it, and points the default router settings at its port with the desktop app's unified API key when the user has not configured a custom router or key. This also fixes the launch log saying FreeLLMAPI was not installed while the desktop app was running.
