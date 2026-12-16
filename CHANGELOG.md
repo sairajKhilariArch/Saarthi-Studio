@@ -1,3 +1,7 @@
+## 4.21.11
+
+Back button on secondary pages. Pages opened from Settings (Local AI, Agents, Skills, Plugins, Team notifications, Usage, Manage projects) and other pages outside the main rail now show a Back button in the page header. It returns to the previous page, or to Settings when there is no history. Navigation history is kept in memory, so the settings section you came from is still open.
+
 ## 4.21.10
 
 Terminal hang on Windows. The integrated terminal now answers the cursor-position query (`ESC[6n`) that PowerShell/PSReadLine sends at startup, replying with the current cursor position (`ESC[row;colR`) on the same session. Previously the shell waited forever for that reply and the pane stayed blank with no prompt. A query split across output chunks is still handled, and the screen emulator has a unit test for the reply.

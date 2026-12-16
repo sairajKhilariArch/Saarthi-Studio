@@ -35,6 +35,18 @@ test("the rail has exactly the six primary destinations and keeps legacy surface
   assert.match(html, /\/static\/unified\.js/);
 });
 
+test("secondary pages opened from settings have a back button", () => {
+  assert.match(unified, /const BACK_VIEWS = \[/);
+  for (const view of ["skills", "plugins", "agents", "local", "usage", "collab", "workspaces"]) {
+    assert.ok(unified.includes(`"${view}"`), `back view ${view} is listed`);
+  }
+  assert.match(unified, /button\.className = "btn btn-quiet btn-small page-back"/);
+  assert.match(unified, /Back to Settings/);
+  assert.match(unified, /function goBack\(\)/);
+  assert.match(unified, /viewHistory\.push\(previous\)/);
+  assert.match(css, /\.page-head \.page-back/);
+});
+
 test("the old footer action wall is hidden rather than left as duplicate navigation", () => {
   assert.match(css, /\.sidebar-foot \.foot-actions\s*\{\s*display:\s*none;?\s*\}/);
   assert.match(css, /\.sidebar > \.segmented\s*\{\s*display:\s*none !important;?\s*\}/);

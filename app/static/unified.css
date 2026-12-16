@@ -270,6 +270,7 @@
 .unavailable-row span { color: var(--mute); font-size: 10.5px; }
 
 /* ---------- settings: category rail + one form ---------- */
+.page-head .page-back { margin: 0 0 12px; }
 #settingsView .page {
   max-width: 1180px; margin: 0 auto;
   display: grid; grid-template-columns: 210px minmax(0, 1fr);

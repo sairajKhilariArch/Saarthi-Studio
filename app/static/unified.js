@@ -1439,9 +1439,56 @@
   /* view hook                                                          */
   /* ------------------------------------------------------------------ */
 
+  // Secondary pages are not on the activity rail (or open from Settings via
+  // "Manage projects"). Give each one a Back button so entering it from
+  // Settings never strands the person with no way out.
+  const BACK_VIEWS = [
+    "skills", "plugins", "agents", "local", "usage", "collab", "workspaces",
+    "automation", "runs", "missions", "engineering", "improve", "security",
+    "quality", "devops", "router", "knowledge", "marketplace", "performance",
+  ];
+  const viewHistory = [];
+  let backNavigating = false;
+
+  function updateBackButton(view) {
+    if (!BACK_VIEWS.includes(view)) return;
+    const section = $(`${view}View`);
+    const head = section ? section.querySelector(".page-head") : null;
+    if (!head) return;
+    let button = head.querySelector(".page-back");
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-quiet btn-small page-back";
+      button.addEventListener("click", goBack);
+      head.insertBefore(button, head.firstChild);
+    }
+    const target = viewHistory[viewHistory.length - 1];
+    const label = target === "settings" ? "Back to Settings" : "Back";
+    button.textContent = `\u2190 ${label}`;
+    button.setAttribute("aria-label", `${target === "settings" ? "Back to Settings" : "Go back to the previous page"}`);
+    button.title = label;
+  }
+
+  function goBack() {
+    const target = viewHistory.pop() || "settings";
+    backNavigating = true;
+    try {
+      window.setView(target);
+    } finally {
+      backNavigating = false;
+    }
+  }
+
   const baseSetView = window.setView;
   window.setView = function (view) {
+    const previous = state.view;
+    if (!backNavigating && view && previous && view !== previous) {
+      viewHistory.push(previous);
+      if (viewHistory.length > 20) viewHistory.shift();
+    }
     baseSetView(view);
+    updateBackButton(view);
     if (view === "home") {
       const workbench = $("workbenchEmpty");
       if (workbench) workbench.classList.add("hidden");

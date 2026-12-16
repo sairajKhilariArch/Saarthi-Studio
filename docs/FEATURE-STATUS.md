@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.11 (2026-12-16):** Back button on secondary pages. Pages opened from Settings (Local AI, Agents, Skills, Plugins, Team notifications, Usage, Manage projects) and other views outside the main rail now get a Back button in their header. It returns to the previous view, or to Settings when there is no history, so no settings link traps the user on a page without a way back.
+
 **Revision 4.21.10 (2026-12-16):** Windows terminal hang fixed. PowerShell/PSReadLine sends the cursor-position query `ESC[6n` at startup and waits for the answer. The ANSI screen (`terminal-screen.js`) now queues the correct cursor-position report (`ESC[row;colR`) for every query and `app.js` writes the reply back to the same PTY, so the prompt appears instead of a blank terminal. A split `ESC[6n` across chunks is handled, and a unit test covers the reply.
 
 **Revision 4.21.9 (2026-12-16):** No default project. Startup and the active-project lookup no longer create a folderless `Default` project; a fresh install has zero projects and no active project. A legacy auto-created `Default` row is removed on migration and its conversations become unassigned (`NULL`) before the row is deleted, so no threads are lost. New conversations are stored with no project when none is active, the default thread list shows unassigned threads, the sidebar switcher reads `No project`, and `project_id: ""` clears a thread's project. Rust tests cover fresh-install zero projects, unassigned thread creation/listing, and the legacy migration. No release or tag is published.
