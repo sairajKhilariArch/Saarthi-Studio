@@ -1,6 +1,6 @@
 [package]
 name = "free-ai-studio"
-version = "4.21.8"
+version = "4.21.9"
 edition = "2021"
 rust-version = "1.80"
 description = "Sarthi Studio — local-first AI chat and coding workspace for FreeLLMAPI"

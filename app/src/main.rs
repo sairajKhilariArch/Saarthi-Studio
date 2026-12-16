@@ -685,12 +685,12 @@ fn migrate_projects(conn: &Connection) -> rusqlite::Result<()> {
             "ALTER TABLE conversations ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE CASCADE;",
         )?;
     }
-    let legacy = conn.prepare(
-        "SELECT id FROM projects WHERE name='Default' AND folder_path=''",
-    )?;
+    let mut legacy =
+        conn.prepare("SELECT id FROM projects WHERE name='Default' AND folder_path=''")?;
     let legacy_ids = legacy
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(legacy);
     for id in legacy_ids {
         conn.execute(
             "UPDATE conversations SET project_id=NULL WHERE project_id=?1",
@@ -928,7 +928,8 @@ fn project_thinking_level(state: &AppState, project_id: &str) -> String {
 }
 
 /// The project new sessions belong to. Repairs an empty or stale pointer
-/// (a deleted or archived project) instead of failing the request.
+/// (a deleted or archived project) instead of failing the request, and returns
+/// an empty string when the person has no usable project. It never creates one.
 pub(crate) fn active_project_id(state: &AppState) -> String {
     let conn = match open_db(&state.database_path) {
         Ok(conn) => conn,
@@ -3546,7 +3547,7 @@ async fn list_conversations(
         } else {
             format!("SELECT v.id, v.title, v.created_at, v.updated_at,
              (SELECT content FROM messages m WHERE m.conversation_id=v.id ORDER BY id DESC LIMIT 1) AS last_message,
-             (SELECT COALESCE(name, 'No project') FROM projects p WHERE p.id=v.project_id) AS project,
+             COALESCE((SELECT name FROM projects p WHERE p.id=v.project_id), 'No project') AS project,
              COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model,
              COALESCE(v.model_selection,'') AS model_selection,
              COALESCE(v.project_id,'') AS project_id, COALESCE(v.archived_at,0) AS archived_at
@@ -3686,7 +3687,6 @@ async fn update_conversation(
     if title.as_deref() == Some("") {
         return json_error(StatusCode::BAD_REQUEST, "A thread title cannot be empty.");
     }
-
 
     let result = (|| -> rusqlite::Result<bool> {
         let mut conn = open_db(&state.database_path)?;
@@ -6734,6 +6734,23 @@ mod tests {
         assert!(validate_config(cfg).is_ok());
     }
 
+    /// Insert a real project and make it active. Projects are created only by
+    /// the person now, so tests that need one seed it explicitly.
+    fn seed_project(state: &AppState, name: &str) -> String {
+        let id = Uuid::new_v4().to_string();
+        open_db(&state.database_path)
+            .expect("database")
+            .execute(
+                "INSERT INTO projects(id,name,folder_path,created_at,updated_at) VALUES(?1,?2,'',1.0,1.0)",
+                params![id, name],
+            )
+            .expect("project");
+        let mut cfg = load_config(state);
+        cfg.active_project = id.clone();
+        save_config_file(&state.config_path, &cfg).expect("activate the project");
+        id
+    }
+
     fn fixture(name: &str) -> AppState {
         let dir = scratch(name);
         let _ = std::fs::remove_dir_all(&dir);
@@ -6817,7 +6834,7 @@ mod tests {
     fn concurrent_chat_writes_wait_instead_of_failing() {
         let state = fixture("concurrent-chat-writes");
         let path = state.database_path.clone();
-        let project = active_project_id(&state);
+        let project = seed_project(&state, "Concurrent");
         {
             let conn = open_db(&path).expect("database");
             conn.execute(
@@ -6873,13 +6890,13 @@ mod tests {
     #[tokio::test]
     async fn the_project_filtered_thread_list_reads_project_and_budget() {
         let state = fixture("conversation-list-project");
-        let project = active_project_id(&state);
+        let project = seed_project(&state, "Alpha");
         let conn = open_db(&state.database_path).expect("database");
         let project_name: String = conn
             .query_row("SELECT name FROM projects WHERE id=?1", [&project], |row| {
                 row.get(0)
             })
-            .expect("the default project");
+            .expect("the seeded project");
         conn.execute(
             "INSERT INTO conversations(id,title,created_at,updated_at,project_id,token_budget,model)
              VALUES('c1','Thread',1.0,1.0,?1,7,'mock-model')",
@@ -6904,7 +6921,7 @@ mod tests {
     #[tokio::test]
     async fn archived_threads_leave_the_default_list_and_can_be_restored() {
         let state = fixture("conversation-archive");
-        let project = active_project_id(&state);
+        let project = seed_project(&state, "Archive test");
         let conn = open_db(&state.database_path).expect("database");
         for (id, title) in [("keep", "Visible thread"), ("hide", "Archived thread")] {
             conn.execute(
@@ -6979,7 +6996,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_can_be_renamed_and_moved_between_projects() {
         let state = fixture("conversation-move");
-        let source = active_project_id(&state);
+        let source = seed_project(&state, "Source");
         let target = Uuid::new_v4().to_string();
         let conn = open_db(&state.database_path).expect("database");
         conn.execute(
@@ -7348,7 +7365,7 @@ mod tests {
 
         // A project default beats the agent scope. The test activates the
         // project itself rather than trusting a side effect of another helper.
-        let project = active_project_id(&state);
+        let project = seed_project(&state, "Model scope");
         open_db(&state.database_path)
             .expect("db")
             .execute(
@@ -7610,7 +7627,7 @@ mod tests {
             let conn = open_db(&path).expect("open");
             conn.execute(
                 "INSERT INTO conversations(id,title,created_at,updated_at,project_id,model) \
-                 VALUES('c-turn','Thread',1,1,(SELECT id FROM projects ORDER BY created_at LIMIT 1),'old-model')",
+                 VALUES('c-turn','Thread',1,1,NULL,'old-model')",
                 [],
             )
             .expect("conversation");
@@ -7713,25 +7730,114 @@ mod tests {
         initialize_database(&path).unwrap();
 
         let conn = open_db(&path).unwrap();
-        let project: String = conn
+        let project: Option<String> = conn
             .query_row(
                 "SELECT project_id FROM conversations WHERE id='c1'",
                 [],
                 |row| row.get(0),
             )
-            .expect("existing conversation backfilled into a project");
-        assert!(!project.is_empty());
+            .expect("existing conversation kept");
+        assert!(
+            project.is_none(),
+            "an old thread starts without a project, not in a fabricated default"
+        );
         let projects: i64 = conn
             .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(projects, 1);
+        assert_eq!(projects, 0, "no Default project is created on upgrade");
 
         // Running the migration again must be a no-op.
         initialize_database(&path).unwrap();
         let again: i64 = conn
             .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(again, 1);
+        assert_eq!(again, 0);
+    }
+
+    #[test]
+    fn removes_the_legacy_default_project_and_keeps_its_threads() {
+        let path = prepared_database("legacy-default-project.sqlite3");
+        initialize_database(&path).expect("schema");
+        {
+            let conn = open_db(&path).expect("open");
+            conn.execute_batch(
+                "INSERT INTO projects(id,name,folder_path,created_at,updated_at)
+                 VALUES('legacy-default','Default','',1.0,1.0);
+                 INSERT INTO projects(id,name,folder_path,created_at,updated_at)
+                 VALUES('real','Work','/tmp/work',2.0,2.0);
+                 INSERT INTO conversations(id,title,created_at,updated_at,project_id)
+                 VALUES('old','Old thread',1.0,1.0,'legacy-default');
+                 INSERT INTO conversations(id,title,created_at,updated_at,project_id)
+                 VALUES('kept','Kept thread',1.0,1.0,'real');",
+            )
+            .expect("fixture");
+        }
+        initialize_database(&path).expect("migrate");
+        let conn = open_db(&path).expect("open");
+        let names: Vec<String> = conn
+            .prepare("SELECT name FROM projects ORDER BY name")
+            .expect("query")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<rusqlite::Result<_>>()
+            .expect("names");
+        assert_eq!(names, vec!["Work".to_string()]);
+        let old: Option<String> = conn
+            .query_row(
+                "SELECT project_id FROM conversations WHERE id='old'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("old thread survives");
+        assert!(old.is_none(), "the old thread is unassigned, not deleted");
+        let kept: Option<String> = conn
+            .query_row(
+                "SELECT project_id FROM conversations WHERE id='kept'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("kept thread");
+        assert_eq!(kept.as_deref(), Some("real"));
+    }
+
+    #[tokio::test]
+    async fn a_fresh_install_has_no_project_and_unassigned_threads_work() {
+        let state = fixture("no-default-project");
+        assert_eq!(active_project_id(&state), "");
+        let projects: i64 = open_db(&state.database_path)
+            .expect("database")
+            .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(projects, 0, "startup must not create a project");
+
+        let created =
+            create_conversation(State(state.clone()), Json(json!({ "title": "Unassigned" }))).await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+
+        let listed = list_conversations(AxumQuery(HashMap::new()), State(state.clone())).await;
+        let body = axum::body::to_bytes(listed.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        let text = String::from_utf8_lossy(&body).to_string();
+        let value: Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(
+            value
+                .as_array()
+                .unwrap_or_else(|| panic!("list: {text}"))
+                .len(),
+            1
+        );
+        assert_eq!(value[0]["title"], "Unassigned");
+        assert_eq!(value[0]["project"], "No project");
+        assert_eq!(value[0]["project_id"], "");
+
+        let listed_projects = list_projects(State(state)).await;
+        let body = axum::body::to_bytes(listed_projects.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        let value: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(value["active"], "");
+        assert_eq!(value["projects"].as_array().expect("projects").len(), 0);
     }
 
     /// A database file plus any copy beside it, cleared before a test runs.
@@ -7872,14 +7978,18 @@ mod tests {
             )
             .expect("row after the upgrade");
         assert_eq!(kept, "Real history");
-        let project: String = conn
+        let project: Option<String> = conn
             .query_row(
                 "SELECT project_id FROM conversations WHERE id='kept'",
                 [],
                 |row| row.get(0),
             )
-            .expect("backfilled into a project");
-        assert!(!project.is_empty());
+            .expect("existing thread survives the upgrade");
+        assert!(project.is_none(), "no project is fabricated on upgrade");
+        let projects: i64 = conn
+            .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
+            .expect("count projects");
+        assert_eq!(projects, 0);
     }
 
     #[test]

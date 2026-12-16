@@ -1,3 +1,7 @@
+## 4.21.9
+
+No default project. Startup and project selection no longer create a folderless `Default` project; projects exist only when the person creates one. On upgrade, a legacy auto-created `Default` project (name `Default`, empty folder) is removed and its threads are kept as unassigned (`No project`) instead of being deleted by the cascade. With no active project, new and unassigned threads are stored with no project, listed under the default view, and the sidebar labels the switcher `No project`. Threads can still be moved into any project, and `project_id: ""` clears a thread's project. Tests cover fresh-install zero projects, unassigned threads, and the legacy migration.
+
 ## 4.21.8
 
 The composer toolbar stays on one line. Context, Media, Transcribe, Meaning, Deep and Skill no longer wrap onto a second row. When the row runs out of room, the keyboard hint drops first and the remaining tools move into a hamburger menu that slides open smoothly with Escape and outside-click close. The layout re-measures on window or composer resize. No release or tag is published.
