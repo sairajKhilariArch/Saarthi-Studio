@@ -4,8 +4,8 @@
 //! router and is not mounted on a network listener until the transport guardrails
 //! in the next implementation step are in place.
 
-use super::{chat, chat_stream, create_conversation, open_db, router_url, AppState};
 use crate::host_auth::HostTokenStore;
+use crate::{chat, chat_stream, create_conversation, open_db, router_url, AppState};
 use axum::{
     body::{to_bytes, Body},
     extract::{DefaultBodyLimit, Path, RawQuery, State},
@@ -36,7 +36,7 @@ const INTERNAL_ERROR_MARKER: &str = "x-sarthi-internal-host-error";
 /// Construct the remote-only router. Step 4 will mount this router on a separately
 /// configured listener; do not merge it into the local UI router.
 #[allow(dead_code)]
-pub(super) fn build_router(state: AppState, token_store: HostTokenStore) -> Router {
+pub(crate) fn build_router(state: AppState, token_store: HostTokenStore) -> Router {
     Router::new()
         .route("/api/host/v1/health", get(host_health))
         .route("/api/host/v1/capabilities", get(host_capabilities))
@@ -54,11 +54,11 @@ pub(super) fn build_router(state: AppState, token_store: HostTokenStore) -> Rout
         // The host bearer wall and body limit still cover every merged route.
         .route(
             "/api/host/v1/projects",
-            get(super::list_projects).post(super::create_project),
+            get(crate::list_projects).post(crate::create_project),
         )
         .route(
             "/api/host/v1/projects/:id/activate",
-            post(super::activate_project),
+            post(crate::activate_project),
         )
         .route("/api/host/v1/skills", get(crate::skills::get_skills))
         .route(
@@ -937,7 +937,7 @@ async fn host_chat_failure(response: Response<Body>) -> Response<Body> {
 /// beside the existing private config, is owner-readable only on Unix, and rejects
 /// symlinks/corrupt contents. Step 4 should call this during opt-in remote startup;
 /// the authenticated health handler also calls it defensively.
-pub(super) fn load_or_create_host_id(config_path: &FsPath) -> io::Result<Uuid> {
+pub(crate) fn load_or_create_host_id(config_path: &FsPath) -> io::Result<Uuid> {
     let path = config_path.with_file_name("host-id");
     let parent = path
         .parent()
@@ -997,7 +997,7 @@ fn validate_and_secure_parent(parent: &FsPath) -> io::Result<()> {
             "desktop host identity parent must be a regular directory",
         ));
     }
-    super::set_private_permissions(parent, true)?;
+    crate::set_private_permissions(parent, true)?;
     Ok(())
 }
 
@@ -1070,7 +1070,7 @@ mod tests {
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!("sarthi-host-api-{}", Uuid::new_v4()));
             fs::create_dir_all(&root).expect("create fixture directory");
-            super::super::set_private_permissions(&root, true).expect("secure fixture directory");
+            crate::set_private_permissions(&root, true).expect("secure fixture directory");
             let config_path = root.join("config.json");
             let database_path = root.join("history.sqlite3");
             let state = AppState {
@@ -1088,7 +1088,7 @@ mod tests {
                     std::collections::HashMap::new(),
                 )),
             };
-            super::super::ensure_setup(&state).expect("initialize fixture config and DB");
+            crate::ensure_setup(&state).expect("initialize fixture config and DB");
             load_or_create_host_id(&state.config_path).expect("initialize host identity");
             let token_store = HostTokenStore::new(root.join("host-auth.json"));
             let token = token_store.create().expect("create test token");
@@ -1461,7 +1461,7 @@ mod tests {
             .expect("conversation ID")
             .to_owned();
         {
-            let conn = super::super::open_db(&fixture.database_path).expect("open fixture DB");
+            let conn = crate::open_db(&fixture.database_path).expect("open fixture DB");
             for index in 1..=3 {
                 conn.execute(
                     "INSERT INTO messages(conversation_id, role, content, created_at) VALUES(?1, 'user', ?2, ?3)",

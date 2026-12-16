@@ -16,7 +16,7 @@ use std::{
 const DEFAULT_PORT: u16 = 8766;
 
 #[derive(Clone, Debug)]
-pub(super) struct RemoteListenerConfig {
+pub(crate) struct RemoteListenerConfig {
     bind_ip: IpAddr,
     port: u16,
     certificate_path: PathBuf,
@@ -25,7 +25,7 @@ pub(super) struct RemoteListenerConfig {
 
 impl RemoteListenerConfig {
     /// Read opt-in listener settings. Missing ENABLED means disabled.
-    pub(super) fn from_env() -> Result<Option<Self>, Box<dyn Error>> {
+    pub(crate) fn from_env() -> Result<Option<Self>, Box<dyn Error>> {
         let enabled = match env::var("FREE_AI_STUDIO_HOST_API_ENABLED") {
             Ok(value) => parse_enabled(&value)?,
             Err(env::VarError::NotPresent) => false,
@@ -77,11 +77,11 @@ impl RemoteListenerConfig {
         }))
     }
 
-    pub(super) fn socket_addr(&self) -> SocketAddr {
+    pub(crate) fn socket_addr(&self) -> SocketAddr {
         SocketAddr::new(self.bind_ip, self.port)
     }
 
-    pub(super) async fn load_tls_config(&self) -> Result<RustlsConfig, Box<dyn Error>> {
+    pub(crate) async fn load_tls_config(&self) -> Result<RustlsConfig, Box<dyn Error>> {
         // Rustls fails startup on malformed PEM, missing certificates, or a key that
         // does not match the certificate. Client-side certificate verification is
         // still required; the server never asks Android to bypass it.

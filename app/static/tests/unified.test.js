@@ -212,7 +212,7 @@ test("the shell restores activity and file tabs only in their workspace", () => 
 });
 
 test("file previews, exports and artifact mutations use real workspace routes", () => {
-  const workspace = readRust("workspace.rs");
+  const workspace = readRust("workbench/workspace.rs");
   assert.match(workspace, /const MAX_PREVIEW_BYTES/);
   assert.match(workspace, /fn preview_file/);
   assert.match(workspace, /async fn preview_artifact/);
@@ -234,7 +234,7 @@ test("file previews, exports and artifact mutations use real workspace routes", 
 });
 
 test("terminal sessions are listed, switchable and never replace old scrollback", () => {
-  const terminal = readRust("terminal.rs");
+  const terminal = readRust("workbench/terminal.rs");
   assert.match(terminal, /\.route\("\/api\/terminal", get\(terminal_list\)\)/);
   assert.match(terminal, /let force_new = input\.get\("new"\)/);
   assert.match(terminal, /let mut rows: Vec<Value> = sessions/);

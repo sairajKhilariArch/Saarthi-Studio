@@ -6,7 +6,7 @@
 //! routes also require a loopback `Host` and, when present, a loopback
 //! `Origin`, which blocks cross-site requests and DNS-rebinding writes.
 
-use super::{home_dir, json_error, AppState};
+use crate::{home_dir, json_error, AppState};
 use axum::{
     body::Body,
     extract::{DefaultBodyLimit, Query, State},
@@ -227,13 +227,13 @@ impl WorkspaceStore {
         };
         if let Some(parent) = self.state_path.parent() {
             let _ = fs::create_dir_all(parent);
-            let _ = super::set_private_permissions(parent, true);
+            let _ = crate::set_private_permissions(parent, true);
         }
         let temp = self.state_path.with_extension("tmp");
         if fs::write(&temp, bytes).is_ok() {
-            let _ = super::set_private_permissions(&temp, false);
+            let _ = crate::set_private_permissions(&temp, false);
             let _ = fs::rename(&temp, &self.state_path);
-            let _ = super::set_private_permissions(&self.state_path, false);
+            let _ = crate::set_private_permissions(&self.state_path, false);
         }
     }
 

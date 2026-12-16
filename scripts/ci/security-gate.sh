@@ -31,7 +31,7 @@ while IFS= read -r path; do
 done <<< "$tracked"
 
 # 2. Private key material in tracked text. A header alone is not a key: the
-#    test fixtures in app/src/privacy.rs quote a fake eight-character body to
+#    test fixtures in app/src/features/privacy.rs quote a fake eight-character body to
 #    prove masking works. A real PEM body is a long base64 line, so require a
 #    header followed by 40+ base64 characters before failing.
 if git grep -I -l -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . >/tmp/saarthi-security-keys.$$ 2>/dev/null; then
@@ -51,7 +51,7 @@ rm -f /tmp/saarthi-security-keys.$$
 # 3. No credential assignment with a live-looking value. The patterns target
 #    provider key shapes, not ordinary settings; findings are redacted.
 if git grep -I -n -E '(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})' -- . \
-  ':!docs/*' ':!*.md' ':!app/src/security.rs' ':!app/static/tests/*' \
+  ':!docs/*' ':!*.md' ':!app/src/features/security.rs' ':!app/static/tests/*' \
   >/tmp/saarthi-security-keys.$$ 2>/dev/null; then
   path="$(head -n1 /tmp/saarthi-security-keys.$$ | cut -d: -f1)"
   rm -f /tmp/saarthi-security-keys.$$

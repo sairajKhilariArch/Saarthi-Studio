@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.13 (2026-12-16):** Rust source tree reorganized into standard module folders: `src/ai/`, `src/routing/`, `src/workbench/`, `src/server/` and `src/features/`, each with `mod.rs`, while `src/main.rs` stays the crate root and re-exports the former module names so existing paths continue to work.
+
 **Revision 4.21.12 (2026-12-16):** Obsolete internal documentation removed: devops, quality, engineering, multi-agent, self-improvement, collab and design folders, and archived audit/phase reports with no live link. Docs linked from README, AGENTS.md, the app, website or release checks stay, including the two archive reports named by release scripts.
 
 **Revision 4.21.11 (2026-12-16):** Back button on secondary pages. Pages opened from Settings (Local AI, Agents, Skills, Plugins, Team notifications, Usage, Manage projects) and other views outside the main rail now get a Back button in their header. It returns to the previous view, or to Settings when there is no history, so no settings link traps the user on a page without a way back.

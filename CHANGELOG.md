@@ -1,3 +1,7 @@
+## 4.21.13
+
+Reorganize the Rust source into a standard module folder layout. The flat `app/src/*.rs` files now live in `src/ai/`, `src/routing/`, `src/workbench/`, `src/server/` and `src/features/`, each with a `mod.rs`. `src/main.rs` declares the five top-level modules and re-exports the existing module names, so crate paths stay the same. Relative `super::` references in moved files and the source paths used by frontend tests and the security gate are updated.
+
 ## 4.21.12
 
 Remove obsolete internal docs. Deleted the old devops, quality, engineering, multi-agent, self-improvement, collab and design folders, plus the archived phase and audit reports that nothing links to. Kept the two archive reports named by release scripts, and kept every doc linked from README, AGENTS.md, the app, website or release checks. Fixed the one remaining link in `docs/TESTING-STRATEGY.md` that pointed to the removed quality folder.

@@ -70,7 +70,7 @@ test("the list and its Discard all are wired to the bulk route", () => {
   assert.match(app, /\$\("recoveredDiscard"\)\.addEventListener/);
   // Deleting a file or folder clears the drafts beneath it.
   assert.match(app, /\/api\/workspace\/drafts\?prefix=\$/);
-  const rust = read("../src/drafts.rs");
+  const rust = read("../src/workbench/drafts.rs");
   assert.match(rust, /get\(list\)\.delete\(clear\)/);
   assert.match(rust, /fn clear_drafts\(db: &FsPath, root: &FsPath, prefix: &str\)/);
   assert.match(rust, /path == key \|\| path\.starts_with\(under\)/);
@@ -98,15 +98,16 @@ test("a rename carries a dirty buffer's draft to its new path", () => {
 });
 
 test("the server stores drafts in the database, not in the workspace", () => {
-  const rust = read("../src/drafts.rs");
+  const rust = read("../src/workbench/drafts.rs");
   assert.match(rust, /CREATE TABLE IF NOT EXISTS editor_drafts/);
   assert.match(rust, /\.route\("\/api\/workspace\/drafts", get\(list\)\.delete\(clear\)\)/);
   assert.match(rust, /get\(read\)\.put\(save\)\.delete\(remove\)/);
   // A deleted folder must not make its draft unreadable.
   assert.match(rust, /fn draft_key\(path: &str\)/);
   assert.match(rust, /Draft paths must stay inside the open folder/);
+  const workspaceMod = read("../src/workbench/mod.rs");
+  assert.match(workspaceMod, /pub mod drafts;/);
   const main = read("../src/main.rs");
-  assert.match(main, /mod drafts;/);
   assert.match(main, /drafts::initialize\(conn\)/);
   assert.match(main, /\.merge\(drafts::router\(\)/);
 });

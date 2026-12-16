@@ -31,13 +31,13 @@ test("the editor asks the index for references and shows each mention", () => {
 });
 
 test("the server scans whole words and the palette offers the command", () => {
-  const rust = read("../src/index.rs");
+  const rust = read("../src/workbench/index.rs");
   assert.match(rust, /\.route\("\/api\/index\/references", get\(find_references\)\)/);
   assert.match(rust, /fn mention_in\(/);
   assert.match(rust, /fn is_name_char\(/);
   const ide = read("ide.js");
   assert.match(ide, /Editor: Find references/);
-  const contract = read("../src/contract.rs");
+  const contract = read("../src/workbench/contract.rs");
   assert.match(contract, /"editor_references"/);
   const extension = fs.readFileSync(
     path.join(__dirname, "..", "..", "..", "vscode-extension", "src", "lib.ts"),

@@ -26,76 +26,32 @@ use std::{
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
-mod agent;
-mod breaker;
-mod browser;
-mod capabilities;
-mod collab;
-mod context;
-mod contract;
-mod cost;
-mod dap;
-mod deepsearch;
-mod devops;
-mod diagnostics;
-mod drafts;
-mod embeddings;
-mod engineering;
-mod events;
-mod extension_run;
-mod extensions;
-mod filelock;
-mod filewatch;
-mod format;
-mod git;
+mod ai;
+mod features;
+mod routing;
+mod server;
+mod workbench;
+
+pub(crate) use ai::{
+    agent, breaker, capabilities, context, cost, embeddings, local, memory, model_scope,
+    multi_agent, openai, providers, skills, thinking, trace,
+};
+pub(crate) use features::{
+    collab, deepsearch, devops, engineering, extension_run, extensions, improve, integrations,
+    marketplace, mcp, mcp_oauth, performance, permissions, plugins, privacy, quality, security,
+    workflow,
+};
+pub(crate) use routing::{health, router, router_console, router_env, router_registry};
 #[cfg(feature = "gui")]
-mod gui;
-mod health;
-mod host_api;
-mod host_auth;
-mod host_security;
-mod host_transport;
-mod improve;
-mod index;
-mod installer;
-mod integrations;
-mod intel;
-mod keychain;
-mod knowledge;
-mod local;
-mod lsp;
-mod marketplace;
-mod mcp;
-mod mcp_oauth;
-mod media;
-mod memory;
-mod model_scope;
-mod multi_agent;
-mod openai;
-mod oplog;
-mod performance;
-mod permissions;
-mod platform;
-mod plugins;
-mod privacy;
-mod providers;
-mod quality;
-mod router;
-mod router_console;
-mod router_env;
-mod router_registry;
-mod runner;
-mod schema;
-mod security;
-mod skills;
-mod terminal;
-mod thinking;
-mod trace;
-mod uninstall;
-mod update;
-mod watch;
-mod workflow;
-mod workspace;
+pub(crate) use server::gui;
+pub(crate) use server::{
+    diagnostics, events, host_api, host_auth, host_security, host_transport, installer, keychain,
+    oplog, platform, schema, uninstall, update,
+};
+pub(crate) use workbench::{
+    browser, contract, dap, drafts, filelock, filewatch, format, git, index, intel, knowledge, lsp,
+    media, runner, terminal, watch, workspace,
+};
 
 const APP_NAME: &str = "Sarthi Studio";
 /// The most agent runs that may work in one workspace together. Enforced by the

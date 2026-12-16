@@ -12,7 +12,7 @@
 //! recovery that silently drops the least recently typed buffer is better than
 //! an editor that stops working because recovery filled the disk.
 
-use super::{json_error, open_db, AppState};
+use crate::{json_error, open_db, AppState};
 use axum::{
     extract::{Query, State},
     http::StatusCode,

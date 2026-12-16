@@ -59,7 +59,7 @@ test("an imported skill offers Update from Git, which clones its recorded origin
 });
 
 test("the server records and refreshes a Git origin", () => {
-  const rust = read("../src/skills.rs");
+  const rust = read("../src/ai/skills.rs");
   assert.match(rust, /\.route\("\/api\/skills\/:id\/refresh", post\(refresh_skill\)\)/);
   assert.match(rust, /fn refresh_clone\(/);
   assert.match(rust, /The repository now names this skill/);
@@ -70,7 +70,7 @@ test("the server records and refreshes a Git origin", () => {
 });
 
 test("the server route is registered and the clone is bounded", () => {
-  const rust = read("../src/skills.rs");
+  const rust = read("../src/ai/skills.rs");
   assert.match(rust, /\.route\("\/api\/skills\/import", post\(import_skill\)\)/);
   assert.match(rust, /fn import_clone\(root: &FsPath, source: &str, git_ref: Option<&str>\)/);
   assert.match(rust, /Use an https:\/\/ URL; plain http is refused\./);

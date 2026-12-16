@@ -39,9 +39,9 @@ test("the editor asks the index for one file and jumps to the symbol", () => {
 test("the palette and the server expose the outline", () => {
   const ide = read("ide.js");
   assert.match(ide, /Editor: Go to symbol in file/);
-  const rust = read("../src/index.rs");
+  const rust = read("../src/workbench/index.rs");
   assert.match(rust, /\.route\("\/api\/index\/symbols", get\(file_symbols\)\)/);
-  const contract = read("../src/contract.rs");
+  const contract = read("../src/workbench/contract.rs");
   assert.match(contract, /"editor_symbols"/);
   const extension = fs.readFileSync(
     path.join(__dirname, "..", "..", "..", "vscode-extension", "src", "lib.ts"),

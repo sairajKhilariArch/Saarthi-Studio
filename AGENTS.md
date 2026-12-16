@@ -21,8 +21,10 @@ Domain concepts and architecture decisions live in `docs/ARCHITECTURE.md`, `docs
 
 ## Layout
 
-- `app/` — the Rust server + desktop binary (`src/main.rs` routes, `src/router.rs`
-  provider lifecycle, `src/workspace.rs` files/projects, `static/` the entire UI:
+- `app/` — the Rust server + desktop binary (`src/main.rs` routes, grouped
+  modules under `src/ai/`, `src/routing/`, `src/workbench/`, `src/server/` and
+  `src/features/`; `src/routing/router.rs` provider lifecycle,
+  `src/workbench/workspace.rs` files/projects, `static/` the entire UI:
   `index.html`, `app.js`, `styles.css`).
 - `vscode-extension/` — TypeScript extension; standalone Node server lives in
   `src/lib.ts` and only implements a subset of the app's routes.

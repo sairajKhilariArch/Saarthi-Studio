@@ -26,7 +26,7 @@ const DEFAULT_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_MAX_IN_FLIGHT: usize = 8;
 
 #[derive(Clone)]
-pub(super) struct HostApiSecurity {
+pub(crate) struct HostApiSecurity {
     window: Arc<Mutex<RateWindow>>,
     requests_per_window: usize,
     window_size: Duration,
@@ -97,7 +97,7 @@ impl HostApiSecurity {
 
 /// Add process-wide request limiting, bounded concurrency, and security headers.
 /// This must wrap the authenticated host router before it is served over TLS.
-pub(super) fn harden_router(router: Router) -> Router {
+pub(crate) fn harden_router(router: Router) -> Router {
     harden_router_with(router, HostApiSecurity::default())
 }
 
@@ -196,7 +196,7 @@ mod tests {
             let root =
                 std::env::temp_dir().join(format!("sarthi-host-security-{}", Uuid::new_v4()));
             fs::create_dir_all(&root).expect("create fixture directory");
-            super::super::set_private_permissions(&root, true).expect("secure fixture directory");
+            crate::set_private_permissions(&root, true).expect("secure fixture directory");
             let config_path = root.join("config.json");
             let database_path = root.join("history.sqlite3");
             let state = AppState {
@@ -214,7 +214,7 @@ mod tests {
                     std::collections::HashMap::new(),
                 )),
             };
-            super::super::ensure_setup(&state).expect("initialize fixture config and database");
+            crate::ensure_setup(&state).expect("initialize fixture config and database");
             let token_store = HostTokenStore::new(root.join("host-auth.json"));
             let token = token_store.create().expect("create test token");
             let base = host_api::build_router(state, token_store);
