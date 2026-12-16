@@ -90,17 +90,124 @@ pub(crate) fn compose_dir() -> Option<PathBuf> {
         .find(|candidate| has_compose_file(candidate))
 }
 
-/// Router port as recorded by the installer (default 3001).
+/// Default port of the installed FreeLLMAPI desktop app.
+const FREELLMAPI_DESKTOP_PORT: u16 = 31415;
+
+/// Directories where the FreeLLMAPI desktop app keeps its config and database.
+/// The Windows Store build redirects its roaming data into the package cache.
+fn desktop_app_dir() -> Option<PathBuf> {
+    if let Some(override_dir) = std::env::var_os("FREE_AI_STUDIO_DESKTOP_APP_DIR") {
+        let dir = PathBuf::from(override_dir);
+        return (dir.join("config.json").is_file() || dir.join("freeapi.db").is_file()).then_some(dir);
+    }
+    let mut candidates = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        candidates.push(PathBuf::from(appdata).join("FreeLLMAPI"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let packages = PathBuf::from(local).join("Packages");
+        if let Ok(entries) = fs::read_dir(&packages) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.contains("freellmapi") {
+                    candidates.push(
+                        entry
+                            .path()
+                            .join("LocalCache")
+                            .join("Roaming")
+                            .join("FreeLLMAPI"),
+                    );
+                }
+            }
+        }
+    }
+    let home = home_dir();
+    candidates.push(home.join(".config").join("FreeLLMAPI"));
+    candidates.push(
+        home.join("Library")
+            .join("Application Support")
+            .join("FreeLLMAPI"),
+    );
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("config.json").is_file() || dir.join("freeapi.db").is_file())
+}
+
+/// The port the desktop app listens on, from its own config file.
+fn read_desktop_port(dir: &FsPath) -> u16 {
+    fs::read(dir.join("config.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|config| config.get("port").and_then(Value::as_u64))
+        .filter(|port| *port > 0 && *port <= u16::MAX as u64)
+        .map(|port| port as u16)
+        .unwrap_or(FREELLMAPI_DESKTOP_PORT)
+}
+
+pub(crate) fn desktop_app_port() -> Option<u16> {
+    desktop_app_dir().map(|dir| read_desktop_port(&dir))
+}
+
+/// Whether the FreeLLMAPI desktop app is installed for this user.
+pub(crate) fn freellmapi_desktop_installed() -> bool {
+    desktop_app_dir().is_some()
+}
+
+/// The desktop app's own database stores the unified API key clients send.
+fn read_unified_api_key(db_path: &FsPath) -> Option<String> {
+    if !db_path.is_file() {
+        return None;
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(Duration::from_millis(500));
+    let value: String = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'unified_api_key'",
+            [],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let key = value.trim();
+    (!key.is_empty()).then(|| key.to_string())
+}
+
+/// The key the installed desktop app expects on its OpenAI-compatible API.
+pub(crate) fn desktop_api_key() -> Option<String> {
+    let dir = desktop_app_dir()?;
+    read_unified_api_key(&dir.join("freeapi.db"))
+}
+
+/// The desktop app is not a Docker deployment: when no compose project exists
+/// and the desktop app is installed, the desktop port is the local router.
+fn desktop_mode() -> bool {
+    compose_dir().is_none() && freellmapi_desktop_installed()
+}
+
+/// Router port: an explicit override or installer record first, then the
+/// desktop app when no compose project exists, else 3001.
 pub(crate) fn router_port() -> u16 {
-    std::env::var("FREE_AI_STUDIO_ROUTER_PORT")
+    if let Some(port) = std::env::var("FREE_AI_STUDIO_ROUTER_PORT")
         .ok()
         .and_then(|value| value.parse().ok())
-        .or_else(|| {
-            fs::read_to_string(home_dir().join(INSTALLER_PORT_FILE))
-                .ok()
-                .and_then(|value| value.trim().parse().ok())
-        })
-        .unwrap_or(3001)
+    {
+        return port;
+    }
+    if let Some(port) = fs::read_to_string(home_dir().join(INSTALLER_PORT_FILE))
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+    {
+        return port;
+    }
+    if compose_dir().is_none() {
+        if let Some(port) = desktop_app_port() {
+            return port;
+        }
+    }
+    3001
 }
 
 pub(crate) fn freellmapi_image() -> &'static str {
@@ -343,15 +450,26 @@ pub(crate) async fn status() -> Status {
     let port = router_port();
     let reachable_now = reachable(port).await;
     let dir = compose_dir();
+    let desktop = desktop_mode();
     // A container Studio installed has no compose project, so the container is
-    // what "up" means there.
-    let running = dir
-        .as_ref()
-        .map(|dir| compose_running(dir))
-        .unwrap_or_else(freellmapi_container_running);
+    // what "up" means there. The desktop app owns its own lifecycle; it is up
+    // only when its API answers.
+    let running = if desktop {
+        reachable_now
+    } else {
+        dir.as_ref()
+            .map(|dir| compose_running(dir))
+            .unwrap_or_else(freellmapi_container_running)
+    };
     let owned = load_ownership().owned_by_app;
     let message = if reachable_now {
-        "Router is responding.".to_string()
+        if desktop {
+            "FreeLLMAPI desktop app is responding.".to_string()
+        } else {
+            "Router is responding.".to_string()
+        }
+    } else if desktop {
+        "FreeLLMAPI desktop app is installed but not answering. Open FreeLLMAPI from the Start menu, then try again. Studio does not start or stop the desktop app.".to_string()
     } else if running {
         "Router containers are up but the API is not answering yet.".to_string()
     } else if let Some(dir) = &dir {
@@ -387,6 +505,10 @@ pub(crate) async fn ensure_started() -> Status {
         }
         return status().await;
     }
+    // The desktop app is opened by the user; Studio does not start it.
+    if desktop_mode() {
+        return status().await;
+    }
     // Nothing installed means nothing to start, and no noise in the boot log.
     if compose_dir().is_none() && !freellmapi_container_exists() {
         return status().await;
@@ -420,12 +542,24 @@ pub(crate) async fn manual_start() -> Result<Status, String> {
         // user started themselves.
         return Ok(status().await);
     }
+    if desktop_mode() {
+        return Err(
+            "FreeLLMAPI is the installed desktop app. Open FreeLLMAPI from the Start menu; Studio does not start or stop it."
+                .to_string(),
+        );
+    }
     bring_up().await?;
     save_ownership(&Ownership { owned_by_app: true });
     Ok(status().await)
 }
 
 pub(crate) async fn manual_stop() -> Result<Status, String> {
+    if desktop_mode() {
+        return Err(
+            "FreeLLMAPI is the desktop app, not a router Studio started, so Studio left it running. Close FreeLLMAPI yourself."
+                .to_string(),
+        );
+    }
     bring_down().await?;
     save_ownership(&Ownership {
         owned_by_app: false,
@@ -714,5 +848,55 @@ pub(crate) fn run_omniroute_cli(args: &[String]) -> Result<(), Box<dyn std::erro
             println!("{}", omniroute_status().await.to_json());
             Ok(())
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "sarthi-router-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn desktop_port_comes_from_its_config_and_falls_back() {
+        let dir = temp_dir("port");
+        fs::write(dir.join("config.json"), br#"{"port":31415}"#).unwrap();
+        assert_eq!(read_desktop_port(&dir), 31415);
+        fs::write(dir.join("config.json"), br#"{"port":41234}"#).unwrap();
+        assert_eq!(read_desktop_port(&dir), 41234);
+        fs::write(dir.join("config.json"), b"{broken").unwrap();
+        assert_eq!(read_desktop_port(&dir), FREELLMAPI_DESKTOP_PORT);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_key_is_read_from_the_app_database() {
+        let dir = temp_dir("db");
+        let db = dir.join("freeapi.db");
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n                 INSERT INTO settings (key, value) VALUES ('unified_api_key', 'desktop-test-key');",
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            read_unified_api_key(&db).as_deref(),
+            Some("desktop-test-key")
+        );
+        assert!(read_unified_api_key(&dir.join("missing.db")).is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

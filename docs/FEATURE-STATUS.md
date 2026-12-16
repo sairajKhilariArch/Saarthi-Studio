@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.16 (2026-12-16):** FreeLLMAPI desktop app detection. Studio reads the desktop app's config and database (Windows Store package data, APPDATA or per-user config), uses its port, counts it as installed and healthy, and adopts its unified API key when the router settings are still at their defaults. Studio does not start or stop the desktop app.
+
 **Revision 4.21.15 (2026-12-16):** Terminal cursor, colors and appearance settings. The ANSI screen renders 16-color, 256-color and truecolor SGR values plus text attributes, and draws a visible cursor with block, bar, underline or outline shape and optional blinking. Settings → Terminal exposes color schemes, font family/size, line height, cursor settings, background/text/cursor colors and all 16 ANSI palette colors, saved in localStorage and applied live.
 
 **Revision 4.21.14 (2026-12-16):** Definition test paths updated to the new Rust module folders after the source reorganization.

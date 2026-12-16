@@ -1,3 +1,7 @@
+## 4.21.16
+
+FreeLLMAPI desktop app detection. Studio now finds the installed FreeLLMAPI desktop app (Windows Store/MSIX and standard per-user data folders), reads its configured port (default 31415), and treats it as the local router when no Docker Compose project exists. Studio reports the desktop app as installed and healthy, never tries to start or stop it, and points the default router settings at its port with the desktop app's unified API key when the user has not configured a custom router or key. This also fixes the launch log saying FreeLLMAPI was not installed while the desktop app was running.
+
 ## 4.21.15
 
 Terminal cursor, ANSI colors and appearance settings. The terminal screen now keeps per-cell SGR styles and renders all 16 ANSI colors, 256-color and truecolor values, bold, dim, italic, underline, inverse and strikethrough. A visible cursor is drawn in the terminal grid, with block, bar, underline and outline shapes plus blinking. Settings → Terminal adds color schemes (Sarthi Dark, Midnight, Solarized Dark, Dracula, Gruvbox Dark, Light or custom), font family/size, line height, cursor shape/blink, background, text, cursor color and all 16 ANSI palette colors. Preferences are saved in localStorage and applied immediately; terminal sizing follows the chosen font size and line height.

@@ -1317,6 +1317,46 @@ fn validate_config(mut cfg: Config) -> Result<Config, String> {
     Ok(cfg)
 }
 
+/// Point the default router settings at the installed FreeLLMAPI desktop app.
+/// A custom router URL, a named provider or an existing API key is left alone.
+fn adopt_desktop_router(state: &AppState) {
+    if crate::router::compose_dir().is_some() {
+        return;
+    }
+    let Some(port) = crate::router::desktop_app_port() else {
+        return;
+    };
+    let mut cfg = load_config(state);
+    let active = cfg.active_provider.trim();
+    if !active.is_empty() && active != providers::LEGACY_ID {
+        return;
+    }
+    let current = cfg.base_url.trim().trim_end_matches('/').to_string();
+    let default_router = current.is_empty()
+        || current.eq_ignore_ascii_case("http://localhost:3001/v1")
+        || current.eq_ignore_ascii_case("http://127.0.0.1:3001/v1");
+    let desired = format!("http://127.0.0.1:{port}/v1");
+    let mut changed = false;
+    if default_router && !current.eq_ignore_ascii_case(&desired) {
+        cfg.base_url = desired;
+        changed = true;
+    }
+    if cfg.api_key.trim().is_empty() {
+        if let Some(key) = crate::router::desktop_api_key() {
+            cfg.api_key = key;
+            changed = true;
+        }
+    }
+    if changed && save_config_file(&state.config_path, &cfg).is_ok() {
+        oplog::record(
+            "info",
+            "router",
+            "desktop-adopted",
+            format!("Using the FreeLLMAPI desktop app on port {port}"),
+        );
+    }
+}
+
 /// When the only thing wrong is that a self-hosted gateway is not running,
 /// say exactly how to start it instead of a bare "could not reach" line.
 pub(crate) fn reach_error(base_url: &str, detail: String) -> String {
@@ -1324,8 +1364,17 @@ pub(crate) fn reach_error(base_url: &str, detail: String) -> String {
     let mut message = format!("{prefix}{base_url}: {detail}");
     if base_url.contains("localhost:20128") {
         message += "\n\nOmniRoute (port 20128) is not running. Start it in the Integrations view, or install it once from the Router panel in Studio.";
-    } else if base_url.contains("localhost:3001") {
-        message += "\n\nFreeLLMAPI (port 3001) is not running. Start the Docker Compose router (`cd ~/freellmapi && sudo docker compose up -d`), then try again.";
+    } else if crate::router::freellmapi_desktop_installed()
+        && crate::router::compose_dir().is_none()
+        && crate::router::desktop_app_port().map_or(false, |port| {
+            base_url.contains(&format!("localhost:{port}"))
+                || base_url.contains(&format!("127.0.0.1:{port}"))
+        })
+    {
+        let port = crate::router::desktop_app_port().unwrap_or(31415);
+        message += &format!("\n\nFreeLLMAPI desktop app is not answering on port {port}. Open FreeLLMAPI from the Start menu, then try again.");
+    } else if base_url.contains("localhost:3001") || base_url.contains("127.0.0.1:3001") {
+        message += "\n\nFreeLLMAPI (port 3001) is not running. Open the FreeLLMAPI desktop app, or start the Docker Compose router (`cd ~/freellmapi && sudo docker compose up -d`), then try again.";
     }
     message
 }
@@ -5671,6 +5720,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             return Err(error);
         }
     };
+    adopt_desktop_router(&state);
     // Header values in an older `mcp.json` are moved to the OS credential
     // store now, so a boot never leaves a bearer token in plaintext when the
     // user has not opened the MCP panel since upgrading.

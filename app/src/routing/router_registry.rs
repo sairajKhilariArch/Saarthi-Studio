@@ -344,10 +344,11 @@ pub(crate) async fn views(state: &AppState) -> Vec<RouterView> {
             "freellmapi" => {
                 let endpoint = format!("http://127.0.0.1:{}", router_status.port);
                 Probe {
-                    // Either deployment counts: the user's compose project, or the
-                    // container Studio installed for them.
+                    // Any deployment counts: the user's compose project, the
+                    // container Studio installed, or the desktop app.
                     installed: router_status.compose_dir.is_some()
-                        || crate::router::freellmapi_container_exists(),
+                        || crate::router::freellmapi_container_exists()
+                        || crate::router::freellmapi_desktop_installed(),
                     reachable: router_status.reachable,
                     running: router_status.running,
                     owned_by_app: router_status.owned_by_app,
