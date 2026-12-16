@@ -1067,6 +1067,55 @@ code {
 }
 
 /* Docs index -------------------------------------------------------------- */
+.docs-hub {
+  border-top: 1px solid var(--border-strong);
+}
+
+.docs-hub-group {
+  display: grid;
+  grid-template-columns: minmax(10rem, 0.32fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 4vw, 4rem);
+  padding: clamp(2rem, 4vw, 3.25rem) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.docs-hub-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+
+.docs-hub-meta {
+  margin: 0;
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.docs-hub-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.65rem, 2.4vw, 2.2rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.docs-hub-group .doc-index {
+  border-top: 0;
+}
+
+.docs-hub-group .doc-row:last-child {
+  border-bottom: 0;
+}
+
+.docs-hub-note {
+  margin-top: clamp(2rem, 4vw, 3rem);
+}
+
 .doc-index {
   border-top: 1px solid var(--border-strong);
 }
@@ -1478,6 +1527,16 @@ code {
 
   .platform-table tbody td[data-label='Details']::before {
     content: '';
+  }
+
+  .docs-hub-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    padding: 1.75rem 0;
+  }
+
+  .docs-hub-title {
+    font-size: 1.55rem;
   }
 
   .doc-row {

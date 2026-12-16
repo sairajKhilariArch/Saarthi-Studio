@@ -1,7 +1,6 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import PageHero from '../../components/PageHero.astro';
-import Card from '../../components/Card.astro';
 import Icon from '../../components/Icon.astro';
 import { DOCS_NAV } from '../../lib/docs';
 import { SITE } from '../../lib/site';
@@ -15,6 +14,9 @@ const icons = {
   'Workspace & IDE': 'terminal',
   'Skills & MCP': 'plug',
   'Privacy & security': 'shield',
+  Configuration: 'cpu',
+  'API reference': 'code',
+  'Developer guide': 'book',
 } as const;
 ---
 
@@ -29,34 +31,48 @@ const icons = {
     breadcrumb={[{ label: 'Docs' }]}
   />
 
-  <section class="section">
+  <section class="section docs-hub-section">
     <div class="container">
-      {
-        DOCS_NAV.map((group) => (
-          <div>
-            <h2 class="docs-hub-label">{group.title}</h2>
-            <div class="docs-hub-grid">
-              {group.items.map((item) => (
-                <Card href={withBase(item.href)} class="docs-hub-card">
-                  <h3>
-                    <Icon name={icons[item.label as keyof typeof icons] ?? 'book'} size={18} />
-                    {item.label}
-                  </h3>
-                  <p>{item.summary}</p>
-                </Card>
-              ))}
+      <div class="docs-hub">
+        {
+          DOCS_NAV.map((group, groupIndex) => (
+            <div class="docs-hub-group">
+              <div class="docs-hub-head">
+                <p class="docs-hub-meta">
+                  {String(groupIndex + 1).padStart(2, '0')} / {group.items.length} pages
+                </p>
+                <h2 class="docs-hub-title">{group.title}</h2>
+              </div>
+              <div class="doc-index" data-reveal-group>
+                {group.items.map((item, index) => (
+                  <a class="doc-row" href={withBase(item.href)} data-reveal>
+                    <span class="doc-num">{String(index + 1).padStart(2, '0')}</span>
+                    <span class="doc-icon">
+                      <Icon
+                        name={icons[item.label as keyof typeof icons] ?? 'book'}
+                        size={18}
+                      />
+                    </span>
+                    <span class="doc-copy">
+                      <strong>{item.label}</strong>
+                      <span>{item.summary}</span>
+                    </span>
+                    <Icon name="arrow-right" size={17} />
+                  </a>
+                ))}
+              </div>
             </div>
-          </div>
-        ))
-      }
+          ))
+        }
+      </div>
 
-      <div class="note-card">
+      <div class="note-card docs-hub-note">
         <Icon name="book" size={18} />
         <div>
-          <strong>Deeper references live in the repository:</strong> the
-          <a href={SITE.readme} target="_blank" rel="noopener noreferrer">README</a>,
-          <a href={SITE.architecture} target="_blank" rel="noopener noreferrer">architecture</a>, and
-          <a href={SITE.featureStatus} target="_blank" rel="noopener noreferrer">feature-status report</a>
+          <strong>Deeper references live in the repository:</strong>{' '}
+          the <a href={SITE.readme} target="_blank" rel="noopener noreferrer">README</a>,{' '}
+          <a href={SITE.architecture} target="_blank" rel="noopener noreferrer">architecture</a>, and{' '}
+          <a href={SITE.featureStatus} target="_blank" rel="noopener noreferrer">feature-status report</a>{' '}
           are the source of truth these pages are written from.
         </div>
       </div>

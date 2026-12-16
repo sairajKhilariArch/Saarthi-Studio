@@ -164,21 +164,21 @@ const platforms = [
       <div class="note-card">
         <Icon name="shield" size={18} />
         <div>
-          <strong>Verify before you install.</strong> When the release attaches
-          <code>SHA256SUMS.txt</code>, run
-          <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS) or
-          <code>Get-FileHash</code> (PowerShell) and compare. Builds are
-          produced by the public release workflow; desktop installers are
-          not yet code-signed, so your OS may warn on first launch — the
+          <strong>Verify before you install.</strong>{' '}When the release attaches{' '}
+          <code>SHA256SUMS.txt</code>, run{' '}
+          <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS) or{' '}
+          <code>Get-FileHash</code> (PowerShell) and compare. Builds are{' '}
+          produced by the public release workflow; desktop installers are{' '}
+          not yet code-signed, so your OS may warn on first launch — the{' '}
           platform pages explain exactly what to expect.
         </div>
       </div>
 
       <p class="section-footnote">
-        Prefer to build from source? The repository's
-        <a href={SITE.readme} target="_blank" rel="noopener noreferrer">README</a>
-        documents the one-command installer, and
-        <a href={withBase('/docs/getting-started/')}>Getting started</a>
+        Prefer to build from source? The repository's{' '}
+        <a href={SITE.readme} target="_blank" rel="noopener noreferrer">README</a>{' '}
+        documents the one-command installer, and{' '}
+        <a href={withBase('/docs/getting-started/')}>Getting started</a>{' '}
         walks through first-run setup on every platform.
       </p>
     </div>

@@ -1,5 +1,13 @@
 # Website changelog
 
+## 0.6.3
+
+### Fixed
+
+- Rebuilt the Docs hub with the editorial group-and-row layout so every group
+  and document row has a clear grid, spacing, and hover state.
+- Fixed missing spaces around inline links in the Docs hub footer note.
+
 ## 0.6.2
 
 ### Changed
