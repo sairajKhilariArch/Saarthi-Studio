@@ -1,5 +1,23 @@
 # Website changelog
 
+## 0.6.0
+
+### Changed
+
+- Rebuilt the home page with an editorial workbench layout: serif display
+  headings, system body text, monospace labels, sharp rules, one orange accent,
+  and no glass cards, purple gradients, fake metrics, testimonials, or repeated
+  icon-card rows.
+- Added Anime.js for the hero entrance, scroll reveals, capability ledger, and
+  run-loop line. Added Three.js for a lightweight local run-loop scene behind
+  the real shell screenshot. Both respect `prefers-reduced-motion` and keep
+  content visible without JavaScript.
+- Replaced the home platform cards with a manifest-driven platform table and a
+  linked release file list. Fixed Linux download pages so missing formats such
+  as AppImage are not shown as blank rows or dead install steps.
+- Refreshed shared header, buttons, cards, page heroes, and footer styles for
+  the new visual language.
+
 ## 0.5.2
 
 ### Fixed

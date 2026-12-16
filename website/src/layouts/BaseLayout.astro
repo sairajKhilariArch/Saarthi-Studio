@@ -2,7 +2,9 @@
 import Seo from '../components/Seo.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import SiteMotion from '../components/SiteMotion.astro';
 import '../styles/global.css';
+import '../styles/refresh.css';
 
 interface Props {
   title: string;
@@ -34,6 +36,18 @@ const themeAttr = 'dark';
         } catch {
           // Storage can be unavailable; the dark default still applies.
         }
+        try {
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            document.documentElement.classList.add('motion');
+            window.setTimeout(() => {
+              if (document.documentElement.dataset.motion !== 'ready') {
+                document.documentElement.classList.remove('motion');
+              }
+            }, 3000);
+          }
+        } catch {
+          // Without script access the page stays fully visible.
+        }
       })();
     </script>
     <Seo
@@ -50,5 +64,6 @@ const themeAttr = 'dark';
       <slot />
     </main>
     <SiteFooter />
+    <SiteMotion />
   </body>
 </html>

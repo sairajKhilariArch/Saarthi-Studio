@@ -21,12 +21,12 @@ const others = [
 
 <BaseLayout
   title="Download for Linux — Sarthi Studio"
-  description="Sarthi Studio for Linux x86_64: Debian package, AppImage, and portable tarball, with install steps and checksum verification."
+  description="Sarthi Studio for Linux x86_64: available Linux builds from the latest release, with install steps and checksum verification."
 >
   <PageHero
     eyebrow="Downloads · Linux"
     title="Sarthi Studio for Linux"
-    description="Three formats, one app. The native window uses WebKitGTK; if you prefer a browser tab or a headless server, the same binary does both."
+    description="Use the Linux formats attached to the latest release. The native window uses WebKitGTK; if you prefer a browser tab or a headless server, the same binary does both."
     breadcrumb={[{ label: 'Downloads', href: withBase('/download/') }, { label: 'Linux' }]}
   />
 
@@ -44,7 +44,7 @@ const others = [
 
       <div class="asset-list">
         {
-          assets.map(({ asset, note }) => (
+          assets.filter(({ asset }) => asset.name).map(({ asset, note }) => (
             <div class="asset-row">
               <div class="asset-info">
                 <span class="asset-name">{asset.name}</span>
@@ -60,32 +60,53 @@ const others = [
         }
       </div>
 
-      <h2 class="docs-hub-label">Install</h2>
-      <ol class="install-steps">
-        <li>
-          <h3>Debian / Ubuntu (.deb)</h3>
-          <p>
-            <code>sudo dpkg -i {ASSETS.linuxDeb.name}</code>,
-            then launch <strong>Sarthi Studio</strong> from your applications menu or run
-            <code>{EXECUTABLE_NAME}</code>.
-          </p>
-        </li>
-        <li>
-          <h3>AppImage</h3>
-          <p>
-            <code>chmod +x {ASSETS.linuxAppImage.name}</code>
-            and run it. Nothing else is installed; delete the file to remove the app.
-          </p>
-        </li>
-        <li>
-          <h3>Portable tarball</h3>
-          <p>
-            Extract, verify the checksum, and run <code>./{EXECUTABLE_NAME}</code>.
-            Add <code>--browser</code> to open the UI in your default browser, or
-            <code>--no-gui</code> to serve it headless.
-          </p>
-        </li>
-      </ol>
+      {!assets.some(({ asset }) => asset.name) && (
+        <div class="note-card">
+          <Icon name="terminal" size={18} />
+          <div>
+            <strong>No Linux build is attached to {LATEST_RELEASE.tag}.</strong>{' '}
+            The <a href={LATEST_RELEASE.url} target="_blank" rel="noopener noreferrer">release page</a>{' '}
+            lists what this release did publish.
+          </div>
+        </div>
+      )}
+
+      {assets.some(({ asset }) => asset.name) && (
+        <>
+          <h2 class="docs-hub-label">Install</h2>
+          <ol class="install-steps">
+            {ASSETS.linuxDeb.name && (
+              <li>
+                <h3>Debian / Ubuntu (.deb)</h3>
+                <p>
+                  <code>sudo dpkg -i {ASSETS.linuxDeb.name}</code>,
+                  then launch <strong>Sarthi Studio</strong> from your applications menu or run
+                  <code>{EXECUTABLE_NAME}</code>.
+                </p>
+              </li>
+            )}
+            {ASSETS.linuxAppImage.name && (
+              <li>
+                <h3>AppImage</h3>
+                <p>
+                  <code>chmod +x {ASSETS.linuxAppImage.name}</code>
+                  and run it. Nothing else is installed; delete the file to remove the app.
+                </p>
+              </li>
+            )}
+            {ASSETS.linuxTar.name && (
+              <li>
+                <h3>Portable tarball</h3>
+                <p>
+                  Extract, verify the checksum, and run <code>./{EXECUTABLE_NAME}</code>.
+                  Add <code>--browser</code> to open the UI in your default browser, or
+                  <code>--no-gui</code> to serve it headless.
+                </p>
+              </li>
+            )}
+          </ol>
+        </>
+      )}
 
       <div class="note-card">
         <Icon name="cpu" size={18} />

@@ -26,10 +26,10 @@ import { EXECUTABLE_NAME } from '../../../lib/releases';
   </p>
   <h3>How do I verify a download?</h3>
   <p>
-    Every release ships <code>SHA256SUMS.txt</code>. Compare with
+    When a release attaches <code>SHA256SUMS.txt</code>, compare with
     <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS) or
     <code>Get-FileHash</code> (PowerShell). The per-platform download pages
-    show the exact commands.
+    show the exact commands and note when no checksum is attached.
   </p>
 
   <h2>Privacy and security</h2>

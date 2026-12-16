@@ -4,9 +4,10 @@ The official static website. It is isolated from the desktop application: the
 Rust server, its static UI, and its build workflow are not modified by website
 work.
 
-The audit and milestone plan is in [`PLAN.md`](./PLAN.md). Milestone 2 provides
-the Astro foundation, design tokens, responsive shell, home page, 404 page, and
-the Pages deployment workflow.
+The audit and milestone plan is in [`PLAN.md`](./PLAN.md). The site started from
+the Milestone 2 Astro foundation. Website 0.6.0 adds the editorial home page
+refresh with Anime.js scroll and hero motion and a Three.js run-loop scene,
+while keeping real screenshots, honest limits, and manifest-driven downloads.
 
 ## Local development
 
@@ -60,6 +61,12 @@ custom domain is added, set `SITE_BASE=/` and add the domain in Pages settings.
   API with a token.
 - Keep the canonical brand colours: orange `#FF7A1A`, black `#111111`, white
   `#FFFFFF`. There is no purple in the brand assets.
+- Home-page motion uses `animejs`; the 3D loop behind the hero uses `three`.
+  Both run as small browser islands. Content stays visible without JavaScript,
+  and `prefers-reduced-motion` disables motion and animation loops.
+- Keep the editorial style: serif display headings, system body text,
+  monospace labels, sharp borders, and one orange accent. Do not add purple
+gradients, glass cards, fake metrics, testimonials, or icon-card templates.
 
 ## Version and commits
 

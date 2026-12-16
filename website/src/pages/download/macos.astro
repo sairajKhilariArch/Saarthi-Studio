@@ -106,8 +106,9 @@ const others = [
         <Icon name="shield" size={18} />
         <div>
           <strong>Unsigned, not notarized.</strong> Only download from the
-          official release page, and verify the SHA-256 against
-          <code>SHA256SUMS.txt</code> (<code>shasum -a 256 -c SHA256SUMS.txt</code>)
+          official release page. When the release attaches
+          <code>SHA256SUMS.txt</code>, verify it with
+          <code>shasum -a 256 -c SHA256SUMS.txt</code>
           before opening. Signing and notarization are on the roadmap.
         </div>
       </div>

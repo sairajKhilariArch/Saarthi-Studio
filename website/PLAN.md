@@ -1,6 +1,10 @@
 # Sarthi Studio official website — audit and implementation plan
 
-**Status:** approved 2026-11-11; Milestone 2 foundation implemented.
+**Status:** approved 2026-11-11; Milestone 2 foundation implemented. Website
+0.6.0 (2026-12-16) refreshes the home page and shared styling: Anime.js drives
+hero and scroll motion, Three.js draws the local run loop behind the real
+shell capture, and the design avoids generic AI landing-page patterns. This
+supersedes the earlier CSS-only-motion and no-3D notes in §9.3 for the home page.
 **Date:** 2026-11-11
 **Audited commit:** `main` @ `147096d` (`3.3.0: reorder a queued run one place at a time`)
 **Repository:** <https://github.com/sairajKhilariArch/Saarthi-Studio>

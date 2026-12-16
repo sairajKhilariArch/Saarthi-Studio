@@ -113,8 +113,9 @@ const others = [
           <strong>SmartScreen will warn you.</strong> Releases are not yet
           code-signed. When Windows shows “Windows protected your PC”, choose
           <strong>More info → Run anyway</strong> — after verifying the file's
-          SHA-256 against <code>SHA256SUMS.txt</code> with
-          <code>Get-FileHash .\{ASSETS.windowsMsi.name || ASSETS.windowsZip.name}</code>.
+          SHA-256 with
+          <code>Get-FileHash .\{ASSETS.windowsMsi.name || ASSETS.windowsZip.name}</code>
+          when the release attaches <code>SHA256SUMS.txt</code>.
         </div>
       </div>
       </>)}

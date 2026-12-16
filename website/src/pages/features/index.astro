@@ -27,13 +27,13 @@
 } as const;
   const installationSteps = [
   { n: '1', title: 'Pick your platform', body: 'Open the downloads section and choose your platform — Linux, Windows, macOS, Android, or VS Code. Each platform has its own dedicated page with the exact formats and install steps.' },
-  { n: '2', title: 'Install or extract', body: 'Most platforms offer more than one format: a Debian package, an AppImage or portable tarball on Linux; an MSI or portable zip on Windows; a universal tarball and a .app bundle on macOS; an APK or AAB on Android. Verify the SHA-256 against SHA256SUMS.txt.' },
+  { n: '2', title: 'Install or extract', body: 'Use the format attached to the latest release: a Debian package, AppImage or portable tarball on Linux; MSI or portable zip on Windows; a .app bundle or universal tarball on macOS; APK or AAB on Android; or the VSIX for VS Code. Verify the SHA-256 when the release attaches SHA256SUMS.txt.' },
   { n: '3', title: 'Start the service', body: 'The app opens a window and starts the local service at http://127.0.0.1:8765. Run --browser to open the identical UI in a tab, or --no-gui to serve it headless.' },
   { n: '4', title: 'Connect a model', body: 'Point Studio at a router (FreeLLMAPI or any OpenAI-compatible endpoint) or run a local model through Ollama. Use the connection test before your first message.' },
   { n: '5', title: 'Open a project and run', body: 'Open the folder you want to work in, then chat or run an agent. Everything workspace-related stays inside that folder.' },
 ] as const;
   const platforms = [
-  { icon: 'terminal', name: 'Linux', body: 'Debian package, AppImage, and portable tarball (x86_64). The native window uses WebKitGTK 4.1.', href: '/download/linux/' },
+  { icon: 'terminal', name: 'Linux', body: 'Debian package, AppImage, or portable tarball when attached to the release (x86_64). The native window uses WebKitGTK 4.1.', href: '/download/linux/' },
   { icon: 'monitor', name: 'Windows', body: 'Per-user MSI installer or portable zip. WebView2 ships with Windows 10/11.', href: '/download/windows/' },
   { icon: 'laptop', name: 'macOS', body: 'Universal Apple Silicon and Intel builds (.app bundle and tarball).', href: '/download/macos/' },
   { icon: 'smartphone', name: 'Android', body: 'APK and AAB for Android devices. Install via the Android app or your own ADB workflow.', href: '/download/android/' },

@@ -26,11 +26,12 @@ const isActive = (href: string) =>
 
     <nav class="desktop-nav" aria-label="Primary navigation">
       {
-        NAV.map((item) => (
+        NAV.map((item, index) => (
           <a
             href={withBase(item.href)}
             aria-current={isActive(item.href) ? 'page' : undefined}
           >
+            <span class="nav-index" aria-hidden="true">0{index + 1}</span>
             {item.label}
           </a>
         ))
@@ -40,7 +41,7 @@ const isActive = (href: string) =>
     <div class="header-actions">
       <a class="header-cta" href={withBase('/download/')}>
         <Icon name="download" size={15} />
-        Download
+        Get the build
       </a>
       <a
         class="icon-button header-github"
@@ -70,8 +71,11 @@ const isActive = (href: string) =>
   <div class="mobile-nav" id="mobile-nav" data-mobile-nav hidden>
     <nav class="container" aria-label="Mobile navigation">
       {
-        NAV.map((item) => (
-          <a href={withBase(item.href)}>{item.label}</a>
+        NAV.map((item, index) => (
+          <a href={withBase(item.href)}>
+            <span class="nav-index" aria-hidden="true">0{index + 1}</span>
+            {item.label}
+          </a>
         ))
       }
       <a href={SITE.repo} target="_blank" rel="noopener noreferrer">

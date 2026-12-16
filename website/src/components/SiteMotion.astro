@@ -1,0 +1,119 @@
+<script>
+  import { animate, createTimeline, stagger } from 'animejs';
+
+  const root = document.documentElement;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  root.dataset.motion = 'ready';
+
+  if (!reducedMotion) {
+    const run = <T,>(label: string, fn: () => T) => {
+      try {
+        return fn();
+      } catch (error) {
+        console.warn(`Motion skipped (${label})`, error);
+        // If an animation fails, reveal all content instead of leaving it hidden.
+        root.classList.remove('motion');
+        return undefined;
+      }
+    };
+
+    const hero = document.querySelector<HTMLElement>('[data-hero]');
+    if (hero) {
+      run('hero', () => {
+        const timeline = createTimeline({
+          defaults: { ease: 'outExpo', duration: 900 },
+        });
+        timeline
+          .add('[data-hero-kicker]', { opacity: [0, 1], x: [-16, 0], duration: 650 }, 0)
+          .add(
+            '[data-hero-line]',
+            { opacity: [0, 1], y: ['112%', '0%'], duration: 980, delay: stagger(95) },
+            100,
+          )
+          .add('[data-hero-copy]', { opacity: [0, 1], y: [18, 0], duration: 720 }, 340)
+          .add(
+            '[data-hero-note]',
+            { opacity: [0, 1], x: [10, 0], duration: 620, delay: stagger(80) },
+            520,
+          )
+          .add(
+            '[data-hero-stage]',
+            { opacity: [0, 1], scale: [0.975, 1], duration: 1050 },
+            260,
+          );
+      });
+    }
+
+    const grouped = new Set<Element>();
+    document.querySelectorAll<HTMLElement>('[data-reveal-group]').forEach((group) => {
+      const children = Array.from(group.querySelectorAll<HTMLElement>('[data-reveal]'));
+      children.forEach((child) => grouped.add(child));
+      if (!children.length) return;
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries[0]?.isIntersecting) return;
+          observer.disconnect();
+          run('reveal group', () =>
+            animate(children, {
+              opacity: [0, 1],
+              y: [20, 0],
+              duration: 720,
+              delay: stagger(55),
+              ease: 'outCubic',
+            }),
+          );
+        },
+        { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
+      );
+      observer.observe(group);
+    });
+
+    const revealItems = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]')).filter(
+      (item) => !grouped.has(item),
+    );
+
+    if (revealItems.length) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const element = entry.target as HTMLElement;
+            observer.unobserve(element);
+            run('reveal', () =>
+              animate(element, {
+                opacity: [0, 1],
+                y: [18, 0],
+                duration: 700,
+                ease: 'outCubic',
+              }),
+            );
+          });
+        },
+        { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
+      );
+
+      revealItems.forEach((item) => observer.observe(item));
+    }
+
+    const traceLine = document.querySelector<HTMLElement>('[data-trace-line]');
+    if (traceLine) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries[0]?.isIntersecting) return;
+          observer.disconnect();
+          run('trace line', () =>
+            animate(traceLine, {
+              scaleY: [0, 1],
+              duration: 950,
+              ease: 'outExpo',
+            }),
+          );
+        },
+        { threshold: 0.2 },
+      );
+      observer.observe(traceLine);
+    }
+  }
+</script>
