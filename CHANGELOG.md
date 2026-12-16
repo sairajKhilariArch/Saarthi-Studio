@@ -1,3 +1,7 @@
+## 4.21.12
+
+Remove obsolete internal docs. Deleted the old devops, quality, engineering, multi-agent, self-improvement, collab and design folders, plus the archived phase and audit reports that nothing links to. Kept the two archive reports named by release scripts, and kept every doc linked from README, AGENTS.md, the app, website or release checks. Fixed the one remaining link in `docs/TESTING-STRATEGY.md` that pointed to the removed quality folder.
+
 ## 4.21.11
 
 Back button on secondary pages. Pages opened from Settings (Local AI, Agents, Skills, Plugins, Team notifications, Usage, Manage projects) and other pages outside the main rail now show a Back button in the page header. It returns to the previous page, or to Settings when there is no history. Navigation history is kept in memory, so the settings section you came from is still open.

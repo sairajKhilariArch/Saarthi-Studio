@@ -2,7 +2,7 @@
 
 This document describes the executable test architecture at 4.19.0. It replaces
 the older 3.56-era inventory; the product's quality assessment layer is separate
-and is documented in [`docs/quality/`](quality/), because that module reports
+and is shown by the Quality dashboard in the app, because that module reports
 measurements and does not run tests.
 
 ## One command, existing suites
