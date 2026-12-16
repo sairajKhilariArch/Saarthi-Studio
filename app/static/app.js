@@ -6841,6 +6841,12 @@ async function loadExtensionRuns() {
   });
 }
 
+function updateSearchProviderFields() {
+  const row = $("searchBaseUrlRow");
+  if (!row || !$("searchProvider")) return;
+  row.classList.toggle("hidden", $("searchProvider").value !== "searxng");
+}
+
 async function loadSettings() {
   const result = await api("/api/config");
   if (!result.ok) return;
@@ -6856,6 +6862,8 @@ async function loadSettings() {
   $("historyMessages").value = Number(result.data.history_messages) || 6;
   $("sendOutline").checked = result.data.send_workspace_outline !== false;
   $("searchProvider").value = result.data.search_provider || "";
+  if ($("searchBaseUrl")) $("searchBaseUrl").value = result.data.search_base_url || "";
+  updateSearchProviderFields();
   $("privacyExclusions").value = (result.data.privacy_exclusions || []).join(", ");
   if ($("indexEmbeddingModel")) $("indexEmbeddingModel").value = result.data.embedding_model || "";
   const adaptive = result.data.adaptive_routing === true;
@@ -6883,10 +6891,11 @@ async function loadSettings() {
   $("languageServers").value = formatLanguageServers(result.data.language_servers || []);
   void loadThinkingLevels();
   $("searchApiKey").value = "";
-  $("searchApiKey").placeholder = result.data.has_search_key ? "Saved key (leave blank to keep it)" : "Paste an Exa or Tavily key";
+  $("searchApiKey").placeholder = result.data.has_search_key ? "Saved key (leave blank to keep it)" : "Paste a search API key";
   $("searchKeyStatus").textContent = result.data.has_search_key
     ? `A search key is saved ${keychainStoreName(keychain, keychainError)}. Leave the field blank to keep it.`
-    : `Needed for Deep search with Exa or Tavily. A saved key goes ${keychainStoreName(keychain, keychainError)}.`;
+    : `Needed for Deep search with Exa, Tavily, Brave or Serper. A saved key goes ${keychainStoreName(keychain, keychainError)}.`;
+  if ($("searchTestStatus")) $("searchTestStatus").textContent = "";
   updateContextMeter();
   $("modelChip").textContent = state.model;
   $("apiKey").value = "";
@@ -11039,6 +11048,7 @@ async function saveSettings(event) {
     history_messages: Number($("historyMessages").value) || 6,
     send_workspace_outline: $("sendOutline").checked,
     search_provider: $("searchProvider").value,
+    search_base_url: $("searchBaseUrl") ? $("searchBaseUrl").value.trim() : "",
     privacy_exclusions: $("privacyExclusions").value.split(",").map((s) => s.trim()).filter(Boolean),
     adaptive_routing: $("adaptiveRouting").checked,
     cheap_model: $("cheapModel").value.trim(),
@@ -11089,6 +11099,24 @@ async function saveSettings(event) {
   setConnection("ok", "Settings saved");
   void loadModels();
   return true;
+}
+
+async function testSearchConnection() {
+  const saved = await saveSettings();
+  if (!saved) return;
+  const status = $("searchTestStatus");
+  if (status) status.textContent = "Testing the search connection…";
+  const result = await api("/api/search/test", { method: "POST", body: "{}" });
+  if (result.ok && result.data.ok) {
+    const message = result.data.message || "Search connection succeeded.";
+    if (status) status.textContent = message;
+    settingsNotice(message, true);
+    toast(message);
+  } else {
+    const message = result.data.error || "Search connection failed.";
+    if (status) status.textContent = message;
+    settingsNotice(message, false);
+  }
 }
 
 async function testConnection() {
@@ -14024,6 +14052,8 @@ function bindEvents() {
   $("forgetApiKey").addEventListener("click", () => forgetSavedKey("api_key", $("forgetApiKey"), $("keyStatus")));
   $("forgetOpenaiKey").addEventListener("click", () => forgetSavedKey("openai_api_key", $("forgetOpenaiKey"), $("openaiKeyStatus")));
   $("forgetSearchKey").addEventListener("click", () => forgetSavedKey("search_api_key", $("forgetSearchKey"), $("searchKeyStatus")));
+  if ($("searchProvider")) $("searchProvider").addEventListener("change", updateSearchProviderFields);
+  if ($("testSearchConnection")) $("testSearchConnection").addEventListener("click", () => void testSearchConnection());
   $("testConnection").addEventListener("click", testConnection);
   wireProviders();
   $("openProviderDashboardSettings").addEventListener("click", openProviderDashboard);

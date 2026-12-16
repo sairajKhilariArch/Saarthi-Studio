@@ -162,12 +162,15 @@ struct Config {
     /// Attach a matching skill automatically when a message picks none.
     #[serde(default = "default_auto_skills")]
     auto_select_skills: bool,
-    /// Deep-search backend: "", "exa" or "tavily".
+    /// Deep-search backend: "", "exa", "tavily", "brave", "serper" or "searxng".
     #[serde(default)]
     search_provider: String,
     /// Search API key for the deep-search loop (server-side only).
     #[serde(default)]
     search_api_key: String,
+    /// Base URL for a self-hosted SearXNG instance (no key needed).
+    #[serde(default)]
+    search_base_url: String,
     /// Workspace-relative path prefixes (or exact names) never sent to any
     /// provider, e.g. ".env", "secrets/".
     #[serde(default)]
@@ -315,6 +318,7 @@ impl Config {
             auto_select_skills: true,
             search_provider: String::new(),
             search_api_key: String::new(),
+            search_base_url: String::new(),
             privacy_exclusions: Vec::new(),
             index_max_files: default_index_max_files(),
             adaptive_routing: false,
@@ -1289,9 +1293,13 @@ fn validate_config(mut cfg: Config) -> Result<Config, String> {
     cfg.api_key = cfg.api_key.trim().to_string();
     cfg.embedding_model = cfg.embedding_model.trim().to_string();
     cfg.search_provider = match cfg.search_provider.to_lowercase().as_str() {
-        "exa" | "tavily" => cfg.search_provider.to_lowercase(),
+        "exa" | "tavily" | "brave" | "serper" | "searxng" => cfg.search_provider.to_lowercase(),
         _ => String::new(),
     };
+    cfg.search_base_url = cfg.search_base_url.trim().trim_end_matches('/').to_string();
+    if !cfg.search_base_url.is_empty() && !search_base_url_allowed(&cfg.search_base_url) {
+        return Err("The SearXNG URL must use https:// (http:// only for localhost).".into());
+    }
     cfg.openai_api_key = cfg.openai_api_key.trim().to_string();
     cfg.openai_base_url = cfg.openai_base_url.trim().trim_end_matches('/').to_string();
     if cfg.openai_base_url.is_empty() {
@@ -2205,6 +2213,7 @@ async fn get_config(State(state): State<AppState>) -> Json<Value> {
         "history_messages": cfg.history_messages,
         "send_workspace_outline": cfg.send_workspace_outline,
         "search_provider": cfg.search_provider,
+        "search_base_url": cfg.search_base_url,
         "has_search_key": !cfg.search_api_key.is_empty(),
         "privacy_exclusions": cfg.privacy_exclusions,
         "index_max_files": cfg.index_max_files,
@@ -2830,6 +2839,9 @@ async fn post_config(State(state): State<AppState>, Json(input): Json<Value>) ->
     }
     if let Some(provider) = input.get("search_provider").and_then(Value::as_str) {
         cfg.search_provider = provider.trim().to_lowercase();
+    }
+    if let Some(url) = input.get("search_base_url").and_then(Value::as_str) {
+        cfg.search_base_url = url.trim().to_string();
     }
     // Exclusions replace wholesale: the UI sends the full list, so removing a
     // path takes effect on the next send.
@@ -4043,6 +4055,54 @@ fn embed_framing_allowed() -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a saved SearXNG base URL is safe to call: HTTPS anywhere, plain
+/// HTTP only on the loopback interface, the same rule the other connectors use.
+fn search_base_url_allowed(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    authority == "127.0.0.1"
+        || authority == "localhost"
+        || authority.starts_with("127.0.0.1:")
+        || authority.starts_with("localhost:")
+        || authority == "[::1]"
+        || authority.starts_with("[::1]:")
+}
+
+async fn test_search(State(state): State<AppState>) -> Response<Body> {
+    let cfg = load_config(&state);
+    let started = Instant::now();
+    match deepsearch::test_connection(
+        &state.client,
+        &cfg.search_provider,
+        &cfg.search_api_key,
+        &cfg.search_base_url,
+    )
+    .await
+    {
+        Ok(count) => Json(json!({
+            "ok": true,
+            "provider": cfg.search_provider,
+            "result_count": count,
+            "latency_ms": started.elapsed().as_millis() as u64,
+            "message": format!(
+                "Connected in {} ms. The search API returned {count} result(s).",
+                started.elapsed().as_millis() as u64
+            ),
+        }))
+        .into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": error })),
+        )
+            .into_response(),
+    }
+}
+
 async fn test_router(State(state): State<AppState>) -> Response<Body> {
     let cfg = router_config(&state);
     let named_provider = providers::select(&cfg).is_some();
@@ -4582,6 +4642,7 @@ async fn deepsearch_phase(
             model: &cfg.model,
             search_provider: &cfg.search_provider,
             search_api_key: &cfg.search_api_key,
+            search_base_url: &cfg.search_base_url,
         },
         &question,
         &mut |event| events.push(event),
@@ -5818,6 +5879,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         .route("/api/uninstall/preview", get(uninstall::preview_route))
         .route("/api/uninstall", post(uninstall::uninstall_route))
         .route("/api/test", post(test_router))
+        .route("/api/search/test", post(test_search))
         .route("/api/models", get(models))
         .route("/api/thinking/levels", get(thinking_levels))
         .route("/api/chat", post(chat))
@@ -6650,6 +6712,35 @@ mod tests {
         cfg.adaptive_routing = true;
         cfg.cheap_model = "".into();
         assert_eq!(choose_tier(&cfg, "read", false, "coding"), None);
+    }
+
+    #[test]
+    fn saved_search_provider_accepts_the_research_backends_and_checks_searxng_url() {
+        for provider in ["exa", "tavily", "brave", "serper", "searxng"] {
+            let mut cfg = Config::defaults();
+            cfg.search_provider = provider.to_uppercase();
+            let cfg = validate_config(cfg).expect(provider);
+            assert_eq!(cfg.search_provider, provider);
+        }
+        let mut cfg = Config::defaults();
+        cfg.search_provider = "unknown".into();
+        assert_eq!(validate_config(cfg).unwrap().search_provider, "");
+        let mut cfg = Config::defaults();
+        cfg.search_provider = "searxng".into();
+        cfg.search_base_url = "https://searx.example.com/ ".into();
+        assert_eq!(
+            validate_config(cfg).unwrap().search_base_url,
+            "https://searx.example.com"
+        );
+        let mut cfg = Config::defaults();
+        cfg.search_base_url = "http://searx.example.com".into();
+        assert!(validate_config(cfg).is_err());
+        let mut cfg = Config::defaults();
+        cfg.search_base_url = "http://127.0.0.1:8888".into();
+        assert!(validate_config(cfg).is_ok());
+        let mut cfg = Config::defaults();
+        cfg.search_base_url = "http://localhost:8888".into();
+        assert!(validate_config(cfg).is_ok());
     }
 
     fn fixture(name: &str) -> AppState {

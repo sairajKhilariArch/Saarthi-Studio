@@ -2238,18 +2238,28 @@
                   <option value="">None (direct provider tools only)</option>
                   <option value="exa">Exa</option>
                   <option value="tavily">Tavily</option>
+                  <option value="brave">Brave Search</option>
+                  <option value="serper">Serper</option>
+                  <option value="searxng">SearXNG (self-hosted)</option>
                 </select>
               </label>
               <label class="field">
                 <span>Search API key</span>
-                <input id="searchApiKey" type="password" placeholder="Paste an Exa or Tavily key" autocomplete="new-password">
+                <input id="searchApiKey" type="password" placeholder="Paste a search API key" autocomplete="new-password">
                 <small id="searchKeyStatus">Stored in the OS credential store with the other keys.</small>
                 <div class="form-actions">
+                  <button type="button" id="testSearchConnection" class="btn btn-quiet btn-small">Test search connection</button>
                   <button type="button" id="forgetSearchKey" class="btn btn-quiet btn-small danger">Remove saved search key</button>
                 </div>
+                <small id="searchTestStatus"></small>
               </label>
             </div>
-            <small>Runs up to 3 web queries, then answers with cited <code>[1]</code> sources. Direct Gemini/OpenAI backends use their built-in web tools without a search key.</small>
+            <label class="field hidden" id="searchBaseUrlRow">
+              <span>SearXNG URL</span>
+              <input id="searchBaseUrl" type="url" placeholder="http://127.0.0.1:8888" autocomplete="off">
+              <small>Base URL of your SearXNG instance. Its JSON output must be enabled. No API key is needed.</small>
+            </label>
+            <small>Runs up to 3 web queries, then answers with cited <code>[1]</code> sources. SearXNG needs only a URL; Exa, Tavily, Brave and Serper need a key. Direct Gemini/OpenAI backends use their built-in web tools without a search connection.</small>
           </div>
           <div class="form-actions">
             <button type="submit" class="btn btn-accent">Save all settings</button>

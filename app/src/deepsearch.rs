@@ -33,9 +33,28 @@ pub struct Config<'a> {
     pub base_url: &'a str,
     pub api_key: &'a str,
     pub model: &'a str,
-    /// "", "exa" or "tavily".
+    /// "", "exa", "tavily", "brave", "serper" or "searxng".
     pub search_provider: &'a str,
     pub search_api_key: &'a str,
+    /// Base URL of a SearXNG instance (no key needed).
+    pub search_base_url: &'a str,
+}
+
+/// Why the saved search connection cannot run, or `None` when it can.
+pub fn connection_problem(provider: &str, key: &str, base_url: &str) -> Option<String> {
+    match provider.trim().to_lowercase().as_str() {
+        "" => Some("Choose a search provider in Settings → Deep search.".to_string()),
+        "exa" | "tavily" | "brave" | "serper" if key.trim().is_empty() => {
+            Some("Deep search needs a search API key in Settings → Deep search.".to_string())
+        }
+        "searxng" if base_url.trim().is_empty() => Some(
+            "Deep search with SearXNG needs its base URL in Settings → Deep search.".to_string(),
+        ),
+        "exa" | "tavily" | "brave" | "serper" | "searxng" => None,
+        other => Some(format!(
+            "Unknown search provider \"{other}\". Choose Exa, Tavily, Brave, Serper or SearXNG."
+        )),
+    }
 }
 
 fn status_event(message: &str) -> Value {
@@ -79,12 +98,12 @@ pub async fn run(
     }
 
     // 2. Search-API loop.
-    if cfg.search_provider.is_empty() || cfg.search_api_key.is_empty() {
-        return Err(
-            "Deep search needs a search key (Settings → Deep search: Exa or Tavily), \
-             or a direct Gemini/OpenAI backend with built-in web tools."
-                .into(),
-        );
+    if let Some(problem) =
+        connection_problem(cfg.search_provider, cfg.search_api_key, cfg.search_base_url)
+    {
+        return Err(format!(
+            "{problem} A direct Gemini/OpenAI backend can use its built-in web tools without a search connection."
+        ));
     }
 
     emit(status_event("Planning searches…"));
@@ -99,11 +118,14 @@ pub async fn run(
     let mut succeeded = 0usize;
     for query in &queries {
         emit(query_event(query));
-        let found = match cfg.search_provider {
-            "exa" => search_exa(client, cfg.search_api_key, query).await,
-            "tavily" => search_tavily(client, cfg.search_api_key, query).await,
-            other => Err(format!("Unknown search provider \"{other}\".")),
-        };
+        let found = search_once(
+            client,
+            cfg.search_provider,
+            cfg.search_api_key,
+            cfg.search_base_url,
+            query,
+        )
+        .await;
         match found {
             Ok(results) => {
                 succeeded += 1;
@@ -116,7 +138,8 @@ pub async fn run(
     }
     if succeeded == 0 {
         return Err(
-            "Every web search failed. Check the search key in Settings → Deep search.".into(),
+            "Every web search failed. Check the search connection in Settings → Deep search."
+                .into(),
         );
     }
 
@@ -425,6 +448,200 @@ async fn search_tavily(
         .collect())
 }
 
+async fn search_brave(
+    client: &reqwest::Client,
+    key: &str,
+    query: &str,
+) -> Result<Vec<Value>, String> {
+    let count = MAX_RESULTS_PER_QUERY.to_string();
+    let response = client
+        .get("https://api.search.brave.com/res/v1/web/search")
+        .header("X-Subscription-Token", key)
+        .header("Accept", "application/json")
+        .query(&[("q", query), ("count", count.as_str())])
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|error| format!("bad response: {error}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "Brave Search HTTP {}: {}",
+            status.as_u16(),
+            payload_detail(&payload)
+        ));
+    }
+    Ok(parse_brave_results(&payload))
+}
+
+fn parse_brave_results(payload: &Value) -> Vec<Value> {
+    payload
+        .pointer("/web/results")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|item| {
+                    let url = item.get("url").and_then(Value::as_str)?;
+                    let title = item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Untitled");
+                    let snippet = item
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    Some(source(title, url, snippet))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn search_serper(
+    client: &reqwest::Client,
+    key: &str,
+    query: &str,
+) -> Result<Vec<Value>, String> {
+    let body = json!({
+        "q": query,
+        "num": MAX_RESULTS_PER_QUERY,
+    });
+    let response = client
+        .post("https://google.serper.dev/search")
+        .header("X-API-KEY", key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|error| format!("bad response: {error}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "Serper HTTP {}: {}",
+            status.as_u16(),
+            payload_detail(&payload)
+        ));
+    }
+    Ok(parse_serper_results(&payload))
+}
+
+fn parse_serper_results(payload: &Value) -> Vec<Value> {
+    payload
+        .get("organic")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|item| {
+                    let url = item.get("link").and_then(Value::as_str)?;
+                    let title = item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Untitled");
+                    let snippet = item.get("snippet").and_then(Value::as_str).unwrap_or("");
+                    Some(source(title, url, snippet))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn search_searxng(
+    client: &reqwest::Client,
+    base_url: &str,
+    query: &str,
+) -> Result<Vec<Value>, String> {
+    let base = base_url.trim().trim_end_matches('/');
+    let response = client
+        .get(format!("{base}/search"))
+        .query(&[("q", query), ("format", "json")])
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|error| format!("bad response: {error}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "SearXNG HTTP {}: {}",
+            status.as_u16(),
+            payload_detail(&payload)
+        ));
+    }
+    Ok(parse_searxng_results(&payload))
+}
+
+fn parse_searxng_results(payload: &Value) -> Vec<Value> {
+    payload
+        .get("results")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|item| {
+                    let url = item.get("url").and_then(Value::as_str)?;
+                    let title = item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Untitled");
+                    let snippet = item.get("content").and_then(Value::as_str).unwrap_or("");
+                    Some(source(title, url, snippet))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn payload_detail(payload: &Value) -> &str {
+    payload
+        .pointer("/error/detail")
+        .or_else(|| payload.pointer("/error/message"))
+        .and_then(Value::as_str)
+        .or_else(|| payload.get("error").and_then(Value::as_str))
+        .or_else(|| payload.get("message").and_then(Value::as_str))
+        .or_else(|| payload.get("detail").and_then(Value::as_str))
+        .unwrap_or("request rejected")
+}
+
+async fn search_once(
+    client: &reqwest::Client,
+    provider: &str,
+    key: &str,
+    base_url: &str,
+    query: &str,
+) -> Result<Vec<Value>, String> {
+    match provider.trim().to_lowercase().as_str() {
+        "exa" => search_exa(client, key, query).await,
+        "tavily" => search_tavily(client, key, query).await,
+        "brave" => search_brave(client, key, query).await,
+        "serper" => search_serper(client, key, query).await,
+        "searxng" => search_searxng(client, base_url, query).await,
+        other => Err(format!("Unknown search provider \"{other}\".")),
+    }
+}
+
+/// Test the saved search connection with one real query. The count is how
+/// many results the provider answered with; an empty list is still a working
+/// connection, while a rejected key or unreachable host is an error.
+pub async fn test_connection(
+    client: &reqwest::Client,
+    provider: &str,
+    key: &str,
+    base_url: &str,
+) -> Result<usize, String> {
+    if let Some(problem) = connection_problem(provider, key, base_url) {
+        return Err(problem);
+    }
+    let results = search_once(client, provider, key, base_url, "Rust programming language").await?;
+    Ok(results.len())
+}
+
 /* ------------------------------------------------------------------ */
 /* native provider tools                                               */
 /* ------------------------------------------------------------------ */
@@ -693,6 +910,92 @@ mod tests {
         assert_eq!(answer, "grounded answer");
         assert_eq!(sources.len(), 2);
         assert_eq!(sources[0]["url"].as_str(), Some("https://a.com/"));
+    }
+
+    #[test]
+    fn brave_serper_and_searxng_payloads_parse_into_sources() {
+        let brave = json!({"web":{"results":[
+            {"title":"Rust","url":"https://rust-lang.org/","description":"a language"},
+            {"title":"No URL"}
+        ]}});
+        let rows = parse_brave_results(&brave);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["url"].as_str(), Some("https://rust-lang.org/"));
+        assert_eq!(rows[0]["snippet"].as_str(), Some("a language"));
+
+        let serper = json!({"organic":[
+            {"title":"Tokio","link":"https://tokio.rs/","snippet":"async runtime"}
+        ]});
+        let rows = parse_serper_results(&serper);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["url"].as_str(), Some("https://tokio.rs/"));
+
+        let searxng = json!({"results":[
+            {"title":"Axum","url":"https://docs.rs/axum","content":"web framework"}
+        ]});
+        let rows = parse_searxng_results(&searxng);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["title"].as_str(), Some("Axum"));
+        assert_eq!(rows[0]["snippet"].as_str(), Some("web framework"));
+    }
+
+    #[test]
+    fn search_connection_problems_name_the_missing_setting() {
+        assert!(connection_problem("brave", "key", "").is_none());
+        assert!(connection_problem("searxng", "", "http://127.0.0.1:8888").is_none());
+        assert!(connection_problem("brave", "", "")
+            .unwrap()
+            .contains("API key"));
+        assert!(connection_problem("searxng", "", "")
+            .unwrap()
+            .contains("base URL"));
+        assert!(connection_problem("", "key", "").is_some());
+        assert!(connection_problem("nope", "key", "")
+            .unwrap()
+            .contains("Unknown"));
+    }
+
+    async fn searxng_fixture(
+        axum::extract::Query(params): axum::extract::Query<
+            std::collections::HashMap<String, String>,
+        >,
+    ) -> (axum::http::StatusCode, String) {
+        if params.get("format").map(String::as_str) != Some("json") {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                "json format required".to_string(),
+            );
+        }
+        (
+            axum::http::StatusCode::OK,
+            json!({"results":[
+                {"title":"Rust","url":"https://rust-lang.org/","content":"language"},
+                {"title":"Docs","url":"https://doc.rust-lang.org/","content":"docs"}
+            ]})
+            .to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn searxng_connection_test_reads_a_real_loopback_answer() {
+        let app = axum::Router::new().route("/search", axum::routing::get(searxng_fixture));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}");
+        assert_eq!(
+            test_connection(&client, "searxng", "", &base)
+                .await
+                .unwrap(),
+            2
+        );
+        assert!(test_connection(&client, "searxng", "", "").await.is_err());
+        assert!(test_connection(&client, "brave", "", &base).await.is_err());
+        assert!(test_connection(&client, "", "", "").await.is_err());
+        server.abort();
     }
 
     #[test]
