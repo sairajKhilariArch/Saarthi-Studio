@@ -22,51 +22,6 @@ const formatList = (items: Array<[string, string]>) =>
     .map(([label]) => label)
     .join(' · ');
 
-const features = [
-  {
-    icon: 'terminal',
-    title: 'A real developer workspace',
-    body: 'Projects, a live file tree, tabbed editing with syntax highlighting, a real PTY terminal, Git operations, language-server diagnostics, and DAP debugging in the folder you open.',
-    status: 'Implemented',
-    limit: 'The editor is a focused text editor, not a full editor engine; attach-style debugging is adapter-dependent.',
-  },
-  {
-    icon: 'bot',
-    title: 'Agents you can stop',
-    body: 'A bounded run loop with write and command approvals, checkpoints, diffs, a task queue, dependencies, retries, and per-run worktrees.',
-    status: 'Implemented',
-    limit: 'Agent commands run with your user privileges; they are not OS-sandboxed.',
-  },
-  {
-    icon: 'route',
-    title: 'Models and routers',
-    body: 'OpenAI-compatible providers, local Ollama models, fallback chains, circuit breaking, provider health, and native OpenAI Responses with Thinking.',
-    status: 'Implemented',
-    limit: 'Price and context are shown only when a provider publishes them.',
-  },
-  {
-    icon: 'plug',
-    title: 'Skills and MCP',
-    body: 'SKILL.md packs with automatic selection, plus MCP servers over stdio, HTTP, and SSE with tool discovery, validation, and permissions.',
-    status: 'Implemented',
-    limit: 'Skills are prompt text, not executed code; there are no per-skill permissions.',
-  },
-  {
-    icon: 'database',
-    title: 'Memory and code intelligence',
-    body: 'Project memory, a bounded codebase index, symbol search, retrieval into chat and agent runs, and optional semantic search through an embedding model.',
-    status: 'Implemented',
-    limit: 'Semantic search stays off until an embedding model is set; symbols are line scans, not a parser.',
-  },
-  {
-    icon: 'shield',
-    title: 'Local by default',
-    body: 'A loopback-only service, permission-restricted key storage, path-confined workspace access, permission rules, an audit trail, and a global emergency stop.',
-    status: 'Implemented',
-    limit: 'Installers and macOS builds are unsigned; verify checksums before installing.',
-  },
-] as const;
-
 const loopSteps = [
   {
     title: 'Open a folder',
@@ -345,52 +300,6 @@ const docsIndex = [
           </figcaption>
         </figure>
       </div>
-    </div>
-  </section>
-
-  <section class="section capabilities-section section-soft" id="capabilities">
-    <div class="container">
-      <div class="section-masthead split-masthead">
-        <div>
-          <p class="eyebrow">Capabilities</p>
-          <h2>One workspace for the whole loop.</h2>
-        </div>
-        <p>
-          Not a chat window bolted onto an editor. The same local service owns
-          conversations, runs, files, terminals, permissions, and model
-          traffic. Limits are listed next to each claim.
-        </p>
-      </div>
-
-      <div class="ledger" data-reveal-group>
-        {
-          features.map((feature, index) => (
-            <article class="ledger-row" data-reveal>
-              <span class="ledger-index">{String(index + 1).padStart(2, '0')}</span>
-              <div class="ledger-title">
-                <Icon name={feature.icon} size={19} />
-                <h3>{feature.title}</h3>
-              </div>
-              <p class="ledger-body">{feature.body}</p>
-              <div class="ledger-side">
-                <span class="status-tag">{feature.status}</span>
-                <p class="ledger-limit">
-                  <span>Limit</span>
-                  {feature.limit}
-                </p>
-              </div>
-            </article>
-          ))
-        }
-      </div>
-
-      <p class="section-footnote">
-        These are the current source-tree statuses. The detailed record,
-        including evidence and remaining gaps, is the
-        <a href={SITE.featureStatus} target="_blank" rel="noopener noreferrer">
-          feature status report
-        </a>.
-      </p>
     </div>
   </section>
 

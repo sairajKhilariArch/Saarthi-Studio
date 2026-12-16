@@ -1,5 +1,13 @@
 # Website changelog
 
+## 0.6.1
+
+### Changed
+
+- Moved the capability ledger from the home page to the separate `/features/`
+  page. The Features navigation tab and footer link now open that page, which
+  also lists the eight feature detail pages.
+
 ## 0.6.0
 
 ### Changed

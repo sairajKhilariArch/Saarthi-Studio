@@ -17,11 +17,10 @@ export const SITE = {
 } as const;
 
 /**
- * Primary navigation. Downloads and Docs are dedicated multi-page sections;
- * Features stays an anchor on the home page.
+ * Primary navigation. Features, Downloads, and Docs are dedicated pages.
  */
 export const NAV = [
-  { label: 'Features', href: '/#capabilities' },
+  { label: 'Features', href: '/features/' },
   { label: 'Downloads', href: '/download/' },
   { label: 'Docs', href: '/docs/' },
 ] as const;

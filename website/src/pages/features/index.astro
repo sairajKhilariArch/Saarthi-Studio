@@ -1,128 +1,191 @@
 ---
-  import BaseLayout from '../../layouts/BaseLayout.astro';
-  import Card from '../../components/Card.astro';
-  import Icon from '../../components/Icon.astro';
-  import PageHero from '../../components/PageHero.astro';
-  import { SITE } from '../../lib/site';
-  import { withBase } from '../../lib/url';
-  const categories = [
-  { icon: 'sparkles', name: 'AI & models', href: '/features/ai-and-models/', description: 'Studio is model-agnostic. It speaks the OpenAI-compatible API, so any endpoint that speaks it can power chat and agents — local models through Ollama, or any hosted router.' },
-  { icon: 'bot', name: 'Agents', href: '/features/agents/', description: 'A bounded run loop you can stop and review.' },
-  { icon: 'route', name: 'Routers', href: '/features/routers/', description: 'Providers, presets, fallback, health, and routing strategy.' },
-  { icon: 'code', name: 'Skills', href: '/features/skills/', description: "Skills are prompt text, not executed code — there are no per-skill permissions." },
-  { icon: 'plug', name: 'MCP', href: '/features/mcp/', description: "Tool permissions apply to the model's calls; the agent still requires an approval rule to act." },
-  { icon: 'database', name: 'Memory', href: '/features/memory/', description: 'Semantic search stays off until an embedding model is set; symbols are a line scan, not a parser.' },
-  { icon: 'cpu', name: 'Developer environment', href: '/features/developer-environment/', description: "Attach-style debugging depends on the adapter's protocol and is still being hardened." },
-  { icon: 'shield', name: 'Permissions & safety', href: '/features/permissions-and-safety/', description: 'Installers and macOS builds are unsigned; verify checksums before installing.' },
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Icon from '../../components/Icon.astro';
+import PageHero from '../../components/PageHero.astro';
+import { SITE } from '../../lib/site';
+import { withBase } from '../../lib/url';
+
+const features = [
+  {
+    icon: 'terminal',
+    title: 'A real developer workspace',
+    body: 'Projects, a live file tree, tabbed editing with syntax highlighting, a real PTY terminal, Git operations, language-server diagnostics, and DAP debugging in the folder you open.',
+    status: 'Implemented',
+    limit: 'The editor is a focused text editor, not a full editor engine; attach-style debugging is adapter-dependent.',
+  },
+  {
+    icon: 'bot',
+    title: 'Agents you can stop',
+    body: 'A bounded run loop with write and command approvals, checkpoints, diffs, a task queue, dependencies, retries, and per-run worktrees.',
+    status: 'Implemented',
+    limit: 'Agent commands run with your user privileges; they are not OS-sandboxed.',
+  },
+  {
+    icon: 'route',
+    title: 'Models and routers',
+    body: 'OpenAI-compatible providers, local Ollama models, fallback chains, circuit breaking, provider health, and native OpenAI Responses with Thinking.',
+    status: 'Implemented',
+    limit: 'Price and context are shown only when a provider publishes them.',
+  },
+  {
+    icon: 'plug',
+    title: 'Skills and MCP',
+    body: 'SKILL.md packs with automatic selection, plus MCP servers over stdio, HTTP, and SSE with tool discovery, validation, and permissions.',
+    status: 'Implemented',
+    limit: 'Skills are prompt text, not executed code; there are no per-skill permissions.',
+  },
+  {
+    icon: 'database',
+    title: 'Memory and code intelligence',
+    body: 'Project memory, a bounded codebase index, symbol search, retrieval into chat and agent runs, and optional semantic search through an embedding model.',
+    status: 'Implemented',
+    limit: 'Semantic search stays off until an embedding model is set; symbols are line scans, not a parser.',
+  },
+  {
+    icon: 'shield',
+    title: 'Local by default',
+    body: 'A loopback-only service, permission-restricted key storage, path-confined workspace access, permission rules, an audit trail, and a global emergency stop.',
+    status: 'Implemented',
+    limit: 'Installers and macOS builds are unsigned; verify checksums before installing.',
+  },
 ] as const;
-  const statusNotes = {
-  'AI & models': 'Price and context-window figures are shown only when a provider publishes them.',
-  Agents: 'Writing runs can work in isolated Git worktrees; the agent itself stays inside the folder you opened.',
-  Routers: 'Free-tier quotas are not unlimited; fallback chains depend on provider health.',
-  Skills: 'Skills are prompt text, not executed code — there are no per-skill permissions.',
-  MCP: "Tool permissions apply to the model's calls; the agent still requires an approval rule to act.",
-  Memory: 'Semantic search stays off until an embedding model is set; symbols are a line scan, not a parser.',
-  'Developer environment': "Attach-style debugging depends on the adapter's protocol and is still being hardened.",
-  'Permissions & safety': 'Installers and macOS builds are unsigned; verify checksums before installing.',
-} as const;
-  const installationSteps = [
-  { n: '1', title: 'Pick your platform', body: 'Open the downloads section and choose your platform — Linux, Windows, macOS, Android, or VS Code. Each platform has its own dedicated page with the exact formats and install steps.' },
-  { n: '2', title: 'Install or extract', body: 'Use the format attached to the latest release: a Debian package, AppImage or portable tarball on Linux; MSI or portable zip on Windows; a .app bundle or universal tarball on macOS; APK or AAB on Android; or the VSIX for VS Code. Verify the SHA-256 when the release attaches SHA256SUMS.txt.' },
-  { n: '3', title: 'Start the service', body: 'The app opens a window and starts the local service at http://127.0.0.1:8765. Run --browser to open the identical UI in a tab, or --no-gui to serve it headless.' },
-  { n: '4', title: 'Connect a model', body: 'Point Studio at a router (FreeLLMAPI or any OpenAI-compatible endpoint) or run a local model through Ollama. Use the connection test before your first message.' },
-  { n: '5', title: 'Open a project and run', body: 'Open the folder you want to work in, then chat or run an agent. Everything workspace-related stays inside that folder.' },
-] as const;
-  const platforms = [
-  { icon: 'terminal', name: 'Linux', body: 'Debian package, AppImage, or portable tarball when attached to the release (x86_64). The native window uses WebKitGTK 4.1.', href: '/download/linux/' },
-  { icon: 'monitor', name: 'Windows', body: 'Per-user MSI installer or portable zip. WebView2 ships with Windows 10/11.', href: '/download/windows/' },
-  { icon: 'laptop', name: 'macOS', body: 'Universal Apple Silicon and Intel builds (.app bundle and tarball).', href: '/download/macos/' },
-  { icon: 'smartphone', name: 'Android', body: 'APK and AAB for Android devices. Install via the Android app or your own ADB workflow.', href: '/download/android/' },
-  { icon: 'code', name: 'VS Code', body: 'Official VS Code extension for VS Code Desktop. Install from the marketplace or the VSIX.', href: '/download/vscode/' },
+
+const categories = [
+  {
+    icon: 'sparkles',
+    name: 'AI & models',
+    href: '/features/ai-and-models/',
+    description: 'Studio is model-agnostic. It speaks the OpenAI-compatible API, so any endpoint that speaks it can power chat and agents — local models through Ollama, or any hosted router.',
+  },
+  {
+    icon: 'bot',
+    name: 'Agents',
+    href: '/features/agents/',
+    description: 'A bounded run loop you can stop and review.',
+  },
+  {
+    icon: 'route',
+    name: 'Routers',
+    href: '/features/routers/',
+    description: 'Providers, presets, fallback, health, and routing strategy.',
+  },
+  {
+    icon: 'code',
+    name: 'Skills',
+    href: '/features/skills/',
+    description: 'Skills are prompt text, not executed code — there are no per-skill permissions.',
+  },
+  {
+    icon: 'plug',
+    name: 'MCP',
+    href: '/features/mcp/',
+    description: "Tool permissions apply to the model's calls; the agent still requires an approval rule to act.",
+  },
+  {
+    icon: 'database',
+    name: 'Memory',
+    href: '/features/memory/',
+    description: 'Semantic search stays off until an embedding model is set; symbols are a line scan, not a parser.',
+  },
+  {
+    icon: 'cpu',
+    name: 'Developer environment',
+    href: '/features/developer-environment/',
+    description: "Attach-style debugging depends on the adapter's protocol and is still being hardened.",
+  },
+  {
+    icon: 'shield',
+    name: 'Permissions & safety',
+    href: '/features/permissions-and-safety/',
+    description: 'Installers and macOS builds are unsigned; verify checksums before installing.',
+  },
 ] as const;
 ---
-<BaseLayout title="One workspace for the whole loop" description="From a question to a reviewed change — chat, agents, local models, routers, skills, MCP, memory, and a real developer environment in one local-first app.">
-  <h1>One workspace for the whole loop</h1>
-  <section class="section">
+
+<BaseLayout
+  title="Features — Sarthi Studio"
+  description="Features in Sarthi Studio: a real developer workspace, bounded agents, models and routers, skills and MCP, memory and code intelligence, and local-first security."
+>
+  <PageHero
+    eyebrow="Features"
+    title="One workspace for the whole loop"
+    description="Eight capability areas, one local service. Not a chat window bolted onto an editor. The same local service owns conversations, runs, files, terminals, permissions, and model traffic."
+    breadcrumb={[{ label: 'Features' }]}
+  />
+
+  <section class="section" id="capabilities">
     <div class="container">
-      <p class="lead">
-        Eight capability areas, one local service. The pages below are the
-        canonical documentation for each feature; every public status here is
-        stated in the
+      <div class="section-masthead split-masthead">
+        <div>
+          <p class="eyebrow">Capability ledger</p>
+          <h2>What works now, with limits shown.</h2>
+        </div>
+        <p>
+          Every public status here is stated in the maintained feature status
+          report with its evidence path. Limits are listed next to each claim.
+        </p>
+      </div>
+
+      <div class="ledger" data-reveal-group>
+        {
+          features.map((feature, index) => (
+            <article class="ledger-row" data-reveal>
+              <span class="ledger-index">{String(index + 1).padStart(2, '0')}</span>
+              <div class="ledger-title">
+                <Icon name={feature.icon} size={19} />
+                <h3>{feature.title}</h3>
+              </div>
+              <p class="ledger-body">{feature.body}</p>
+              <div class="ledger-side">
+                <span class="status-tag">{feature.status}</span>
+                <p class="ledger-limit">
+                  <span>Limit</span>
+                  {feature.limit}
+                </p>
+              </div>
+            </article>
+          ))
+        }
+      </div>
+
+      <p class="section-footnote">
+        These are the current source-tree statuses. The detailed record,
+        including evidence and remaining gaps, is the
         <a href={SITE.featureStatus} target="_blank" rel="noopener noreferrer">
           feature status report
-        </a>
-        with its evidence path.
+        </a>.
       </p>
+    </div>
+  </section>
 
-      <div class="category-grid">
-        {categories.map((category) => (
-          <Card href={withBase(category.href)} class="category-card">
-            <span class="category-icon">
-              <Icon name={category.icon} size={20} />
-            </span>
-            <h3>{category.name}</h3>
-            <p>{category.description}</p>
-            <span class="text-link">
-              Read the feature
-              <Icon name="arrow-right" size={15} />
-            </span>
-          </Card>
-        ))}
-      </div>
-
-      <div class="note-card">
-        <Icon name="shield" size={18} />
+  <section class="section section-soft" id="feature-pages">
+    <div class="container">
+      <div class="section-masthead split-masthead">
         <div>
-          <strong>How to read these pages</strong>
-          {categories.map((category) => (
-            <p >
-              <strong>{category.name}:</strong> {statusNotes[category.name]}
-            </p>
-          ))}
+          <p class="eyebrow">Feature pages</p>
+          <h2>Read the detail pages.</h2>
         </div>
+        <p>
+          Each category is the canonical page for that area. Statuses and
+          limits match the capability ledger above.
+        </p>
+      </div>
+
+      <div class="doc-index" data-reveal-group>
+        {
+          categories.map((category, index) => (
+            <a class="doc-row" href={withBase(category.href)} data-reveal>
+              <span class="doc-num">{String(index + 1).padStart(2, '0')}</span>
+              <span class="doc-icon"><Icon name={category.icon} size={18} /></span>
+              <span class="doc-copy">
+                <strong>{category.name}</strong>
+                <span>{category.description}</span>
+              </span>
+              <Icon name="arrow-right" size={17} />
+            </a>
+          ))
+        }
       </div>
     </div>
   </section>
-
-  <section class="section section-soft">
-    <div class="container">
-      <header class="section-head">
-        <p class="eyebrow">Get started</p>
-        <h2>The path, in five steps</h2>
-      </header>
-      <ol class="steps">
-        {installationSteps.map((step) => (
-          <li class="step">
-            <span class="step-number">{step.n}</span>
-            <h3>{step.title}</h3>
-            <p>{step.body}</p>
-          </li>
-        ))}
-      </ol>
-    </div>
-  </section>
-
-  <section class="section" id="platforms">
-    <div class="container">
-      <header class="section-head">
-        <p class="eyebrow">Platforms</p>
-        <h2>Where you can use it</h2>
-      </header>
-      <div class="platform-grid">
-        {platforms.map((platform) => (
-          <Card href={withBase(platform.href)} class="platform-card">
-            <span class="platform-icon">
-              <Icon name={platform.icon} size={20} />
-            </span>
-            <h3>{platform.name}</h3>
-            <p>{platform.body}</p>
-            <span class="text-link">
-              Downloads
-              <Icon name="arrow-right" size={15} />
-            </span>
-          </Card>
-        ))}
-      </div>
-    </div>
-  </section>
-  </BaseLayout>
+</BaseLayout>
