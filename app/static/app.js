@@ -263,7 +263,7 @@ async function loadProjects() {
 }
 
 function activeProjectName() {
-  if (!state.activeProject) return "Default project";
+  if (!state.activeProject) return "No project";
   return state.activeProject.name;
 }
 

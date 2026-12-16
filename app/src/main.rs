@@ -667,9 +667,11 @@ fn migrate_message_attachments(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Give a pre-projects database its `project_id` column, a first project, and
-/// backfill every existing conversation into it, so nothing is orphaned by the
-/// upgrade and switching projects never shows an empty history.
+/// Give a pre-projects database its `project_id` column. Older builds then
+/// auto-created a folderless "Default" project and moved unassigned threads
+/// into it. Projects are now created only by the person, so that placeholder
+/// is removed and its threads are released to "No project" (`NULL`) instead of
+/// being deleted with it.
 fn migrate_projects(conn: &Connection) -> rusqlite::Result<()> {
     let has_column = {
         let mut stmt = conn.prepare("PRAGMA table_info(conversations)")?;
@@ -683,29 +685,19 @@ fn migrate_projects(conn: &Connection) -> rusqlite::Result<()> {
             "ALTER TABLE conversations ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE CASCADE;",
         )?;
     }
-    let now = now_seconds();
-    let existing = conn
-        .query_row(
-            "SELECT id FROM projects ORDER BY created_at LIMIT 1",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    let fallback = match existing {
-        Some(id) => id,
-        None => {
-            let id = Uuid::new_v4().to_string();
-            conn.execute(
-                "INSERT INTO projects(id,name,folder_path,created_at,updated_at) VALUES(?1,'Default','',?2,?2)",
-                params![id, now],
-            )?;
-            id
-        }
-    };
-    conn.execute(
-        "UPDATE conversations SET project_id=?1 WHERE project_id IS NULL OR project_id=''",
-        params![fallback],
+    let legacy = conn.prepare(
+        "SELECT id FROM projects WHERE name='Default' AND folder_path=''",
     )?;
+    let legacy_ids = legacy
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in legacy_ids {
+        conn.execute(
+            "UPDATE conversations SET project_id=NULL WHERE project_id=?1",
+            [&id],
+        )?;
+        conn.execute("DELETE FROM projects WHERE id=?1", [&id])?;
+    }
     Ok(())
 }
 
@@ -965,20 +957,13 @@ pub(crate) fn active_project_id(state: &AppState) -> String {
         .optional()
         .ok()
         .flatten();
-    let id = match replacement {
-        Some(id) => id,
-        None => {
-            let id = Uuid::new_v4().to_string();
-            let now = now_seconds();
-            let _ = conn.execute(
-                "INSERT INTO projects(id,name,folder_path,created_at,updated_at) VALUES(?1,'Default','',?2,?2)",
-                params![id, now],
-            );
-            id
-        }
-    };
-    cfg.active_project = id.clone();
-    let _ = save_config_file(&state.config_path, &cfg);
+    // No usable project: the person has not created one (or all are archived),
+    // so the app runs without an active project. Projects are never invented.
+    let id = replacement.unwrap_or_default();
+    if cfg.active_project != id {
+        cfg.active_project = id.clone();
+        let _ = save_config_file(&state.config_path, &cfg);
+    }
     id
 }
 
@@ -1022,7 +1007,8 @@ fn ensure_setup(state: &AppState) -> Result<SchemaUpgrade, Box<dyn std::error::E
         save_config_file(&state.config_path, &Config::defaults())?;
     }
     let upgrade = initialize_database(&state.database_path)?;
-    // Warm the active-project pointer (also creates the first project).
+    // Clear a stale active-project pointer; projects are created only by the
+    // person, never by startup.
     active_project_id(state);
     // Migration, idempotent: any credential still sitting as plaintext in
     // config.json (pre-keychain stores and upgrades) moves into the OS
@@ -3564,7 +3550,9 @@ async fn list_conversations(
              COALESCE(v.token_budget,0), COALESCE(v.model,'') AS model,
              COALESCE(v.model_selection,'') AS model_selection,
              COALESCE(v.project_id,'') AS project_id, COALESCE(v.archived_at,0) AS archived_at
-             FROM conversations v WHERE v.project_id=?1 {archived_clause}
+             FROM conversations v
+             WHERE (v.project_id=?1 OR (?1='' AND (v.project_id IS NULL OR v.project_id='')))
+             {archived_clause}
              ORDER BY {order_clause}")
         };
         let mut stmt = conn.prepare(&sql)?;
@@ -3655,7 +3643,7 @@ async fn create_conversation(
     let project = active_project_id(&state);
     match open_db(&state.database_path).and_then(|conn| {
         conn.execute(
-            "INSERT INTO conversations(id,title,project_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?4)",
+            "INSERT INTO conversations(id,title,project_id,created_at,updated_at) VALUES(?1,?2,NULLIF(?3,''),?4,?4)",
             params![id, title, project, now],
         )
     }) {
@@ -3698,12 +3686,7 @@ async fn update_conversation(
     if title.as_deref() == Some("") {
         return json_error(StatusCode::BAD_REQUEST, "A thread title cannot be empty.");
     }
-    if project_id.as_deref() == Some("") {
-        return json_error(
-            StatusCode::BAD_REQUEST,
-            "A thread must belong to a project.",
-        );
-    }
+
 
     let result = (|| -> rusqlite::Result<bool> {
         let mut conn = open_db(&state.database_path)?;
@@ -3717,18 +3700,26 @@ async fn update_conversation(
             return Ok(false);
         }
         if let Some(project) = project_id.as_deref() {
-            let known = tx
-                .query_row("SELECT id FROM projects WHERE id=?1", [project], |row| {
-                    row.get::<_, String>(0)
-                })
-                .optional()?;
-            if known.is_none() {
-                return Err(rusqlite::Error::QueryReturnedNoRows);
+            if project.is_empty() {
+                // An empty id removes the project assignment ("No project").
+                tx.execute(
+                    "UPDATE conversations SET project_id=NULL WHERE id=?1",
+                    [&id],
+                )?;
+            } else {
+                let known = tx
+                    .query_row("SELECT id FROM projects WHERE id=?1", [project], |row| {
+                        row.get::<_, String>(0)
+                    })
+                    .optional()?;
+                if known.is_none() {
+                    return Err(rusqlite::Error::QueryReturnedNoRows);
+                }
+                tx.execute(
+                    "UPDATE conversations SET project_id=?1 WHERE id=?2",
+                    params![project, id],
+                )?;
             }
-            tx.execute(
-                "UPDATE conversations SET project_id=?1 WHERE id=?2",
-                params![project, id],
-            )?;
         }
         if let Some(title) = title.as_deref() {
             tx.execute(

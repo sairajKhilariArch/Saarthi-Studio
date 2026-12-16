@@ -246,17 +246,17 @@
       },
       { label: "Token budget…", run: () => void window.setThreadTokenBudget(conversation) },
     ];
-    if (state.projects.length > 1) {
+    const moveTargets = state.projects
+      .filter((candidate) => candidate.id !== (project ? project.id : ""))
+      .slice(0, 12);
+    if (moveTargets.length) {
       items.push({ separator: true }, { labelText: "Move to project" });
-      state.projects
-        .filter((candidate) => candidate.id !== (project ? project.id : ""))
-        .slice(0, 12)
-        .forEach((candidate) => {
-          items.push({
-            label: candidate.name,
-            run: () => void patchThread(conversation, { project_id: candidate.id }, `Moved to ${candidate.name}.`),
-          });
+      moveTargets.forEach((candidate) => {
+        items.push({
+          label: candidate.name,
+          run: () => void patchThread(conversation, { project_id: candidate.id }, `Moved to ${candidate.name}.`),
         });
+      });
     }
     items.push(
       { separator: true },
