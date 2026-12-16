@@ -1,5 +1,12 @@
 # Website changelog
 
+## 0.6.4
+
+### Fixed
+
+- Fixed the documentation page layout: the sidebar and article now sit side by
+  side on desktop instead of stacking.
+
 ## 0.6.3
 
 ### Fixed

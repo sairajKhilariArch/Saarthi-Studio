@@ -1187,12 +1187,15 @@ ul, ol {
    DOCS — documentation pages
    ============================================================ */
 .docs-shell {
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 0;
   max-width: var(--max);
   margin-inline: auto;
   padding-top: 2rem;
+}
+
+.docs-grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 0;
 }
 
 .docs-sidebar {
@@ -1783,7 +1786,7 @@ ul, ol {
   .mobile-nav:not([hidden]) {
     display: block;
   }
-  .docs-shell {
+  .docs-grid {
     grid-template-columns: 1fr;
   }
   .docs-sidebar {
