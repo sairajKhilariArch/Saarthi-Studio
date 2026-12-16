@@ -1,3 +1,7 @@
+## 4.21.8
+
+The composer toolbar stays on one line. Context, Media, Transcribe, Meaning, Deep and Skill no longer wrap onto a second row. When the row runs out of room, the keyboard hint drops first and the remaining tools move into a hamburger menu that slides open smoothly with Escape and outside-click close. The layout re-measures on window or composer resize. No release or tag is published.
+
 ## 4.21.7
 
 Deep search connections. Deep search can now use Brave Search, Serper and a self-hosted SearXNG instance in addition to Exa and Tavily. The Deep search settings gain a SearXNG URL field (HTTPS anywhere, plain HTTP only on localhost) and a Test search connection button that saves the settings and runs one real query through `POST /api/search/test`, reporting the result count, latency or the provider's error. Unsupported or incomplete connections are refused with a message that names the missing setting. Parsers and the connection-test flow are covered by unit tests and a loopback SearXNG fixture. No release or tag is published.

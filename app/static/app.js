@@ -3421,6 +3421,85 @@ function setDeepSearch(on) {
 
 try { setDeepSearch(localStorage.getItem("deepSearch") === "true"); } catch { /* private mode */ }
 
+/* Composer toolbar: every tool stays on one line. When the row runs out of
+   room, the last tools move into a hamburger menu that slides open. */
+let composerToolsItems = [];
+let composerToolsQueued = false;
+
+function setComposerMoreOpen(open) {
+  const menu = $("composerMoreMenu");
+  const button = $("composerMoreBtn");
+  if (!menu || !button) return;
+  menu.classList.toggle("open", open);
+  button.classList.toggle("active", open);
+  button.setAttribute("aria-expanded", String(open));
+  if (!open) {
+    if (typeof closeSkillMenu === "function") closeSkillMenu();
+    if (typeof toggleThinkingMenu === "function") toggleThinkingMenu(false);
+  }
+}
+
+function layoutComposerTools() {
+  const bar = document.querySelector(".composer-bar");
+  const tools = $("composerTools");
+  const menu = $("composerMoreMenu");
+  const wrap = $("composerMoreWrap");
+  if (!bar || !tools || !menu || !wrap) return;
+  if (menu.classList.contains("open")) return;
+  composerToolsItems.forEach((item) => tools.appendChild(item));
+  bar.classList.remove("condensed");
+  wrap.classList.add("hidden");
+  if (tools.scrollWidth <= tools.clientWidth + 1) return;
+  bar.classList.add("condensed");
+  wrap.classList.remove("hidden");
+  for (let index = composerToolsItems.length - 1; index >= 0; index -= 1) {
+    if (tools.scrollWidth <= tools.clientWidth + 1) break;
+    const item = composerToolsItems[index];
+    if (item.style.display === "none" || !item.parentElement) continue;
+    menu.insertBefore(item, menu.firstChild);
+  }
+}
+
+function queueComposerToolsLayout() {
+  if (composerToolsQueued) return;
+  composerToolsQueued = true;
+  window.requestAnimationFrame(() => {
+    composerToolsQueued = false;
+    layoutComposerTools();
+  });
+}
+
+function initComposerOverflow() {
+  const tools = $("composerTools");
+  const menu = $("composerMoreMenu");
+  const button = $("composerMoreBtn");
+  const wrap = $("composerMoreWrap");
+  if (!tools || !menu || !button || !wrap) return;
+  composerToolsItems = Array.from(tools.children);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setComposerMoreOpen(!menu.classList.contains("open"));
+  });
+  menu.addEventListener("click", (event) => event.stopPropagation());
+  document.addEventListener("click", () => setComposerMoreOpen(false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.classList.contains("open")) setComposerMoreOpen(false);
+  });
+  const relayout = () => {
+    setComposerMoreOpen(false);
+    queueComposerToolsLayout();
+  };
+  window.addEventListener("resize", relayout);
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(relayout);
+    observer.observe(document.querySelector(".composer-bar") || tools);
+  }
+  queueComposerToolsLayout();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => layoutComposerTools());
+  }
+}
+
 async function sendMessage(preset = null, options = {}) {
   if (state.busy) return;
   const retrying = Boolean(options.retry);
@@ -13719,6 +13798,7 @@ function bindEvents() {
   $("semanticBtn").addEventListener("click", () => semanticSearch());
   $("attachContextBtn").addEventListener("click", attachFromComposer);
   $("deepToggle").addEventListener("click", () => setDeepSearch(!state.deepSearch));
+  initComposerOverflow();
   $("skillPickerBtn").addEventListener("click", (event) => {
     event.stopPropagation();
     toggleSkillMenu();

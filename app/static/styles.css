@@ -786,9 +786,44 @@ tr:last-child td { border-bottom: 0; }
 /* The card's focus ring is the indicator; suppress the global focus-visible
    outline on the inner textarea so focus never draws a double ring. */
 .composer textarea:focus-visible { outline: none; }
-.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line-soft); flex-wrap: nowrap; }
 .composer-left, .composer-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.composer-right { margin-left: auto; }
+.composer-left { flex: 1 1 auto; }
+.composer-right { margin-left: auto; flex: none; }
+.composer-tools { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.composer-tools > * { flex: none; }
+.composer-bar.condensed .composer-hint { display: none; }
+.composer-more-wrap { position: relative; flex: none; }
+.composer-more-btn {
+  display: grid; place-items: center; width: 30px; height: 30px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--dim);
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.composer-more-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-strong); }
+.composer-more-btn.active { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+.composer-more-btn .icon { width: 15px; height: 15px; }
+.composer-more-menu {
+  position: absolute; right: 0; left: auto; bottom: calc(100% + 8px); z-index: 46;
+  min-width: 190px; max-width: 250px; padding: 6px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow-2); transform-origin: bottom right;
+  opacity: 0; transform: translateY(8px) scale(.96);
+  visibility: hidden; pointer-events: none;
+  transition: opacity .16s ease, transform .16s ease, visibility 0s linear .16s;
+}
+.composer-more-menu.open {
+  opacity: 1; transform: translateY(0) scale(1);
+  visibility: visible; pointer-events: auto;
+  transition: opacity .16s ease, transform .16s ease, visibility 0s;
+}
+.composer-more-menu > * { flex: none; width: 100%; }
+.composer-more-menu > .btn, .composer-more-menu .skill-picker-wrap > .btn { justify-content: flex-start; }
+.composer-more-menu .skill-picker-wrap > .btn { width: 100%; }
+.composer-more-menu .skill-picker-wrap > .skill-menu {
+  left: 0; right: auto; bottom: calc(100% + 4px);
+  min-width: 200px; max-width: min(300px, 80vw);
+}
 .kbd-hint { font-size: 11px; color: var(--faint); white-space: nowrap; }
 kbd {
   font-family: var(--sans); font-size: 11px; padding: 1px 4px; border-radius: 4px;
@@ -998,6 +1033,10 @@ kbd {
   .suggestions { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
+  .composer-bar { gap: 6px; }
+  .composer-left, .composer-right { gap: 5px; }
+  .mode-btn { padding: 4px 8px; }
+  .model-chip { max-width: 88px; }
   .tabbar-tools .status-pill { display: none; }
   .editor-actions .btn:nth-child(2) { display: none; }
   .gutter { min-width: 38px; padding-right: 7px; }
@@ -2013,6 +2052,7 @@ kbd {
   .onboarding-steps .status-pill { justify-self: start; }
 }
 @media (max-width: 520px) {
+  #contextMeter { display: none; }
   .command-card, .shortcut-card, .onboarding-card { width: calc(100vw - 32px); margin-top: 4vh; }
   .command-foot { flex-wrap: wrap; }
 }

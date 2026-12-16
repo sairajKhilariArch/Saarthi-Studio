@@ -392,44 +392,52 @@
           <textarea id="prompt" rows="2" placeholder="Ask anything — paste an error or reference a file…"></textarea>
           <div class="composer-bar">
             <div class="composer-left">
-              <button id="attachContextBtn" class="btn btn-quiet btn-small" title="Attach the active file as context">
-                <svg class="icon"><use href="#i-plus"/></svg>Context
-              </button>
-              <button id="mediaAttachBtn" class="btn btn-quiet btn-small" title="Attach photos, audio or video to this message">
-                <svg class="icon"><use href="#i-clip"/></svg>Media
-              </button>
               <input id="mediaFileInput" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,audio/wav,audio/mpeg,audio/ogg,audio/mp4,video/mp4,video/webm">
-              <button id="transcribeBtn" class="btn btn-quiet btn-small" title="Transcribe an audio file to text">
-                <svg class="icon"><use href="#i-microphone"/></svg>Transcribe
-              </button>
-              <button id="semanticBtn" class="btn btn-quiet btn-small" title="Search the codebase by meaning (embeddings)">
-                <svg class="icon"><use href="#i-search"/></svg>Meaning
-              </button>
               <input id="transcribeAudio" type="file" hidden accept="audio/wav,audio/mpeg,audio/ogg,audio/mp4,audio/webm">
-              <div class="model-picker-wrap" style="display:none">
-                <select id="transcribeModel" class="btn btn-small" style="padding:2px 6px"></select>
-              </div>
-              <button id="deepToggle" class="btn btn-quiet btn-small" title="Deep search: research the question on the web with visible steps and cited sources" aria-pressed="false">
-                <svg class="icon"><use href="#i-search"/></svg>Deep
-              </button>
-              <div class="skill-picker-wrap" style="display:none">
-                <button id="thinkBtn" class="btn btn-quiet btn-small" title="Thinking: the reasoning level this message asks for" aria-haspopup="listbox" aria-expanded="false" aria-pressed="false">
-                  <svg class="icon"><use href="#i-spark"/></svg><span id="thinkLabel">Think: model default</span>
+              <div id="composerTools" class="composer-tools">
+                <button id="attachContextBtn" class="btn btn-quiet btn-small" title="Attach the active file as context">
+                  <svg class="icon"><use href="#i-plus"/></svg>Context
                 </button>
-                <div id="thinkingMenu" class="skill-menu hidden" role="listbox" aria-label="Thinking level">
-                  <div id="thinkingMenuList" class="skill-menu-list"></div>
+                <button id="mediaAttachBtn" class="btn btn-quiet btn-small" title="Attach photos, audio or video to this message">
+                  <svg class="icon"><use href="#i-clip"/></svg>Media
+                </button>
+                <button id="transcribeBtn" class="btn btn-quiet btn-small" title="Transcribe an audio file to text">
+                  <svg class="icon"><use href="#i-microphone"/></svg>Transcribe
+                </button>
+                <button id="semanticBtn" class="btn btn-quiet btn-small" title="Search the codebase by meaning (embeddings)">
+                  <svg class="icon"><use href="#i-search"/></svg>Meaning
+                </button>
+                <div class="model-picker-wrap" style="display:none">
+                  <select id="transcribeModel" class="btn btn-small" style="padding:2px 6px"></select>
+                </div>
+                <button id="deepToggle" class="btn btn-quiet btn-small" title="Deep search: research the question on the web with visible steps and cited sources" aria-pressed="false">
+                  <svg class="icon"><use href="#i-search"/></svg>Deep
+                </button>
+                <div class="skill-picker-wrap" style="display:none">
+                  <button id="thinkBtn" class="btn btn-quiet btn-small" title="Thinking: the reasoning level this message asks for" aria-haspopup="listbox" aria-expanded="false" aria-pressed="false">
+                    <svg class="icon"><use href="#i-spark"/></svg><span id="thinkLabel">Think: model default</span>
+                  </button>
+                  <div id="thinkingMenu" class="skill-menu hidden" role="listbox" aria-label="Thinking level">
+                    <div id="thinkingMenuList" class="skill-menu-list"></div>
+                  </div>
+                </div>
+                <span id="thinkHint" class="kbd-hint hidden"></span>
+                <div class="skill-picker-wrap">
+                  <button id="skillPickerBtn" class="btn btn-quiet btn-small" title="Attach a skill to this message" aria-haspopup="listbox" aria-expanded="false">
+                    <svg class="icon"><use href="#i-spark"/></svg>Skill
+                  </button>
+                  <div id="skillMenu" class="skill-menu hidden" role="listbox" aria-label="Skills">
+                    <div id="skillMenuList" class="skill-menu-list"></div>
+                  </div>
                 </div>
               </div>
-              <span id="thinkHint" class="kbd-hint hidden"></span>
-              <div class="skill-picker-wrap">
-                <button id="skillPickerBtn" class="btn btn-quiet btn-small" title="Attach a skill to this message" aria-haspopup="listbox" aria-expanded="false">
-                  <svg class="icon"><use href="#i-spark"/></svg>Skill
+              <span class="kbd-hint composer-hint"><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
+              <div id="composerMoreWrap" class="composer-more-wrap hidden">
+                <button id="composerMoreBtn" class="composer-more-btn" type="button" title="More composer tools" aria-label="More composer tools" aria-haspopup="true" aria-expanded="false" aria-controls="composerMoreMenu">
+                  <svg class="icon"><use href="#i-menu"/></svg>
                 </button>
-                <div id="skillMenu" class="skill-menu hidden" role="listbox" aria-label="Skills">
-                  <div id="skillMenuList" class="skill-menu-list"></div>
-                </div>
+                <div id="composerMoreMenu" class="composer-more-menu" role="menu" aria-label="More composer tools"></div>
               </div>
-              <span class="kbd-hint"><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
             </div>
             <div class="composer-right">
               <div id="modePicker" class="mode-picker" role="group" aria-label="Thread mode">
