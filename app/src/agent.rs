@@ -6501,9 +6501,12 @@ if __name__ == \"__main__\":\n    num = int(sys.argv[1])\n    print(\"EVEN\" if 
         let dir = std::env::temp_dir().join(format!("sarthi-agent-cmd-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let root = FsPath::new(&dir);
-        let output = run_command(root, "echo marker-stdout; echo marker-stderr 1>&2")
-            .await
-            .unwrap();
+        let command = if cfg!(windows) {
+            "echo marker-stdout & echo marker-stderr 1>&2"
+        } else {
+            "echo marker-stdout; echo marker-stderr 1>&2"
+        };
+        let output = run_command(root, command).await.unwrap();
         assert!(output.contains("marker-stdout"), "{output}");
         assert!(output.contains("marker-stderr"), "{output}");
         assert!(output.contains("exit: 0"), "{output}");
@@ -6514,12 +6517,14 @@ if __name__ == \"__main__\":\n    num = int(sys.argv[1])\n    print(\"EVEN\" if 
     async fn run_command_reports_a_nonzero_exit_as_a_failure_with_both_streams() {
         let dir = std::env::temp_dir().join(format!("sarthi-agent-cmd2-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let error = run_command(
-            FsPath::new(&dir),
-            "echo before-failure; echo real-reason 1>&2; exit 7",
-        )
-        .await
-        .expect_err("a non-zero exit must be an error, not a successful step");
+        let command = if cfg!(windows) {
+            "echo before-failure & echo real-reason 1>&2 & exit /b 7"
+        } else {
+            "echo before-failure; echo real-reason 1>&2; exit 7"
+        };
+        let error = run_command(FsPath::new(&dir), command)
+            .await
+            .expect_err("a non-zero exit must be an error, not a successful step");
         assert!(error.contains("exit 7"), "{error}");
         assert!(error.contains("before-failure"), "{error}");
         assert!(error.contains("real-reason"), "{error}");

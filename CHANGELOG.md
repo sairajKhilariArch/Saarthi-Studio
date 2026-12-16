@@ -1,3 +1,7 @@
+## 4.21.6
+
+Repository actions repair. The Source Control pane now has Rename, Delete and Compare for local branches: rename validates both names through `check-ref-format` and reports the new current branch; delete refuses `main`, `master` and the checked-out branch, uses `git branch -d` unless a forced delete is explicitly confirmed, and answers 409 for an unmerged branch; compare is a read-only view of how far two branches moved, the commits unique to each side and a bounded diffstat. Conflict entries in `git status --porcelain=v2` (`u` lines) now show the conflicted file path instead of a blob hash. Agent shell commands that run destructive Git operations (force-push, remote branch delete, hard reset, discarding checkout/restore, force branch delete, worktree force remove, stash drop/clear) are refused before they run, with `cd repo && git …` and `git -C repo …` forms recognized, and a non-zero command exit is now reported as a failure with both streams. The health route has a test that asserts the running build version and configured router. No release or tag is published.
+
 ## 4.21.0
 
 Functional workspace. The unified shell now restores the activity, project,
