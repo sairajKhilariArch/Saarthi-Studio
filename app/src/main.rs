@@ -1368,7 +1368,7 @@ pub(crate) fn reach_error(base_url: &str, detail: String) -> String {
         message += "\n\nOmniRoute (port 20128) is not running. Start it in the Integrations view, or install it once from the Router panel in Studio.";
     } else if crate::router::freellmapi_desktop_installed()
         && crate::router::compose_dir().is_none()
-        && crate::router::desktop_app_port().map_or(false, |port| {
+        && crate::router::desktop_app_port().is_some_and(|port| {
             base_url.contains(&format!("localhost:{port}"))
                 || base_url.contains(&format!("127.0.0.1:{port}"))
         })

@@ -1,3 +1,7 @@
+## 4.21.19
+
+CI green fixes. Rust formatting is restored, Clippy warnings are fixed (`module_inception`, `needless_return`, Windows-only dead code and `map_or`), and `terminal-screen.js` is added to the `.deb` assets so the package includes every runtime UI file. The Release Audit now exempts the historical v4.0.0 release's known missing assets (`SHA256SUMS.txt`, AppImage and SBOM) by exact name.
+
 ## 4.21.18
 
 Features researched from Hermes Agent. Studio now auto-loads project instruction files from the open workspace root: `SOUL.md`, `.hermes.md`, `AGENTS.md`, `CLAUDE.md` and `.cursorrules`. They are read fresh for every chat turn and agent run, obey privacy exclusions, and have size caps. Chat also supports explicit `@folder/` references, which attach a safe, names-only folder tree without dumping file contents. The composer placeholder and workspace settings hint now mention these features.

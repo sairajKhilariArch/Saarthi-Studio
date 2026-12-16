@@ -98,7 +98,8 @@ const FREELLMAPI_DESKTOP_PORT: u16 = 31415;
 fn desktop_app_dir() -> Option<PathBuf> {
     if let Some(override_dir) = std::env::var_os("FREE_AI_STUDIO_DESKTOP_APP_DIR") {
         let dir = PathBuf::from(override_dir);
-        return (dir.join("config.json").is_file() || dir.join("freeapi.db").is_file()).then_some(dir);
+        return (dir.join("config.json").is_file() || dir.join("freeapi.db").is_file())
+            .then_some(dir);
     }
     let mut candidates = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -158,11 +159,9 @@ fn read_unified_api_key(db_path: &FsPath) -> Option<String> {
     if !db_path.is_file() {
         return None;
     }
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
+    let conn =
+        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .ok()?;
     let _ = conn.busy_timeout(Duration::from_millis(500));
     let value: String = conn
         .query_row(

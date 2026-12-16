@@ -284,6 +284,7 @@ fn api_summary() -> Value {
 /* platform snapshot                                                          */
 /* -------------------------------------------------------------------------- */
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Debug, Default)]
 struct CpuState {
     process_ticks: u64,
@@ -294,6 +295,7 @@ struct CpuState {
     network_tx: u64,
 }
 
+#[cfg(target_os = "linux")]
 static LAST_CPU: LazyLock<Mutex<CpuState>> = LazyLock::new(|| Mutex::new(CpuState::default()));
 static GPU_CACHE: LazyLock<Mutex<Option<(Instant, Value)>>> = LazyLock::new(|| Mutex::new(None));
 static STARTUP_MS: OnceLock<f64> = OnceLock::new();
@@ -593,7 +595,7 @@ fn disk_usage(state: &AppState) -> Value {
     #[cfg(target_os = "windows")]
     {
         let _ = path;
-        return json!({ "available": false, "note": "Disk free space is not queried on this build." });
+        json!({ "available": false, "note": "Disk free space is not queried on this build." })
     }
     #[cfg(not(target_os = "windows"))]
     {

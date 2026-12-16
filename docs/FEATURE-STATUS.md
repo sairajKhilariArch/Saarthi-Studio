@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.19 (2026-12-16):** CI green fixes: Rust formatting, Clippy warnings, `.deb` asset list includes `terminal-screen.js`, and the Release Audit exempts the known incomplete historical v4.0.0 assets.
+
 **Revision 4.21.18 (2026-12-16):** Hermes Agent feature parity. Studio auto-loads project instruction files (`SOUL.md`, `.hermes.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`) from the open workspace root into chat and agent-run context, with privacy exclusions and size caps. `@folder/` references now attach a bounded names-only folder tree beside existing file references.
 
 **Revision 4.21.17 (2026-12-16):** Agent modules moved into `app/src/agent/` (`agent.rs`, `multi_agent.rs` and `mod.rs`); old crate paths remain available through re-exports.

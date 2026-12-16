@@ -14,10 +14,10 @@
 #   GH_API_URL            API base for a fixture server
 #   MIN_RELEASE_VERSION   first version to audit (default: 3.4.0)
 #
-# Four releases published before the 11-asset contract existed are known to be
+# Releases published before the current asset contract existed are known to be
 # incomplete and cannot be repaired without republishing an immutable release
 # page. Each one is exempted by exact tag and exact asset name below; any other
-# release, and any additional gap in those four, still fails the audit.
+# release, and any additional gap in those releases, still fails the audit.
 
 set -euo pipefail
 
@@ -50,6 +50,13 @@ fi
 # named here must still make the audit fail, including on these four tags.
 known_missing_assets() {
   case "$1" in
+    4.0.0)
+      cat <<'EOF'
+SHA256SUMS.txt
+sarthi-studio_4.0.0_x86_64.AppImage
+sbom.cdx.json
+EOF
+      ;;
     3.83.0)
       cat <<'EOF'
 sarthi-studio_3.83.0_macos-universal.app.zip

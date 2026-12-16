@@ -2461,7 +2461,11 @@ mod tests {
         let fixture = Fixture::new("folder-ref");
         fs::create_dir_all(fixture.path("app/src")).unwrap();
         fs::write(fixture.path("app/src/main.rs"), "fn main() {}\n").unwrap();
-        fs::write(fixture.path("app/src/secret.rs"), "const KEY: &str = \"x\";\n").unwrap();
+        fs::write(
+            fixture.path("app/src/secret.rs"),
+            "const KEY: &str = \"x\";\n",
+        )
+        .unwrap();
         fs::write(fixture.path("app/README.md"), "# App\n").unwrap();
         let root = fs::canonicalize(&fixture.root).unwrap();
 

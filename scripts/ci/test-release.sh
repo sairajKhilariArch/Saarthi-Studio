@@ -302,7 +302,7 @@ else
   pass "audit rejects a release with a missing asset"
 fi
 
-# --- the four known-incomplete historical releases ---------------------------
+# --- the known-incomplete historical releases --------------------------------
 # These release pages predate the 11-asset contract and cannot be rebuilt. Each
 # fixture removes exactly the names that release actually lacks, then one asset
 # it does have: the first audit must pass and the second must fail. This pins
@@ -339,6 +339,10 @@ check_known_release() { # version, an asset it has, then the names it lacks
   fi
 }
 
+check_known_release 4.0.0 free-ai-studio-vscode.vsix \
+  SHA256SUMS.txt \
+  sarthi-studio_4.0.0_x86_64.AppImage \
+  sbom.cdx.json
 check_known_release 3.83.0 free-ai-studio-vscode.vsix \
   sarthi-studio_3.83.0_macos-universal.app.zip \
   sarthi-studio_3.83.0_macos-universal.tar.gz \
