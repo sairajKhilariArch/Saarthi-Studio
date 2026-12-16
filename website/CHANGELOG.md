@@ -1,5 +1,13 @@
 # Website changelog
 
+## 0.6.2
+
+### Changed
+
+- Moved the Latest build section, download buttons, and attached file list
+  from the home page to the Downloads page. The home page now points to the
+  Downloads tab for release files.
+
 ## 0.6.1
 
 ### Changed

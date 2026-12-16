@@ -4,13 +4,7 @@ import Button from '../components/Button.astro';
 import Icon from '../components/Icon.astro';
 import LoopScene from '../components/LoopScene.astro';
 import { SITE } from '../lib/site';
-import {
-  ASSETS,
-  LATEST_RELEASE,
-  LATEST_STABLE_RELEASE,
-  TOTAL_ASSETS,
-  formatBytes,
-} from '../lib/releases';
+import { ASSETS, LATEST_RELEASE } from '../lib/releases';
 import { getSourceVersion } from '../lib/source';
 import { withBase } from '../lib/url';
 
@@ -429,55 +423,6 @@ const docsIndex = [
         <a href={withBase('/docs/')}>Browse all documentation</a> — providers, agents,
         the workspace IDE, skills and MCP, privacy, and troubleshooting.
       </p>
-    </div>
-  </section>
-
-  <section class="section release-section" id="release">
-    <div class="container release-grid">
-      <div class="release-copy" data-reveal>
-        <p class="eyebrow">Latest build</p>
-        <h2>{LATEST_RELEASE.tag}</h2>
-        <p>
-          Published {LATEST_RELEASE.date} · {TOTAL_ASSETS} files on GitHub Releases.
-          {sourceVersion && <> The source tree is at {sourceVersion}.</>}
-          {LATEST_STABLE_RELEASE.tag !== LATEST_RELEASE.tag && (
-            <> Newest stable tag is {LATEST_STABLE_RELEASE.tag}, with no build assets yet.</>
-          )}
-        </p>
-        <div class="hero-actions">
-          <Button href={withBase('/download/')} size="lg">
-            <Icon name="download" size={18} />
-            Download {LATEST_RELEASE.tag}
-          </Button>
-          <Button href={LATEST_RELEASE.url} variant="secondary" size="lg">
-            Release notes
-            <Icon name="arrow-up-right" size={17} />
-          </Button>
-        </div>
-        <p class="release-note">
-          Desktop installers are unsigned. Verify each file against the
-          published checksums when the release attaches them.
-        </p>
-      </div>
-
-      <div class="release-manifest" data-reveal>
-        <div class="manifest-head">
-          <span>Attached files</span>
-          <span>{TOTAL_ASSETS}</span>
-        </div>
-        <ul>
-          {
-            LATEST_RELEASE.assets.map((asset) => (
-              <li>
-                <a href={asset.url} target="_blank" rel="noopener noreferrer">
-                  {asset.name}
-                </a>
-                <span>{formatBytes(asset.size)}</span>
-              </li>
-            ))
-          }
-        </ul>
-      </div>
     </div>
   </section>
 

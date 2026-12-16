@@ -1,11 +1,21 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import PageHero from '../../components/PageHero.astro';
+import Button from '../../components/Button.astro';
 import Card from '../../components/Card.astro';
 import Icon from '../../components/Icon.astro';
-import { LATEST_RELEASE, ASSETS, TOTAL_ASSETS } from '../../lib/releases';
+import {
+  LATEST_RELEASE,
+  LATEST_STABLE_RELEASE,
+  ASSETS,
+  TOTAL_ASSETS,
+  formatBytes,
+} from '../../lib/releases';
+import { getSourceVersion } from '../../lib/source';
 import { SITE } from '../../lib/site';
 import { withBase } from '../../lib/url';
+
+const sourceVersion = getSourceVersion();
 
 const formats = (items: Array<[string, string]>) =>
   items
@@ -67,25 +77,70 @@ const platforms = [
   <PageHero
     eyebrow="Downloads"
     title="Get Sarthi Studio"
-    description="Pick your platform. Every file below is attached to the latest GitHub release by the release workflow. When the release attaches SHA256SUMS.txt, use it to verify what you downloaded."
+    description="Download the files attached to the latest GitHub release, or pick your platform for install steps. When the release attaches SHA256SUMS.txt, use it to verify what you downloaded."
     breadcrumb={[{ label: 'Downloads' }]}
   />
 
-  <section class="section">
+  <section class="section release-section" id="release">
+    <div class="container release-grid">
+      <div class="release-copy" data-reveal>
+        <p class="eyebrow">Latest build</p>
+        <h2>{LATEST_RELEASE.tag}</h2>
+        <p>
+          Published {LATEST_RELEASE.date} · {TOTAL_ASSETS} files on GitHub Releases.
+          {sourceVersion && <> The source tree is at {sourceVersion}.</>}
+          {LATEST_STABLE_RELEASE.tag !== LATEST_RELEASE.tag && (
+            <> Newest stable tag is {LATEST_STABLE_RELEASE.tag}, with no build assets yet.</>
+          )}
+        </p>
+        <div class="hero-actions">
+          <Button href="#platforms" size="lg">
+            <Icon name="download" size={18} />
+            Download {LATEST_RELEASE.tag}
+          </Button>
+          <Button href={LATEST_RELEASE.url} variant="secondary" size="lg">
+            Release notes
+            <Icon name="arrow-up-right" size={17} />
+          </Button>
+        </div>
+        <p class="release-note">
+          Desktop installers are unsigned. Verify each file against the
+          published checksums when the release attaches them.
+        </p>
+      </div>
+
+      <div class="release-manifest" data-reveal>
+        <div class="manifest-head">
+          <span>Attached files</span>
+          <span>{TOTAL_ASSETS}</span>
+        </div>
+        <ul>
+          {
+            LATEST_RELEASE.assets.map((asset) => (
+              <li>
+                <a href={asset.url} target="_blank" rel="noopener noreferrer">
+                  {asset.name}
+                </a>
+                <span>{formatBytes(asset.size)}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-soft" id="platforms">
     <div class="container">
-      <div class="release-banner">
-        <strong>Latest release: {LATEST_RELEASE.tag}</strong>
-        <span class="release-meta">Published {LATEST_RELEASE.date} · {TOTAL_ASSETS} assets</span>
-        <a href={LATEST_RELEASE.url} target="_blank" rel="noopener noreferrer">
-          Release notes ↗
-        </a>
-        {ASSETS.sums.name ? (
-          <a href={ASSETS.sums.url} target="_blank" rel="noopener noreferrer">
-            SHA256SUMS.txt ↗
-          </a>
-        ) : (
-          <span class="release-meta">No checksum file attached</span>
-        )}
+      <div class="section-masthead split-masthead">
+        <div>
+          <p class="eyebrow">Platforms</p>
+          <h2>Pick your platform.</h2>
+        </div>
+        <p>
+          Each platform page lists the exact files and install steps for the
+          latest release. Missing formats are not linked.
+        </p>
       </div>
 
       <div class="platform-grid">
