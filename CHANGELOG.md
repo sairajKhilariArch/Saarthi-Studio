@@ -1,3 +1,7 @@
+## 4.21.15
+
+Terminal cursor, ANSI colors and appearance settings. The terminal screen now keeps per-cell SGR styles and renders all 16 ANSI colors, 256-color and truecolor values, bold, dim, italic, underline, inverse and strikethrough. A visible cursor is drawn in the terminal grid, with block, bar, underline and outline shapes plus blinking. Settings → Terminal adds color schemes (Sarthi Dark, Midnight, Solarized Dark, Dracula, Gruvbox Dark, Light or custom), font family/size, line height, cursor shape/blink, background, text, cursor color and all 16 ANSI palette colors. Preferences are saved in localStorage and applied immediately; terminal sizing follows the chosen font size and line height.
+
 ## 4.21.14
 
 Fix the definition test source paths after the module move. `definition.test.js` now reads `src/workbench/index.rs` and `src/workbench/contract.rs` instead of the removed flat paths.

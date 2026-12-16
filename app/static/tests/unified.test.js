@@ -233,6 +233,20 @@ test("file previews, exports and artifact mutations use real workspace routes", 
   assert.match(css, /\.artifact-image/);
 });
 
+test("terminal settings expose cursor, fonts and the full ANSI palette", () => {
+  assert.match(unified, /id="terminalAppearance"/);
+  assert.match(unified, /terminalCursorStyle/);
+  assert.match(unified, /terminalCursorBlink/);
+  assert.match(unified, /terminalAnsiColors/);
+  assert.match(unified, /terminalResetAppearance/);
+  assert.match(app, /window\.TerminalAppearance =/);
+  assert.match(app, /TERMINAL_PRESETS/);
+  const screen = read("terminal-screen.js");
+  assert.match(screen, /case "m": applySgr\(term, clean\); break;/);
+  assert.match(screen, /terminal-cursor/);
+  assert.match(css, /\.terminal-color-grid/);
+});
+
 test("terminal sessions are listed, switchable and never replace old scrollback", () => {
   const terminal = readRust("workbench/terminal.rs");
   assert.match(terminal, /\.route\("\/api\/terminal", get\(terminal_list\)\)/);

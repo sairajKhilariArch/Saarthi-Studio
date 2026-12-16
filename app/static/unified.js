@@ -1245,7 +1245,31 @@
     ensureSettingsSection("terminal", "Terminal", `
       <p class="muted">The terminal starts in the open project folder. The shell is resolved by the platform adapter reported by the server.</p>
       <div id="settingsTerminalInfo" class="settings-kv"></div>
-      <div class="settings-action-row"><button type="button" class="btn btn-quiet" id="settingsOpenTerminal">Open terminal</button></div>`);
+      <div id="terminalAppearance" class="terminal-appearance">
+        <h3 class="form-group-title">Appearance</h3>
+        <div class="terminal-pref-grid">
+          <label class="field"><span>Color scheme</span><select id="terminalScheme"></select></label>
+          <label class="field"><span>Font family</span><select id="terminalFont"></select></label>
+          <label class="field"><span>Font size (px)</span><input id="terminalFontSize" type="number" min="8" max="32" step="0.5"></label>
+          <label class="field"><span>Line height</span><input id="terminalLineHeight" type="number" min="1" max="2.2" step="0.05"></label>
+          <label class="field"><span>Cursor shape</span><select id="terminalCursorStyle">
+            <option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option><option value="outline">Outline</option>
+          </select></label>
+          <label class="field checkbox-field"><input id="terminalCursorBlink" type="checkbox"><span>Blinking cursor</span></label>
+        </div>
+        <h3 class="form-group-title">Colors</h3>
+        <div class="terminal-color-grid">
+          <label class="terminal-color-field"><span>Background</span><input id="terminalBg" type="color" aria-label="Terminal background color"></label>
+          <label class="terminal-color-field"><span>Text</span><input id="terminalFg" type="color" aria-label="Terminal text color"></label>
+          <label class="terminal-color-field"><span>Cursor</span><input id="terminalCursorColor" type="color" aria-label="Terminal cursor color"></label>
+        </div>
+        <h3 class="form-group-title">ANSI palette</h3>
+        <div id="terminalAnsiColors" class="terminal-color-grid"></div>
+        <div class="settings-action-row">
+          <button type="button" class="btn btn-quiet" id="terminalResetAppearance">Reset terminal appearance</button>
+          <button type="button" class="btn btn-quiet" id="settingsOpenTerminal">Open terminal</button>
+        </div>
+      </div>`);
     ensureSettingsSection("shortcuts", "Keyboard shortcuts", `
       <p class="muted">These shortcuts use the platform primary modifier and do not override typing in an input.</p>
       <div class="table-wrap"><table class="shortcut-table"><thead><tr><th scope="col">Action</th><th scope="col">Shortcut</th></tr></thead><tbody id="settingsShortcutRows"></tbody></table></div>
@@ -1321,6 +1345,132 @@
     });
   }
 
+  const TERMINAL_FONTS = [
+    "JetBrains Mono, Cascadia Mono, Consolas, monospace",
+    "Cascadia Mono, Consolas, monospace",
+    "Cascadia Code, Consolas, monospace",
+    "Fira Code, Cascadia Code, monospace",
+    "Consolas, Courier New, monospace",
+    "Menlo, Monaco, Courier New, monospace",
+    "Courier New, monospace",
+    "monospace",
+  ];
+  const TERMINAL_ANSI_LABELS = [
+    "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
+    "Bright black", "Bright red", "Bright green", "Bright yellow", "Bright blue",
+    "Bright magenta", "Bright cyan", "Bright white",
+  ];
+
+  function terminalAppearanceApi() {
+    return window.TerminalAppearance || null;
+  }
+
+  function terminalHexValue(value) {
+    return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : "#000000";
+  }
+
+  function fillTerminalSelect(select, options, value) {
+    if (!select) return;
+    if (!select.dataset.ready) {
+      select.innerHTML = options
+        .map(([optionValue, label]) => `<option value="${esc(optionValue)}">${esc(label)}</option>`)
+        .join("");
+      select.dataset.ready = "1";
+    }
+    if (Array.from(select.options).some((option) => option.value === value)) select.value = value;
+  }
+
+  function renderTerminalAppearanceControls() {
+    const api = terminalAppearanceApi();
+    if (!api || !$("terminalAppearance")) return;
+    const prefs = api.prefs;
+    const schemeOptions = api.order
+      .filter((key) => api.presets[key])
+      .map((key) => [key, api.presets[key].label || key])
+      .concat([["custom", "Custom"]]);
+    fillTerminalSelect($("terminalScheme"), schemeOptions, prefs.theme);
+    const fontOptions = TERMINAL_FONTS.map((font) => [font, font.split(",")[0].trim()]);
+    if (!fontOptions.some(([font]) => font === prefs.fontFamily)) {
+      fontOptions.unshift([prefs.fontFamily, `${prefs.fontFamily.split(",")[0].trim()} (current)`]);
+    }
+    fillTerminalSelect($("terminalFont"), fontOptions, prefs.fontFamily);
+    fillTerminalSelect(
+      $("terminalCursorStyle"),
+      [["block", "Block"], ["bar", "Bar"], ["underline", "Underline"], ["outline", "Outline"]],
+      prefs.cursorStyle,
+    );
+    const fontSize = $("terminalFontSize");
+    if (fontSize) fontSize.value = String(prefs.fontSize);
+    const lineHeight = $("terminalLineHeight");
+    if (lineHeight) lineHeight.value = String(prefs.lineHeight);
+    const blink = $("terminalCursorBlink");
+    if (blink) blink.checked = Boolean(prefs.cursorBlink);
+    const bg = $("terminalBg");
+    if (bg) bg.value = terminalHexValue(prefs.background);
+    const fg = $("terminalFg");
+    if (fg) fg.value = terminalHexValue(prefs.foreground);
+    const cursor = $("terminalCursorColor");
+    if (cursor) cursor.value = terminalHexValue(prefs.cursor);
+    const palette = $("terminalAnsiColors");
+    if (palette) {
+      if (!palette.dataset.ready) {
+        palette.innerHTML = TERMINAL_ANSI_LABELS.map((label, index) =>
+          `<label class="terminal-color-field"><span>${esc(label)}</span><input type="color" data-ansi="${index}" aria-label="ANSI ${esc(label)}"></label>`,
+        ).join("");
+        palette.dataset.ready = "1";
+      }
+      palette.querySelectorAll("input[data-ansi]").forEach((input) => {
+        input.value = terminalHexValue(prefs.colors[Number(input.dataset.ansi)]);
+      });
+    }
+  }
+
+  function wireTerminalAppearanceSettings() {
+    const box = $("terminalAppearance");
+    const api = terminalAppearanceApi();
+    if (!box || !api || box.dataset.wired) return;
+    box.dataset.wired = "1";
+    box.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!target || !target.id && !(target.dataset && target.dataset.ansi != null)) return;
+      const prefs = api.prefs;
+      const next = { ...prefs, colors: prefs.colors.slice() };
+      const id = target.id || "";
+      if (id === "terminalScheme") {
+        const preset = api.presets[target.value];
+        if (preset) {
+          next.theme = target.value;
+          next.background = preset.background;
+          next.foreground = preset.foreground;
+          next.cursor = preset.cursor;
+          next.colors = preset.colors.slice();
+        } else {
+          next.theme = "custom";
+        }
+      } else if (id === "terminalFont") next.fontFamily = target.value;
+      else if (id === "terminalFontSize") next.fontSize = Number(target.value);
+      else if (id === "terminalLineHeight") next.lineHeight = Number(target.value);
+      else if (id === "terminalCursorStyle") next.cursorStyle = target.value;
+      else if (id === "terminalCursorBlink") next.cursorBlink = Boolean(target.checked);
+      else if (id === "terminalBg") { next.background = target.value; next.theme = "custom"; }
+      else if (id === "terminalFg") { next.foreground = target.value; next.theme = "custom"; }
+      else if (id === "terminalCursorColor") { next.cursor = target.value; next.theme = "custom"; }
+      else if (target.dataset && target.dataset.ansi != null) {
+        next.colors[Number(target.dataset.ansi)] = target.value;
+        next.theme = "custom";
+      } else return;
+      api.save(next);
+      renderTerminalAppearanceControls();
+    });
+    const reset = $("terminalResetAppearance");
+    if (reset) {
+      reset.addEventListener("click", () => {
+        api.reset();
+        renderTerminalAppearanceControls();
+      });
+    }
+  }
+
   function wireSettingsExtras() {
     const bind = (id, handler) => {
       const button = $(id);
@@ -1336,6 +1486,8 @@
     bind("settingsOpenUsage", () => go("usage"));
     bind("settingsOpenBudget", () => window.openSettingsSection("openai"));
     bind("settingsOpenProjects", () => go("workspaces"));
+    renderTerminalAppearanceControls();
+    wireTerminalAppearanceSettings();
     if ($("settingsArchivedList")) void renderArchivedSettings();
   }
 
@@ -1423,6 +1575,7 @@
     host.innerHTML =
       `<div><span>Shell</span><strong>${esc(shells && shells.default ? shells.default : "Platform default")}</strong></div>` +
       `<div><span>Workspace</span><strong>${esc(state.workspace ? state.workspace.path : "No folder open")}</strong></div>`;
+    renderTerminalAppearanceControls();
   }
 
   const baseSetSettingsSection = window.setSettingsSection;

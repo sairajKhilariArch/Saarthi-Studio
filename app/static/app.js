@@ -16865,6 +16865,7 @@ async function loadIntegrationLogs(id = "") {
     await openConversation(state.conversations[0].id);
   }
   if (state.workspace) setSidebarMode("files");
+  applyTerminalPreferences();
   setupTerminal();
   setupSecurityControls();
   if (state.panelShow.bottom) showTerminalPanel();
@@ -16893,6 +16894,139 @@ const termState = {
   discovered: false,
 };
 
+/* Terminal appearance: cursor, fonts and the full ANSI palette. Stored in
+   localStorage like the editor preferences, applied as CSS custom properties
+   on the document so the next paint and the next shell session both use it. */
+const TERMINAL_PRESET_ORDER = [
+  "sarthi-dark", "midnight", "solarized-dark", "dracula", "gruvbox-dark", "light",
+];
+const TERMINAL_PRESETS = {
+  "sarthi-dark": {
+    label: "Sarthi Dark", background: "#061111", foreground: "#d7e4e1", cursor: "#5eead4",
+    colors: [
+      "#0b1a19", "#ff6b6b", "#4ade80", "#fbbf24", "#60a5fa", "#c084fc", "#22d3ee", "#e2e8f0",
+      "#64748b", "#ff8a8a", "#86efac", "#fde68a", "#93c5fd", "#d8b4fe", "#67e8f9", "#ffffff",
+    ],
+  },
+  midnight: {
+    label: "Midnight", background: "#0b1020", foreground: "#d9e2ff", cursor: "#7dd3fc",
+    colors: [
+      "#111827", "#f87171", "#34d399", "#fbbf24", "#60a5fa", "#a78bfa", "#2dd4bf", "#e5e7eb",
+      "#4b5563", "#fca5a5", "#6ee7b7", "#fde68a", "#93c5fd", "#c4b5fd", "#5eead4", "#ffffff",
+    ],
+  },
+  "solarized-dark": {
+    label: "Solarized Dark", background: "#002b36", foreground: "#839496", cursor: "#93a1a1",
+    colors: [
+      "#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+      "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3",
+    ],
+  },
+  dracula: {
+    label: "Dracula", background: "#282a36", foreground: "#f8f8f2", cursor: "#ff79c6",
+    colors: [
+      "#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2",
+      "#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff",
+    ],
+  },
+  "gruvbox-dark": {
+    label: "Gruvbox Dark", background: "#282828", foreground: "#ebdbb2", cursor: "#fe8019",
+    colors: [
+      "#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984",
+      "#928374", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c", "#ebdbb2",
+    ],
+  },
+  light: {
+    label: "Light", background: "#fffdf8", foreground: "#24312e", cursor: "#0f766e",
+    colors: [
+      "#f4efe6", "#c53030", "#2f855a", "#b7791f", "#2b6cb0", "#805ad5", "#0d9488", "#2d3748",
+      "#718096", "#e53e3e", "#38a169", "#d69e2e", "#3182ce", "#9f7aea", "#14b8a6", "#1a202c",
+    ],
+  },
+};
+const TERMINAL_DEFAULT_FONT = "JetBrains Mono, Cascadia Mono, Consolas, monospace";
+function terminalColorValue(value, fallback) {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : fallback;
+}
+function terminalClampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+}
+function normalizeTerminalPrefs(input) {
+  const raw = input && typeof input === "object" ? input : {};
+  const base = TERMINAL_PRESETS["sarthi-dark"];
+  const theme = typeof raw.theme === "string" && (raw.theme === "custom" || TERMINAL_PRESETS[raw.theme]) ? raw.theme : "sarthi-dark";
+  const preset = TERMINAL_PRESETS[theme] || base;
+  const customColors = Array.isArray(raw.colors) ? raw.colors : [];
+  const colors = preset.colors.map((fallback, index) => terminalColorValue(customColors[index], fallback));
+  return {
+    theme,
+    fontFamily: typeof raw.fontFamily === "string" && raw.fontFamily.trim() ? raw.fontFamily.trim() : TERMINAL_DEFAULT_FONT,
+    fontSize: terminalClampNumber(raw.fontSize, 8, 32, 12.5),
+    lineHeight: terminalClampNumber(raw.lineHeight, 1, 2.2, 1.35),
+    cursorStyle: ["block", "bar", "underline", "outline"].includes(raw.cursorStyle) ? raw.cursorStyle : "block",
+    cursorBlink: raw.cursorBlink !== false,
+    background: terminalColorValue(raw.background, preset.background),
+    foreground: terminalColorValue(raw.foreground, preset.foreground),
+    cursor: terminalColorValue(raw.cursor, preset.cursor),
+    colors,
+  };
+}
+function loadTerminalPreferences() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("freeai-terminal-prefs") || "null");
+    return normalizeTerminalPrefs(raw);
+  } catch {
+    return normalizeTerminalPrefs({ theme: "sarthi-dark" });
+  }
+}
+const terminalAppearance = { prefs: loadTerminalPreferences() };
+function applyTerminalPreferences() {
+  const prefs = terminalAppearance.prefs;
+  if (typeof document !== "undefined" && document.documentElement) {
+    const root = document.documentElement.style;
+    root.setProperty("--terminal-bg", prefs.background);
+    root.setProperty("--terminal-fg", prefs.foreground);
+    root.setProperty("--terminal-cursor", prefs.cursor);
+    root.setProperty("--terminal-font-family", prefs.fontFamily);
+    root.setProperty("--terminal-font-size", `${prefs.fontSize}px`);
+    root.setProperty("--terminal-line-height", String(prefs.lineHeight));
+    prefs.colors.forEach((color, index) => root.setProperty(`--term-color-${index}`, color));
+  }
+  const host = typeof document !== "undefined" ? document.getElementById("terminalHost") : null;
+  if (host) {
+    host.dataset.cursorStyle = prefs.cursorStyle;
+    host.classList.toggle("cursor-blink", Boolean(prefs.cursorBlink));
+  }
+  if (termState.id && typeof renderActiveTerminal === "function") {
+    const active = activeTerminalSession();
+    if (active) renderActiveTerminal();
+  }
+  return prefs;
+}
+function saveTerminalPreferences(next) {
+  terminalAppearance.prefs = normalizeTerminalPrefs({ ...terminalAppearance.prefs, ...(next || {}) });
+  try {
+    localStorage.setItem("freeai-terminal-prefs", JSON.stringify(terminalAppearance.prefs));
+  } catch { /* private mode */ }
+  return applyTerminalPreferences();
+}
+function resetTerminalPreferences() {
+  terminalAppearance.prefs = normalizeTerminalPrefs({ theme: "sarthi-dark" });
+  try {
+    localStorage.removeItem("freeai-terminal-prefs");
+  } catch { /* private mode */ }
+  return applyTerminalPreferences();
+}
+window.TerminalAppearance = {
+  presets: TERMINAL_PRESETS,
+  order: TERMINAL_PRESET_ORDER,
+  get prefs() { return terminalAppearance.prefs; },
+  save: saveTerminalPreferences,
+  reset: resetTerminalPreferences,
+  apply: applyTerminalPreferences,
+};
+
 function terminalLabel(cwd) {
   const parts = String(cwd || "").split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] || "terminal";
@@ -16914,6 +17048,13 @@ function terminalStatus(session, text) {
 
 function terminalScreenLib() {
   return window.SaarthiTerminal || null;
+}
+
+function terminalHtml(session) {
+  const lib = terminalScreenLib();
+  if (!session.term) terminalResetScreen(session);
+  if (lib && typeof lib.html === "function") return lib.html(session.term, { showCursor: true });
+  return "";
 }
 
 function terminalResetScreen(session, cols, rows) {
@@ -17036,7 +17177,7 @@ function terminalRender(session) {
     if (termState.id !== session.id) return;
     const pre = $("terminalHost") ? $("terminalHost").querySelector("pre.terminal") : null;
     if (!pre) return;
-    pre.textContent = session.buffer || "\n";
+    pre.innerHTML = terminalHtml(session) || "\n";
     pre.scrollTop = pre.scrollHeight;
   });
 }
@@ -17100,7 +17241,7 @@ function renderActiveTerminal() {
   pre.className = "terminal";
   pre.tabIndex = 0;
   pre.setAttribute("aria-label", `Terminal output for ${terminalLabel(session.cwd)}`);
-  pre.textContent = session.buffer || "\n";
+  pre.innerHTML = terminalHtml(session) || "\n";
   session.renderPending = false;
   host.appendChild(pre);
   pre.scrollTop = pre.scrollHeight;
@@ -17359,9 +17500,14 @@ async function restartTerminal() {
 function terminalSize() {
   const host = $("terminalHost");
   const box = host.getBoundingClientRect();
+  const prefs = window.TerminalAppearance ? window.TerminalAppearance.prefs : null;
+  const fontSize = prefs ? Number(prefs.fontSize) || 12.5 : 12.5;
+  const lineHeight = prefs ? Number(prefs.lineHeight) || 1.35 : 1.35;
+  const charWidth = fontSize * 0.61;
+  const rowHeight = fontSize * lineHeight;
   return {
-    cols: Math.max(20, Math.floor(box.width / 7.2)),
-    rows: Math.max(5, Math.floor(box.height / 17)),
+    cols: Math.max(20, Math.floor(Math.max(0, box.width - 16) / charWidth)),
+    rows: Math.max(5, Math.floor(box.height / rowHeight)),
   };
 }
 

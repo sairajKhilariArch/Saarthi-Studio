@@ -113,3 +113,23 @@ test("cursor save, restore and erase-to-end behave like a terminal", () => {
   Terminal.feed(term, "\x1b[2;4H\x1b[K");
   assert.equal(Terminal.text(term), "123\n  x");
 });
+
+test("ANSI colors and attributes render and reset", () => {
+  const term = Terminal.create(24, 3);
+  Terminal.feed(term, "\x1b[31mred\x1b[0m plain\x1b[1;44mbold\x1b[0m");
+  const html = Terminal.html(term, { showCursor: false });
+  assert.match(html, /color:var\(--term-color-1\)/);
+  assert.match(html, /background-color:var\(--term-color-4\)/);
+  assert.match(html, /font-weight:700/);
+  assert.match(html, /<\/span> plain</);
+});
+
+test("256-color, truecolor, escaping and the cursor are rendered", () => {
+  const term = Terminal.create(24, 2);
+  Terminal.feed(term, "\x1b[38;5;196mX\x1b[38;2;1;2;3mY<&");
+  const html = Terminal.html(term);
+  assert.match(html, /rgb\(255,0,0\)/);
+  assert.match(html, /rgb\(1,2,3\)/);
+  assert.match(html, /&lt;&amp;/);
+  assert.match(html, /class="terminal-cursor"/);
+});

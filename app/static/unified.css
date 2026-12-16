@@ -364,6 +364,25 @@
 .artifact-modal-actions .btn { gap: 5px; }
 #artifactModal .notice { margin: 0 16px 8px; }
 
+/* ---------- terminal appearance settings ---------- */
+.terminal-appearance { margin-top: 14px; }
+.terminal-pref-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 16px;
+}
+.terminal-color-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px 12px; margin-bottom: 16px;
+}
+.terminal-color-field {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 8px; border: 1px solid var(--line-soft); border-radius: 6px;
+  background: var(--surface); font-size: 11px; color: var(--dim);
+}
+.terminal-color-field input[type="color"] {
+  width: 32px; height: 22px; padding: 0; border: 1px solid var(--line);
+  border-radius: 4px; background: transparent; cursor: pointer;
+}
+@media (max-width: 700px) { .terminal-pref-grid { grid-template-columns: 1fr; } }
+
 /* ---------- terminal session tabs ---------- */
 .terminal-sessions {
   display: flex; align-items: center; gap: 3px; min-width: 0; max-width: min(54vw, 620px);

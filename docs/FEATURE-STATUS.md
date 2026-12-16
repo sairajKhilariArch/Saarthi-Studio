@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.15 (2026-12-16):** Terminal cursor, colors and appearance settings. The ANSI screen renders 16-color, 256-color and truecolor SGR values plus text attributes, and draws a visible cursor with block, bar, underline or outline shape and optional blinking. Settings → Terminal exposes color schemes, font family/size, line height, cursor settings, background/text/cursor colors and all 16 ANSI palette colors, saved in localStorage and applied live.
+
 **Revision 4.21.14 (2026-12-16):** Definition test paths updated to the new Rust module folders after the source reorganization.
 
 **Revision 4.21.13 (2026-12-16):** Rust source tree reorganized into standard module folders: `src/ai/`, `src/routing/`, `src/workbench/`, `src/server/` and `src/features/`, each with `mod.rs`, while `src/main.rs` stays the crate root and re-exports the former module names so existing paths continue to work.
