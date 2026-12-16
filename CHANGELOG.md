@@ -1,3 +1,7 @@
+## 4.21.14
+
+Fix the definition test source paths after the module move. `definition.test.js` now reads `src/workbench/index.rs` and `src/workbench/contract.rs` instead of the removed flat paths.
+
 ## 4.21.13
 
 Reorganize the Rust source into a standard module folder layout. The flat `app/src/*.rs` files now live in `src/ai/`, `src/routing/`, `src/workbench/`, `src/server/` and `src/features/`, each with a `mod.rs`. `src/main.rs` declares the five top-level modules and re-exports the existing module names, so crate paths stay the same. Relative `super::` references in moved files and the source paths used by frontend tests and the security gate are updated.

@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.14 (2026-12-16):** Definition test paths updated to the new Rust module folders after the source reorganization.
+
 **Revision 4.21.13 (2026-12-16):** Rust source tree reorganized into standard module folders: `src/ai/`, `src/routing/`, `src/workbench/`, `src/server/` and `src/features/`, each with `mod.rs`, while `src/main.rs` stays the crate root and re-exports the former module names so existing paths continue to work.
 
 **Revision 4.21.12 (2026-12-16):** Obsolete internal documentation removed: devops, quality, engineering, multi-agent, self-improvement, collab and design folders, and archived audit/phase reports with no live link. Docs linked from README, AGENTS.md, the app, website or release checks stay, including the two archive reports named by release scripts.
