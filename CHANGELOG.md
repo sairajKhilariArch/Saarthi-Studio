@@ -1,3 +1,7 @@
+## 4.21.18
+
+Features researched from Hermes Agent. Studio now auto-loads project instruction files from the open workspace root: `SOUL.md`, `.hermes.md`, `AGENTS.md`, `CLAUDE.md` and `.cursorrules`. They are read fresh for every chat turn and agent run, obey privacy exclusions, and have size caps. Chat also supports explicit `@folder/` references, which attach a safe, names-only folder tree without dumping file contents. The composer placeholder and workspace settings hint now mention these features.
+
 ## 4.21.17
 
 Moved the agent modules into `app/src/agent/`: `agent.rs` and `multi_agent.rs` now live under one folder with `mod.rs`, and existing module paths continue to work through re-exports in `main.rs` and `agent/mod.rs`.

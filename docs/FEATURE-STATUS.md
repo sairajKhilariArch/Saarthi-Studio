@@ -17,6 +17,8 @@ implementation), **Broken** (exists and fails).
 
 These are the 2.1.0 snapshot, not a current count; later revisions are appended below and current release evidence is in `CHANGELOG.md`.
 
+**Revision 4.21.18 (2026-12-16):** Hermes Agent feature parity. Studio auto-loads project instruction files (`SOUL.md`, `.hermes.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`) from the open workspace root into chat and agent-run context, with privacy exclusions and size caps. `@folder/` references now attach a bounded names-only folder tree beside existing file references.
+
 **Revision 4.21.17 (2026-12-16):** Agent modules moved into `app/src/agent/` (`agent.rs`, `multi_agent.rs` and `mod.rs`); old crate paths remain available through re-exports.
 
 **Revision 4.21.16 (2026-12-16):** FreeLLMAPI desktop app detection. Studio reads the desktop app's config and database (Windows Store package data, APPDATA or per-user config), uses its port, counts it as installed and healthy, and adopts its unified API key when the router settings are still at their defaults. Studio does not start or stop the desktop app.

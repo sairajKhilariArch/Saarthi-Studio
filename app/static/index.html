@@ -389,7 +389,7 @@
               <svg class="icon"><use href="#i-close"/></svg>
             </button>
           </div>
-          <textarea id="prompt" rows="2" placeholder="Ask anything — paste an error or reference a file…"></textarea>
+          <textarea id="prompt" rows="2" placeholder="Ask anything — use @path for files, @folder/ for folders…"></textarea>
           <div class="composer-bar">
             <div class="composer-left">
               <input id="mediaFileInput" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,audio/wav,audio/mpeg,audio/ogg,audio/mp4,video/mp4,video/webm">
@@ -2211,7 +2211,7 @@
           <label class="field checkbox-field">
             <input id="sendOutline" type="checkbox" checked>
             <span>Send the open folder's file names with each request</span>
-            <small>A names-only outline helps the model navigate the project without sending file contents.</small>
+            <small>A names-only outline helps the model navigate the project without sending file contents. Project instruction files (SOUL.md, .hermes.md, AGENTS.md, CLAUDE.md, .cursorrules) load automatically from the open folder.</small>
           </label>
           <label class="field checkbox-field">
             <input id="adaptiveRouting" type="checkbox">

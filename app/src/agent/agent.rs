@@ -2331,6 +2331,13 @@ struct Background {
 /// with the same goal, and counting each ask would inflate the history.
 fn run_background(state: &AppState, run: &RunRow) -> Background {
     let mut blocks: Vec<String> = Vec::new();
+    if let Some(root) = state.workspace.current_root() {
+        let exclusions = crate::load_config(state).privacy_exclusions;
+        let project_files = crate::workspace::project_context_files(&root, &exclusions);
+        if !project_files.is_empty() {
+            blocks.push(crate::workspace::project_context_block(&project_files));
+        }
+    }
     let recalled = crate::memory::recall_quiet(&state.database_path, &run.goal, &run.project_id);
     let memory = recalled
         .iter()
@@ -9370,6 +9377,7 @@ if __name__ == \"__main__\":\n    num = int(sys.argv[1])\n    print(\"EVEN\" if 
     fn a_run_starts_with_the_memory_and_code_the_goal_matches() {
         let fixture = run_fixture("background", "http://127.0.0.1:1");
         let ws = fixture.root.join("ws");
+        std::fs::write(ws.join("AGENTS.md"), "Follow project rule X.\n").unwrap();
         std::fs::write(ws.join("auth.rs"), "pub fn login() {}\n").unwrap();
         crate::index::refresh(&fixture.state.database_path, &ws, &[]).unwrap();
         db(&fixture.state)
@@ -9383,6 +9391,7 @@ if __name__ == \"__main__\":\n    num = int(sys.argv[1])\n    print(\"EVEN\" if 
         let mut run = gated_run("coding");
         run.goal = "add login to auth.rs with sqlite".into();
         let background = run_background(&fixture.state, &run).block;
+        assert!(background.contains("Follow project rule X"), "{background}");
         assert!(background.contains("Use SQLite"), "{background}");
         assert!(background.contains("auth.rs"), "{background}");
         // It rides in as a system message ahead of the goal, never as the goal.

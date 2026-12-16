@@ -4502,6 +4502,13 @@ fn prepare_chat(state: &AppState, input: &mut Value) -> Result<ChatPrep, Box<Res
         None
     };
     let mut system = SYSTEM_PROMPT.to_string();
+    if let Some(root) = workspace_root.as_deref() {
+        let project_files = workspace::project_context_files(root, &cfg.privacy_exclusions);
+        if !project_files.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&workspace::project_context_block(&project_files));
+        }
+    }
     if let Some(index) = skills::index_text(&cfg.disabled_skills, &available) {
         system.push_str("\n\n");
         system.push_str(&index);
