@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-12T18:15:38.658Z",
+  "generated_at": "2026-12-17T09:52:19.250Z",
   "repository": "sairajKhilariArch/Saarthi-Studio",
   "latest_stable_tag": "v4.0.0",
   "latest_with_assets_tag": "v4.0.0",
@@ -20,7 +20,7 @@
           "name": "free-ai-studio-android.aab",
           "size": 151874,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/free-ai-studio-android.aab",
-          "download_count": 4,
+          "download_count": 5,
           "content_type": "application/vnd.android.app-bundle",
           "key": "androidAab"
         },
@@ -110,7 +110,7 @@
           "name": "free-ai-studio-android.aab",
           "size": 151874,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/free-ai-studio-android.aab",
-          "download_count": 4,
+          "download_count": 5,
           "content_type": "application/vnd.android.app-bundle",
           "key": "androidAab"
         },
