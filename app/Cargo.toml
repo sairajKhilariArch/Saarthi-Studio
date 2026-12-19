@@ -51,6 +51,18 @@ tauri = { version = "=2.12.5", optional = true }
 # store via FREE_AI_STUDIO_KEYCHAIN in ../.cargo/config.toml.
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
+# Windows ACL enforcement for the Host API token verifier. The APIs are
+# called directly so the verifier and its directory are protected by an
+# explicit, protected DACL instead of inherited profile permissions.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }
+
 [features]
 default = ["gui"]
 # Native application window around the local UI. Off => server-only binary.
