@@ -21,7 +21,7 @@ Set all variables only for a deliberate test/deployment:
 
 `FREE_AI_STUDIO_HOST_API_ENABLED` defaults to disabled. Its accepted values are exactly `true` and `false`; an invalid value fails closed. Binding requires a literal IP address, not a hostname. Unspecified addresses (`0.0.0.0`, `::`) and public addresses are rejected. Loopback is accepted for HTTPS testing; RFC1918 private, IPv4 link-local, shared `100.64.0.0/10` VPN ranges, IPv6 ULA and IPv6 link-local addresses are allowed.
 
-The TLS private key must be a regular, non-symlink file with Unix permissions no broader than `0600`. The certificate must be a non-empty regular, non-symlink file. Malformed certificates, mismatched keys, or an unavailable IP/port abort startup. Do not use `curl -k`, Android trust-all code, or any other certificate-verification bypass.
+The TLS private key must be a non-empty regular, non-reparse file. On Unix its permissions must be no broader than `0600`. On Windows it must be owned by the current user (or a trusted OS owner: LocalSystem/`BUILTIN\Administrators`) and have a protected DACL that grants only the current process user Read access (`FILE_GENERIC_READ`), with no inherited, unexpected or excessive ACEs; see `docs/security/host-token-lifecycle.md` for the exact ACL rules and `icacls` command. The public certificate must be a non-empty regular, non-reparse file, but does not need a restrictive ACL. Malformed certificates, mismatched keys, insecure key ACLs, reparse-point paths, or an unavailable IP/port abort startup. Do not use `curl -k`, Android trust-all code, or any other certificate-verification bypass.
 
 ## Trust model
 
@@ -29,7 +29,7 @@ TLS encrypts and authenticates the host endpoint only when the Android client va
 
 A VPN IP is accepted as a bind target only when it is in the explicit private/link-local/shared ranges above. This code cannot prove that a given interface is a VPN or that OS firewall rules are correct. Keep network/firewall rules restricted to trusted devices. Do not configure router port forwarding or expose this API to the public internet.
 
-On non-Unix platforms, enabling the listener fails until private-key ACL validation is implemented. This is deliberate fail-closed behavior.
+Windows validates the private-key DACL and owner on an opened handle before startup and reads the validated certificate/key bytes from those handles before building the Rustls configuration. Unknown platforms other than Unix and Windows fail closed. ACL inspection failures and insecure existing keys reject startup without repairing the files. The listener remains disabled by default on all platforms.
 
 ## Startup and shutdown
 

@@ -138,5 +138,7 @@ tauri-build = "2"
 
 [dev-dependencies]
 tower = { version = "=0.5.2", features = ["util"] }
+# Generates throwaway self-signed TLS fixtures for Windows-only transport tests.
+rcgen = "=0.13.2"
 # Compiles the WAT modules the extension runner tests execute.
 wat = "1"
