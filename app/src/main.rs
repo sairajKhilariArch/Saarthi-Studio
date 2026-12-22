@@ -47,8 +47,8 @@ pub(crate) use routing::{health, router, router_console, router_env, router_regi
 #[cfg(feature = "gui")]
 pub(crate) use server::gui;
 pub(crate) use server::{
-    diagnostics, events, host_api, host_auth, host_security, host_transport, installer, keychain,
-    oplog, platform, schema, uninstall, update,
+    diagnostics, events, host_api, host_auth, host_monitor, host_security, host_transport,
+    installer, keychain, oplog, platform, schema, uninstall, update,
 };
 pub(crate) use workbench::{
     browser, contract, dap, drafts, filelock, filewatch, format, git, index, intel, knowledge, lsp,
@@ -5820,6 +5820,8 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         .unwrap_or(DEFAULT_PORT);
     let address = format!("{HOST}:{port}");
     let listener = TcpListener::bind(&address).await?;
+    let jarvis_monitor = host_monitor::HostMonitor::new(state.events.clone());
+    tokio::spawn(jarvis_monitor.clone().expiry_loop());
     let router_api = Router::new()
         .route("/api/router", get(router_status))
         .route("/api/router/start", post(router_start))
@@ -6027,6 +6029,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         )))
         .merge(security::router(port))
         .merge(router_console::router(port))
+        .merge(host_monitor::local_route(jarvis_monitor.clone()))
         .merge(router_api)
         // One guard for the whole local UI, including the core chat, config,
         // project, workflow, extension and update routes that are registered
@@ -6045,6 +6048,9 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
     let remote_config = host_transport::RemoteListenerConfig::from_env()?;
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let remote_task = if let Some(remote) = remote_config {
+        let address = remote.socket_addr();
+        let host_api_base = format!("https://{address}/api/host/v1");
+        jarvis_monitor.set_host_api_starting(host_api_base.clone());
         let token_path = state.config_path.with_file_name("host-auth.json");
         let token_store = host_auth::HostTokenStore::new(token_path);
         if token_store.status()?.is_none() {
@@ -6052,11 +6058,13 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
         }
 
         let tls_config = remote.load_tls_config().await?;
-        let remote_listener = TcpListener::bind(remote.socket_addr()).await?;
+        let remote_listener = TcpListener::bind(address).await?;
         let remote_std_listener = remote_listener.into_std()?;
-        let remote_router =
-            host_security::harden_router(host_api::build_router(state.clone(), token_store));
-        let address = remote.socket_addr();
+        let remote_router = host_security::harden_router(host_api::build_router(
+            state.clone(),
+            token_store,
+            jarvis_monitor.clone(),
+        ));
         let server_handle = axum_server::Handle::new();
         let handle_for_shutdown = server_handle.clone();
         let mut remote_shutdown_rx = shutdown_rx.clone();
@@ -6064,10 +6072,12 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
             .handle(server_handle)
             .serve(remote_router.into_make_service());
 
+        jarvis_monitor.set_host_api_running(host_api_base);
         println!("Desktop Host API enabled over HTTPS at https://{address}/api/host/v1 (bearer authentication required).");
+        let monitor_for_task = jarvis_monitor.clone();
         Some(tokio::spawn(async move {
             tokio::pin!(server);
-            tokio::select! {
+            let result = tokio::select! {
                 result = &mut server => result.map_err(|error| format!("Desktop Host API server failed: {error}")),
                 changed = remote_shutdown_rx.changed() => {
                     if changed.is_ok() && *remote_shutdown_rx.borrow() {
@@ -6077,9 +6087,16 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
                         Ok(())
                     }
                 }
+            };
+            match &result {
+                Ok(()) => monitor_for_task.set_host_api_unavailable("Host API listener stopped."),
+                Err(_) => monitor_for_task
+                    .set_host_api_unavailable("Host API listener stopped with an error."),
             }
+            result
         }))
     } else {
+        jarvis_monitor.set_host_api_disabled();
         println!("Desktop Host API disabled (default). Set FREE_AI_STUDIO_HOST_API_ENABLED=true only after configuring TLS and a host token.");
         None
     };

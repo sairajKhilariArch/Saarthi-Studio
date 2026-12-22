@@ -984,6 +984,7 @@
 
   let integrationData = null;
   let integrationFilter = { query: "", category: "" };
+  let jarvisConnectionData = null;
 
   function buildIntegrationsWorkspace() {
     const view = $("integrationsView");
@@ -998,6 +999,13 @@
       `<button type="button" class="btn btn-quiet btn-small" id="integrationWorkspaceRefresh">${icon("undo")}Refresh</button>` +
       `<span id="integrationWorkspaceCount" class="muted"></span></div>` +
       `<div id="integrationWorkspaceSummary" class="stats-grid"></div>` +
+      `<section class="card form-card jarvis-connection-card" id="jarvisConnectionCard" aria-labelledby="jarvisConnectionTitle">` +
+      `<div class="jarvis-connection-head"><div><h2 class="form-group-title" id="jarvisConnectionTitle">JARVIS connection</h2>` +
+      `<p class="field-note">Live status from the Host API authentication path. Connected means an authenticated JARVIS request has been received and answered successfully.</p></div>` +
+      `<button type="button" class="btn btn-quiet btn-small" id="jarvisConnectionRefresh">${icon("undo")}Refresh</button></div>` +
+      `<div id="jarvisConnectionSummary" class="jarvis-connection-summary"></div>` +
+      `<details class="jarvis-connection-details" id="jarvisConnectionDetails"><summary>Connection details</summary><div id="jarvisConnectionDetailsBody" class="jarvis-connection-details-body"></div></details>` +
+      `</section>` +
       `<section class="card form-card" aria-labelledby="connectedTitle"><h2 class="form-group-title" id="connectedTitle">Connected</h2><div id="connectedIntegrations" class="integration-grid"></div></section>` +
       `<section class="card form-card" aria-labelledby="catalogTitle"><h2 class="form-group-title" id="catalogTitle">Available integrations</h2><div id="integrationWorkspaceList" class="integration-grid"></div></section>` +
       `<section class="card form-card" aria-labelledby="connectTitle"><h2 class="form-group-title" id="connectTitle">Connect an integration</h2><p class="field-note">These connector types are implemented in this build. Configuring one opens the real credential form; it is listed as connected only after its test succeeds.</p><div id="connectCatalog" class="integration-grid"></div></section>` +
@@ -1011,7 +1019,71 @@
       renderIntegrationsWorkspace();
     });
     $("integrationWorkspaceRefresh").addEventListener("click", () => void loadIntegrationsWorkspace());
+    const jarvisRefresh = $("jarvisConnectionRefresh");
+    if (jarvisRefresh) jarvisRefresh.addEventListener("click", () => void loadJarvisConnection());
   }
+
+  async function loadJarvisConnection() {
+    if (!document.getElementById("jarvisConnectionSummary")) return;
+    const result = await api("/api/jarvis-connection");
+    if (!result.ok) {
+      const summary = $("jarvisConnectionSummary");
+      if (summary) summary.innerHTML = `<p class="jarvis-connection-failure">JARVIS connection status could not be read: ${esc(result.data && result.data.error ? result.data.error : "local server did not answer")}</p>`;
+      return;
+    }
+    jarvisConnectionData = result.data;
+    renderJarvisConnection();
+  }
+
+  function renderJarvisConnection() {
+    const data = jarvisConnectionData;
+    if (!data) return;
+    const status = data.status || "disconnected";
+    const label = typeof window.jarvisConnectionLabel === "function" ? window.jarvisConnectionLabel(status) : (data.label || status);
+    const tone = typeof window.jarvisConnectionTone === "function" ? window.jarvisConnectionTone(status) : "";
+    const fmt = (ms) => (typeof window.formatJarvisTime === "function" ? window.formatJarvisTime(ms) : (ms ? new Date(Number(ms)).toLocaleString() : "never"));
+    const host = data.host_api || {};
+    const auth = data.authentication || {};
+    const client = data.client;
+    const failure = data.failure_reason || data.error || "";
+    const summary = $("jarvisConnectionSummary");
+    if (summary) {
+      summary.innerHTML =
+        `<div class="jarvis-connection-status"><span class="integration-status ${tone}"><span class="dot ${tone}"></span>${esc(label)}</span>` +
+        `<p class="jarvis-connection-failure${failure ? "" : " hidden"}">${esc(failure)}</p></div>` +
+        `<dl class="jarvis-connection-grid">` +
+        `<div><dt>JARVIS connection</dt><dd>${esc(label)}</dd></div>` +
+        `<div><dt>Host API</dt><dd>${esc(host.label || host.status || "unknown")}</dd></div>` +
+        `<div><dt>Authentication</dt><dd>${esc(auth.label || auth.state || "unknown")}</dd></div>` +
+        `<div><dt>Last successful connection</dt><dd>${esc(fmt(data.last_successful_connection_at))}</dd></div>` +
+        `<div><dt>Last heartbeat received</dt><dd>${esc(fmt(data.last_heartbeat_at))}</dd></div>` +
+        `</dl>`;
+    }
+    const details = $("jarvisConnectionDetailsBody");
+    if (details) {
+      const clientLine = client
+        ? [client.identity || "Unknown client", client.user_agent ? `(${client.user_agent})` : ""].filter(Boolean).join(" ")
+        : "Not seen yet";
+      const rows = [
+        ["Connection state", label],
+        ["JARVIS client identity", clientLine],
+        ["Host API address", host.address || "Not configured"],
+        ["Host API state", host.label || host.status || "unknown"],
+        ["Authentication verification", `${auth.label || auth.state || "unknown"}${auth.detail ? ` — ${auth.detail}` : ""}`],
+        ["Last successful communication", fmt(data.last_successful_communication_at)],
+        ["Last heartbeat", fmt(data.last_heartbeat_at)],
+        ["Error information", failure || "None"],
+      ];
+      details.innerHTML = rows.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("");
+    }
+  }
+
+  window.applyJarvisConnectionEvent = function (data) {
+    if (!data || data.type !== "jarvis-connection") return;
+    jarvisConnectionData = data;
+    if (document.getElementById("jarvisConnectionSummary")) renderJarvisConnection();
+  };
+  window.refreshJarvisConnection = loadJarvisConnection;
 
   function integrationCardNode(row) {
     const { label, tone } = integrationStatus(row);
@@ -1047,6 +1119,7 @@
   }
 
   async function loadIntegrationsWorkspace() {
+    void loadJarvisConnection();
     const result = await api("/api/integrations");
     if (!result.ok) {
       const host = $("integrationWorkspaceList");

@@ -3225,6 +3225,9 @@ function setupMirroring() {
   } catch {
     return; // SSE unavailable in this embedding.
   }
+  source.onopen = () => {
+    if (typeof window.refreshJarvisConnection === "function") window.refreshJarvisConnection();
+  };
   source.addEventListener("conversation-changed", (ev) => {
     let data = null;
     try {
@@ -3248,6 +3251,10 @@ function setupMirroring() {
     }
     if (data && (data.type === "local-pull" || data.type === "local-models-changed")) {
       handleLocalEvent(data);
+      return;
+    }
+    if (data && data.type === "jarvis-connection") {
+      if (typeof window.applyJarvisConnectionEvent === "function") window.applyJarvisConnectionEvent(data);
       return;
     }
     if (!data || !data.conversation_id) return;
@@ -16402,6 +16409,30 @@ function integrationTime(value) {
 
 function integrationStatusLabel(status) {
   return String(status || "unknown").replace(/_/g, " ");
+}
+
+function jarvisConnectionLabel(status) {
+  const labels = {
+    connected: "Connected",
+    disconnected: "Disconnected",
+    connecting: "Connecting",
+    auth_failed: "Authentication failed",
+    host_api_unavailable: "Host API unavailable",
+  };
+  return labels[String(status || "")] || "Disconnected";
+}
+
+function jarvisConnectionTone(status) {
+  if (status === "connected") return "ok";
+  if (status === "connecting") return "warn";
+  if (status === "auth_failed" || status === "host_api_unavailable") return "bad";
+  return "";
+}
+
+function formatJarvisTime(ms) {
+  if (!ms) return "never";
+  const date = new Date(Number(ms));
+  return Number.isNaN(date.getTime()) ? "unknown" : date.toLocaleString();
 }
 
 function integrationConfigLine(row) {

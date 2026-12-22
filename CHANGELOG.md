@@ -1,3 +1,7 @@
+## 4.22.0
+
+JARVIS connection visibility. The Connections page now shows a live JARVIS connection indicator with the connection status, Host API status, authentication status, last successful connection, last heartbeat and failure reason, plus an expandable details section with client identity, Host API address, verification state and last successful communication. The existing Host API bearer middleware records verified request traffic as heartbeats and expires stale sessions after 15 seconds; live changes arrive over the existing local SSE stream without polling the Host API. Tokens and secrets are never included in the status.
+
 ## 4.21.19
 
 CI green fixes. Rust formatting is restored, Clippy warnings are fixed (`module_inception`, `needless_return`, Windows-only dead code and `map_or`), and `terminal-screen.js` is added to the `.deb` assets so the package includes every runtime UI file. The Release Audit now exempts the historical v4.0.0 release's known missing assets (`SHA256SUMS.txt`, AppImage and SBOM) by exact name.

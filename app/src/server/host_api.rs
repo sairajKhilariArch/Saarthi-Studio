@@ -5,6 +5,7 @@
 //! in the next implementation step are in place.
 
 use crate::host_auth::HostTokenStore;
+use crate::host_monitor::{ClientDescriptor, HostMonitor};
 use crate::{chat, chat_stream, create_conversation, open_db, router_url, AppState};
 use axum::{
     body::{to_bytes, Body},
@@ -35,8 +36,18 @@ const INTERNAL_ERROR_MARKER: &str = "x-sarthi-internal-host-error";
 
 /// Construct the remote-only router. Step 4 will mount this router on a separately
 /// configured listener; do not merge it into the local UI router.
+#[derive(Clone)]
+struct HostAuthState {
+    token_store: HostTokenStore,
+    monitor: HostMonitor,
+}
+
 #[allow(dead_code)]
-pub(crate) fn build_router(state: AppState, token_store: HostTokenStore) -> Router {
+pub(crate) fn build_router(
+    state: AppState,
+    token_store: HostTokenStore,
+    monitor: HostMonitor,
+) -> Router {
     Router::new()
         .route("/api/host/v1/health", get(host_health))
         .route("/api/host/v1/capabilities", get(host_capabilities))
@@ -89,15 +100,22 @@ pub(crate) fn build_router(state: AppState, token_store: HostTokenStore) -> Rout
         // them the same as every other v1 route.
         .merge(crate::agent::host_router())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
-        .route_layer(from_fn_with_state(token_store, require_host_bearer))
+        .route_layer(from_fn_with_state(
+            HostAuthState {
+                token_store,
+                monitor,
+            },
+            require_host_bearer,
+        ))
         .with_state(state)
 }
 
 async fn require_host_bearer(
-    State(token_store): State<HostTokenStore>,
+    State(auth): State<HostAuthState>,
     request: Request<Body>,
     next: Next,
 ) -> Response<Body> {
+    let client = ClientDescriptor::from_headers(request.headers());
     let candidate = request
         .headers()
         .get(header::AUTHORIZATION)
@@ -107,7 +125,7 @@ async fn require_host_bearer(
     // Any missing, malformed, wrong, revoked, or unreadable token fails closed and
     // produces the same public response. Never log the presented credential.
     let authorized = candidate
-        .map(|token| token_store.verify(token).unwrap_or(false))
+        .map(|token| auth.token_store.verify(token).unwrap_or(false))
         .unwrap_or(false);
     if !authorized {
         let mut response = public_host_error(
@@ -118,6 +136,7 @@ async fn require_host_bearer(
         response
             .headers_mut()
             .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        auth.monitor.record_auth_failure(&client);
         return secure_host_response(response);
     }
 
@@ -159,12 +178,15 @@ async fn require_host_bearer(
         }
     }
     let request = Request::from_parts(request_parts, Body::from(request_body));
+    auth.monitor.record_authenticated_request(&client);
     let mut response = next.run(request).await;
     if response
         .headers_mut()
         .remove(INTERNAL_ERROR_MARKER)
         .is_some()
     {
+        auth.monitor
+            .record_response(&client, StatusCode::INTERNAL_SERVER_ERROR.as_u16());
         return secure_host_response(response);
     }
     let response = match response.status() {
@@ -185,6 +207,8 @@ async fn require_host_bearer(
         ),
         _ => response,
     };
+    auth.monitor
+        .record_response(&client, response.status().as_u16());
     secure_host_response(response)
 }
 
@@ -1054,7 +1078,11 @@ fn sync_host_id_parent(parent: &FsPath) -> io::Result<()> {
 mod tests {
     use super::*;
     use axum::http::Method;
-    use std::{fs, path::PathBuf, time::Duration};
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{Duration, SystemTime},
+    };
     use tower::ServiceExt;
 
     struct Fixture {
@@ -1064,6 +1092,7 @@ mod tests {
         config_path: PathBuf,
         database_path: PathBuf,
         token_store: HostTokenStore,
+        monitor: HostMonitor,
     }
 
     impl Fixture {
@@ -1073,6 +1102,7 @@ mod tests {
             crate::set_private_permissions(&root, true).expect("secure fixture directory");
             let config_path = root.join("config.json");
             let database_path = root.join("history.sqlite3");
+            let hub = crate::events::Hub::new();
             let state = AppState {
                 config_path: config_path.clone(),
                 database_path: database_path.clone(),
@@ -1083,7 +1113,7 @@ mod tests {
                     .build()
                     .expect("build HTTP client"),
                 terminal: crate::terminal::hub(),
-                events: crate::events::Hub::new(),
+                events: hub.clone(),
                 models_cache: std::sync::Arc::new(std::sync::Mutex::new(
                     std::collections::HashMap::new(),
                 )),
@@ -1092,7 +1122,9 @@ mod tests {
             load_or_create_host_id(&state.config_path).expect("initialize host identity");
             let token_store = HostTokenStore::new(root.join("host-auth.json"));
             let token = token_store.create().expect("create test token");
-            let app = build_router(state, token_store.clone());
+            let monitor = HostMonitor::new(hub);
+            monitor.set_host_api_running("https://127.0.0.1:8766/api/host/v1".to_string());
+            let app = build_router(state, token_store.clone(), monitor.clone());
             Self {
                 root,
                 token,
@@ -1100,6 +1132,7 @@ mod tests {
                 config_path,
                 database_path,
                 token_store,
+                monitor,
             }
         }
 
@@ -1110,12 +1143,30 @@ mod tests {
             token: Option<&str>,
             body: Option<&str>,
         ) -> Response<Body> {
+            self.send_as(method, uri, token, body, None, None).await
+        }
+
+        async fn send_as(
+            &self,
+            method: Method,
+            uri: &str,
+            token: Option<&str>,
+            body: Option<&str>,
+            user_agent: Option<&str>,
+            session: Option<&str>,
+        ) -> Response<Body> {
             let mut builder = Request::builder().method(method).uri(uri);
             if let Some(token) = token {
                 builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
             }
             if body.is_some() {
                 builder = builder.header(header::CONTENT_TYPE, "application/json");
+            }
+            if let Some(user_agent) = user_agent {
+                builder = builder.header(header::USER_AGENT, user_agent);
+            }
+            if let Some(session) = session {
+                builder = builder.header("x-saarthi-session", session);
             }
             let request = builder
                 .body(
@@ -1879,5 +1930,179 @@ mod tests {
         assert!(!public_body.contains("private-provider"));
         assert!(!public_body.contains("must-not-leak"));
         assert!(!public_body.contains("router-test-secret"));
+    }
+
+    #[tokio::test]
+    async fn jarvis_connection_starts_disconnected_until_authenticated_health_succeeds() {
+        let fixture = Fixture::new();
+        let initial = fixture.monitor.snapshot();
+        assert_eq!(initial["status"], "disconnected");
+        assert_eq!(initial["label"], "Disconnected");
+        assert_eq!(initial["host_api"]["status"], "running");
+        assert_eq!(initial["host_api"]["label"], "Running");
+        assert_eq!(initial["authentication"]["state"], "not_verified");
+        assert!(initial["client"].is_null());
+        assert!(initial["last_successful_connection_at"].is_null());
+
+        let response = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some(&fixture.token),
+                None,
+                Some("python-requests/2.32.3"),
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let connected = fixture.monitor.snapshot();
+        assert_eq!(connected["status"], "connected");
+        assert_eq!(connected["label"], "Connected");
+        assert_eq!(connected["host_api"]["status"], "running");
+        assert_eq!(connected["authentication"]["state"], "authenticated");
+        assert_eq!(connected["client"]["identity"], "JARVIS");
+        assert_eq!(connected["client"]["user_agent"], "python-requests/2.32.3");
+        assert!(connected["failure_reason"].is_null());
+        assert!(connected["last_successful_connection_at"]
+            .as_u64()
+            .is_some());
+        assert!(connected["last_heartbeat_at"].as_u64().is_some());
+        assert!(connected["last_successful_communication_at"]
+            .as_u64()
+            .is_some());
+        assert!(!connected.to_string().contains(&fixture.token));
+    }
+
+    #[tokio::test]
+    async fn jarvis_connection_reports_auth_failure_disconnect_and_reconnect() {
+        let fixture = Fixture::new();
+        let wrong = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some("wrong-token"),
+                None,
+                Some("python-requests/2.32.3"),
+                None,
+            )
+            .await;
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+        let failed = fixture.monitor.snapshot();
+        assert_eq!(failed["status"], "auth_failed");
+        assert_eq!(failed["label"], "Authentication failed");
+        assert_eq!(failed["authentication"]["state"], "failed");
+        assert_eq!(
+            failed["failure_reason"],
+            "Authentication failed: the bearer token was rejected by the Host API."
+        );
+        assert!(!failed.to_string().contains("wrong-token"));
+        assert!(!failed.to_string().contains(&fixture.token));
+
+        let recovered = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some(&fixture.token),
+                None,
+                Some("python-requests/2.32.3"),
+                None,
+            )
+            .await;
+        assert_eq!(recovered.status(), StatusCode::OK);
+        let connected = fixture.monitor.snapshot();
+        assert_eq!(connected["status"], "connected");
+        let previous_heartbeat = connected["last_heartbeat_at"].as_u64();
+
+        fixture
+            .monitor
+            .expire_stale_at(SystemTime::now() + Duration::from_secs(20));
+        let disconnected = fixture.monitor.snapshot();
+        assert_eq!(disconnected["status"], "disconnected");
+        assert_eq!(disconnected["host_api"]["status"], "running");
+        assert_eq!(disconnected["authentication"]["state"], "not_verified");
+        assert!(disconnected["failure_reason"]
+            .as_str()
+            .unwrap()
+            .contains("15 seconds"));
+        assert!(disconnected["last_successful_connection_at"]
+            .as_u64()
+            .is_some());
+        assert_eq!(
+            disconnected["last_heartbeat_at"].as_u64(),
+            previous_heartbeat
+        );
+
+        let reconnected = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some(&fixture.token),
+                None,
+                Some("python-requests/2.32.3"),
+                None,
+            )
+            .await;
+        assert_eq!(reconnected.status(), StatusCode::OK);
+        let again = fixture.monitor.snapshot();
+        assert_eq!(again["status"], "connected");
+        assert_eq!(again["authentication"]["state"], "authenticated");
+    }
+
+    #[tokio::test]
+    async fn jarvis_connection_handles_multiple_attempts_and_host_api_stop() {
+        let fixture = Fixture::new();
+        let launch_a = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some(&fixture.token),
+                None,
+                Some("python-requests/2.32.3"),
+                Some("launch-a"),
+            )
+            .await;
+        assert_eq!(launch_a.status(), StatusCode::OK);
+        let launch_b = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some(&fixture.token),
+                None,
+                Some("python-requests/2.32.3"),
+                Some("launch-b"),
+            )
+            .await;
+        assert_eq!(launch_b.status(), StatusCode::OK);
+
+        // A failed attempt from another launch does not break the active session.
+        let failed_attempt = fixture
+            .send_as(
+                Method::GET,
+                "/api/host/v1/health",
+                Some("not-the-token"),
+                None,
+                Some("python-requests/2.32.3"),
+                Some("launch-c"),
+            )
+            .await;
+        assert_eq!(failed_attempt.status(), StatusCode::UNAUTHORIZED);
+        let snapshot = fixture.monitor.snapshot();
+        assert_eq!(snapshot["status"], "connected");
+        assert_eq!(snapshot["authentication"]["state"], "authenticated");
+        assert_eq!(snapshot["client"]["identity"], "JARVIS");
+
+        fixture
+            .monitor
+            .set_host_api_unavailable("Host API listener stopped.");
+        let stopped = fixture.monitor.snapshot();
+        assert_eq!(stopped["status"], "host_api_unavailable");
+        assert_eq!(stopped["label"], "Host API unavailable");
+        assert_eq!(stopped["host_api"]["status"], "unavailable");
+        assert_eq!(stopped["host_api"]["reason"], "Host API listener stopped.");
+        assert_eq!(stopped["authentication"]["state"], "unavailable");
+        assert_eq!(
+            stopped["host_api"]["address"],
+            "https://127.0.0.1:8766/api/host/v1"
+        );
     }
 }

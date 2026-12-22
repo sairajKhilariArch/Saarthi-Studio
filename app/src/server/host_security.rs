@@ -217,7 +217,9 @@ mod tests {
             crate::ensure_setup(&state).expect("initialize fixture config and database");
             let token_store = HostTokenStore::new(root.join("host-auth.json"));
             let token = token_store.create().expect("create test token");
-            let base = host_api::build_router(state, token_store);
+            let monitor = crate::host_monitor::HostMonitor::new(state.events.clone());
+            monitor.set_host_api_running("https://127.0.0.1:8766/api/host/v1".to_string());
+            let base = host_api::build_router(state, token_store, monitor);
             let app = harden_router_with(
                 base,
                 HostApiSecurity::with_limits(request_limit, Duration::from_secs(60), 8),

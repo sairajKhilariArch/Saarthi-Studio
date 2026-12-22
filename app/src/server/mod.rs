@@ -6,6 +6,7 @@ pub mod events;
 pub mod gui;
 pub mod host_api;
 pub mod host_auth;
+pub mod host_monitor;
 pub mod host_security;
 pub mod host_transport;
 pub mod installer;

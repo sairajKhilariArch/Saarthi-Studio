@@ -269,6 +269,24 @@
 .unavailable-row strong { font-size: 11.5px; color: var(--dim); }
 .unavailable-row span { color: var(--mute); font-size: 10.5px; }
 
+/* ---------- JARVIS connection indicator ---------- */
+.jarvis-connection-card { gap: 12px; margin-bottom: 14px; }
+.jarvis-connection-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.jarvis-connection-head .form-group-title { margin-bottom: 4px; }
+.jarvis-connection-summary { display: grid; gap: 10px; }
+.jarvis-connection-status { display: flex; flex-direction: column; gap: 4px; }
+.jarvis-connection-status .integration-status { font-size: 11px; }
+.jarvis-connection-status .integration-status .dot { width: 8px; height: 8px; }
+.jarvis-connection-failure { margin: 0; color: var(--danger); font-size: 10.5px; line-height: 1.5; }
+.jarvis-connection-failure.hidden { display: none; }
+.jarvis-connection-grid, .jarvis-connection-details-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 14px; margin: 0; }
+.jarvis-connection-grid div, .jarvis-connection-details-body div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jarvis-connection-grid dt, .jarvis-connection-details-body dt { color: var(--mute); font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.jarvis-connection-grid dd, .jarvis-connection-details-body dd { margin: 0; color: var(--dim); font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.jarvis-connection-details { border-top: 1px solid var(--line-soft); padding-top: 8px; }
+.jarvis-connection-details summary { cursor: pointer; color: var(--mute); font-size: 10.5px; font-weight: 600; }
+.jarvis-connection-details-body { margin-top: 9px; }
+
 /* ---------- settings: category rail + one form ---------- */
 .page-head .page-back { margin: 0 0 12px; }
 #settingsView .page {
