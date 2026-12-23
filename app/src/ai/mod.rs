@@ -5,6 +5,7 @@ pub mod capabilities;
 pub mod context;
 pub mod cost;
 pub mod embeddings;
+pub mod freellmapi;
 pub mod local;
 pub mod memory;
 pub mod model_scope;

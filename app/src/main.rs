@@ -35,8 +35,8 @@ mod workbench;
 
 pub(crate) use agent::multi_agent;
 pub(crate) use ai::{
-    breaker, capabilities, context, cost, embeddings, local, memory, model_scope, openai,
-    providers, skills, thinking, trace,
+    breaker, capabilities, context, cost, embeddings, freellmapi, local, memory, model_scope,
+    openai, providers, skills, thinking, trace,
 };
 pub(crate) use features::{
     collab, deepsearch, devops, engineering, extension_run, extensions, improve, integrations,
@@ -5963,6 +5963,7 @@ async fn bootstrap() -> Result<Boot, Box<dyn std::error::Error>> {
                 workspace::guard_local_origin,
             )),
         )
+        .merge(freellmapi::router())
         .merge(index::router().route_layer(middleware::from_fn_with_state(
             workspace::LocalOriginGuard::new(port),
             workspace::guard_local_origin,

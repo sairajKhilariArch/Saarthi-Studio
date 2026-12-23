@@ -2243,3 +2243,17 @@ kbd {
   resize: vertical;
 }
 .plugin-settings textarea:focus { outline: none; border-color: var(--accent); }
+
+/* External FreeLLMAPI provider card: visually separate from the internal
+   Router fields and the generic named provider form. */
+.external-provider-card {
+  margin: 18px 0 22px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border, #2a3140);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2, #161b26) 72%, transparent);
+}
+.external-provider-card .form-group-title { margin-top: 0; }
+.external-provider-card .notice { margin: 8px 0; }
+.external-free-actions { flex-wrap: wrap; gap: 8px; }
+.external-provider-card input[readonly] { opacity: 0.85; }

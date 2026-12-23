@@ -61,6 +61,14 @@ pub(crate) struct ProviderEntry {
     /// them while the provider is offline.
     #[serde(default)]
     pub models: Vec<String>,
+    /// A disabled named provider is skipped by selection; the built-in legacy
+    /// endpoint (internal router) stays reachable.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+}
+
+fn default_enabled() -> bool {
+    true
 }
 
 impl ProviderEntry {
@@ -72,6 +80,7 @@ impl ProviderEntry {
             api_key: String::new(),
             model: String::new(),
             models: Vec::new(),
+            enabled: true,
         }
     }
 }
@@ -94,7 +103,9 @@ pub(crate) fn select(cfg: &Config) -> Option<&ProviderEntry> {
     if id.is_empty() || id == LEGACY_ID {
         return None;
     }
-    cfg.providers.iter().find(|provider| provider.id == id)
+    cfg.providers
+        .iter()
+        .find(|provider| provider.id == id && provider.enabled)
 }
 
 /// The config every provider call should use. Named providers override the
@@ -121,7 +132,7 @@ pub(crate) fn active_config(state: &AppState) -> Config {
 
 /// One row per provider, legacy first. Never includes a key: `has_key` is the
 /// only fact the browser learns about it.
-fn rows(cfg: &Config) -> Vec<Value> {
+pub(crate) fn rows(cfg: &Config) -> Vec<Value> {
     let active = cfg.active_provider.trim();
     let mut rows = vec![json!({
         "id": LEGACY_ID,
@@ -132,6 +143,7 @@ fn rows(cfg: &Config) -> Vec<Value> {
         "model_count": 0,
         "has_key": !cfg.api_key.trim().is_empty(),
         "legacy": true,
+        "enabled": true,
         "active": active.is_empty() || active == LEGACY_ID,
     })];
     for provider in &cfg.providers {
@@ -144,7 +156,8 @@ fn rows(cfg: &Config) -> Vec<Value> {
             "model_count": provider.models.len(),
             "has_key": !provider.api_key.trim().is_empty(),
             "legacy": false,
-            "active": active == provider.id,
+            "enabled": provider.enabled,
+            "active": active == provider.id && provider.enabled,
         }));
     }
     rows
@@ -202,7 +215,7 @@ fn model_ids(input: &Value) -> Vec<String> {
 /// names a host and nothing else. The rest of the guard is the same: https, or
 /// http only on loopback, no query or fragment, and never credentials inside
 /// the URL.
-fn validate_base_url(raw: &str) -> Result<String, String> {
+pub(crate) fn validate_base_url(raw: &str) -> Result<String, String> {
     const MAX_LEN: usize = 2048;
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -325,6 +338,9 @@ fn upsert(cfg: &mut Config, id: Option<&str>, input: &Value) -> Result<String, S
             provider.name = name;
             provider.base_url = base_url;
             provider.model = model;
+            if let Some(enabled) = input.get("enabled").and_then(Value::as_bool) {
+                provider.enabled = enabled;
+            }
             if forget_key {
                 provider.api_key.clear();
             } else if !api_key.is_empty() {
@@ -341,6 +357,7 @@ fn upsert(cfg: &mut Config, id: Option<&str>, input: &Value) -> Result<String, S
             provider.api_key = api_key;
             provider.model = model;
             provider.models = models;
+            provider.enabled = input.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             cfg.providers.push(provider);
             Ok(id)
         }
@@ -372,8 +389,11 @@ fn activate(cfg: &mut Config, id: &str) -> Result<(), String> {
         cfg.active_provider.clear();
         return Ok(());
     }
-    if !cfg.providers.iter().any(|provider| provider.id == id) {
+    let Some(provider) = cfg.providers.iter().find(|provider| provider.id == id) else {
         return Err("No such provider.".to_string());
+    };
+    if !provider.enabled {
+        return Err("Enable this provider before activating it.".to_string());
     }
     cfg.active_provider = id.to_string();
     Ok(())
@@ -381,7 +401,7 @@ fn activate(cfg: &mut Config, id: &str) -> Result<(), String> {
 
 /// Drop every cached `/models` answer after a provider change, so the picker
 /// does not keep showing the previous endpoint's catalogue.
-fn invalidate_models(state: &AppState) {
+pub(crate) fn invalidate_models(state: &AppState) {
     state.models_cache.lock().unwrap().clear();
 }
 

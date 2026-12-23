@@ -1674,6 +1674,7 @@
         <form id="settingsForm" class="form-card">
           <section id="settings-connection" class="settings-section card form-card-inner">
           <h2 class="form-group-title">Connection</h2>
+          <p class="field-note" id="internalRouterNote"><strong>Internal FreeLLMAPI router:</strong> the Router base URL, Router API key and Model fields below configure Saarthi's internal router (managed in the Router view). They are separate from the external Microsoft Store FreeLLMAPI card below, and the Host API on port 8766 is not changed by either.</p>
           <div class="field preset-field">
             <span>Backend platform</span>
             <div id="backendPresets" class="preset-grid" role="listbox" aria-label="Backend presets"></div>
@@ -1703,8 +1704,62 @@
             <button type="button" id="testConnection" class="btn btn-quiet">Test connection</button>
             <button type="button" id="openProviderDashboardSettings" class="btn btn-link">Open router dashboard ↗</button>
           </div>
+          <div class="external-provider-card" id="externalFreeLlmApiCard" role="group" aria-label="External FreeLLMAPI provider">
+            <h3 class="form-group-title">External FreeLLMAPI (Microsoft Store desktop)</h3>
+            <p class="field-note">A separately managed external AI gateway, normally <code>http://127.0.0.1:31415/v1</code> on Windows desktop (self-hosted default 3001). This is <strong>not</strong> the internal router above. Saving or selecting this provider never changes the Router fields, the internal router process, or the JARVIS Host API on port 8766.</p>
+            <p id="externalFreeActive" class="field-note">Checking provider selection…</p>
+            <p id="externalFreeStatus" class="notice" role="status" aria-live="polite">Not checked yet.</p>
+            <div class="form-row">
+              <label class="field">
+                <span>Provider name</span>
+                <input id="externalFreeName" type="text" value="FreeLLMAPI (external)" readonly>
+              </label>
+              <label class="field">
+                <span>Detected host and port</span>
+                <input id="externalFreeEndpoint" type="text" value="Not configured" readonly>
+              </label>
+            </div>
+            <label class="field">
+              <span>API base URL</span>
+              <input id="externalFreeBaseUrl" type="url" placeholder="Auto (http://127.0.0.1:31415/v1 or config.json port)" autocomplete="off">
+              <small>Leave empty to auto-detect the desktop config port or documented defaults, or type a manual override. Press Detect service to discover candidates.</small>
+            </label>
+            <label class="field">
+              <span>Selected model</span>
+              <input id="externalFreeModel" type="text" list="externalFreeModelList" value="auto" placeholder="auto" autocomplete="off">
+              <datalist id="externalFreeModelList"></datalist>
+              <small>Use <code>auto</code> or a model returned by FreeLLMAPI. Refresh models fills this list.</small>
+            </label>
+            <label class="field">
+              <span>Unified API key</span>
+              <input id="externalFreeKey" type="password" placeholder="Paste the external FreeLLMAPI unified API key" autocomplete="new-password">
+              <small id="externalFreeKeyStatus">No key saved.</small>
+            </label>
+            <div class="form-actions external-free-actions">
+              <button type="button" id="externalFreeSave" class="btn btn-small btn-accent">Save external settings</button>
+              <button type="button" id="externalFreeDetect" class="btn btn-quiet btn-small">Detect service</button>
+              <button type="button" id="externalFreeRefresh" class="btn btn-quiet btn-small">Refresh models</button>
+              <button type="button" id="externalFreeTest" class="btn btn-quiet btn-small">Test connection</button>
+              <button type="button" id="externalFreeEnable" class="btn btn-quiet btn-small">Enable external provider</button>
+              <button type="button" id="externalFreeActivate" class="btn btn-quiet btn-small">Use external FreeLLMAPI</button>
+              <button type="button" id="externalFreeUseInternal" class="btn btn-quiet btn-small">Use internal router</button>
+              <button type="button" id="externalFreeForgetKey" class="btn btn-quiet btn-small danger">Remove saved external key</button>
+            </div>
+            <div id="externalFreeCandidatesWrap" class="hidden">
+              <p class="field-note">More than one FreeLLMAPI service responded. Choose the external service to use:</p>
+              <label class="field">
+                <span>Detected candidates</span>
+                <select id="externalFreeCandidates" aria-label="Detected FreeLLMAPI services"></select>
+              </label>
+              <div class="form-actions">
+                <button type="button" id="externalFreeUseCandidate" class="btn btn-quiet btn-small">Use selected service</button>
+              </div>
+            </div>
+            <p id="externalFreeMessage" class="notice hidden" role="status" aria-live="polite"></p>
+          </div>
+
           <h3 class="form-group-title">Providers</h3>
-          <p class="field-note">Named endpoints, each with its own key and models. Chat, agent runs and the model list use the active one; the Router fields above stay as the built-in default, so switching never loses either setting. A test also caches the endpoint's model list.</p>
+          <p class="field-note">Named endpoints, each with its own key and models. Chat, agent runs and the model list use the active one; the Router fields above stay as the built-in default, so switching never loses either setting. A test also caches the endpoint's model list. External FreeLLMAPI is managed in its own card above.</p>
           <div id="providerList" class="provider-list" role="list" aria-label="Providers"></div>
           <div class="provider-form">
             <label class="field">
