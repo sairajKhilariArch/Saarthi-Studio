@@ -977,6 +977,7 @@
       hits.slice(0, 20).forEach((hit) => {
         const row = el("button", "search-hit", `<span class="ln">${hit.line}</span><span class="snippet">${escapeHtml(hit.text)}</span>`);
         row.type = "button";
+        row.title = `${path}:${hit.line} — ${hit.text}`;
         row.addEventListener("click", () => void revealHit(hit));
         group.appendChild(row);
       });
@@ -1024,7 +1025,7 @@
     if (commitBox) commitBox.classList.remove("hidden");
     if (branchBar) branchBar.classList.remove("hidden");
     if (syncBar) syncBar.classList.remove("hidden");
-    if ($("scmBranchName")) $("scmBranchName").textContent = result.data.branch || "detached";
+    if ($("scmBranchName")) { $("scmBranchName").textContent = result.data.branch || "detached"; $("scmBranchName").title = result.data.branch || "detached"; }
     if ($("scmBranchMeta")) {
       const ahead = Number(result.data.ahead || 0);
       const behind = Number(result.data.behind || 0);
@@ -1186,6 +1187,7 @@
       row.appendChild(el("span", "scm-remote-name", tree.branch || (tree.bare ? "(bare)" : "(detached)")));
       const path = el("span", "scm-remote-url", tree.path || "");
       path.title = tree.path || "";
+      path.title = tree.path || "";
       row.appendChild(path);
       if (index > 0 && tree.path) {
         const remove = el("button", "tiny-toggle", "Remove");
@@ -1247,6 +1249,7 @@
       const row = el("div", "scm-remote-row");
       row.appendChild(el("span", "scm-remote-name", remote.name || ""));
       const url = el("span", "scm-remote-url", remote.url || "");
+      url.title = remote.url || "";
       if (remote.pushUrl && remote.pushUrl !== remote.url) {
         url.title = `Fetches from ${remote.url}\nPushes to ${remote.pushUrl}`;
       }
@@ -2179,6 +2182,7 @@
         row.innerHTML = `<span class="short">${escapeHtml(commit.short || "")}</span>` +
           `<span class="subject">${escapeHtml(commit.subject || "")}</span>` +
           `<span class="author">${escapeHtml(commit.author || "")}</span>`;
+        row.title = `${commit.short || ""} ${commit.subject || ""} — ${commit.author || ""}`;
         box.appendChild(row);
       });
     }
@@ -2195,7 +2199,7 @@
     const wrap = $("statusBranchBtn"), label = $("statusBranch");
     if (!wrap || !label) return;
     wrap.classList.toggle("hidden", !branch);
-    if (branch) label.textContent = branch;
+    if (branch) { label.textContent = branch; wrap.title = `Source control — branch ${branch}`; }
   }
   function recordProblem(where, message) {
     IDE.problems.unshift({ where: where || "", message: message || "Request failed.", at: Date.now() });
@@ -2222,6 +2226,7 @@
         `<span class="where">${escapeHtml(where)}${escapeHtml(at)}</span>` +
         `<span class="what">${escapeHtml(problem.message)}</span>`);
       row.type = "button";
+      row.title = `${where}${at}${problem.message ? ` — ${problem.message}` : ""}`;
       if (problem.where) {
         row.addEventListener("click", () => {
           void (async () => {
@@ -2603,7 +2608,7 @@
         `<span class="state ${escapeHtml(run.status || "")}">${escapeHtml(state_)}</span>` +
         `<span class="goal">${escapeHtml(run.goal || "")}</span>`);
       row.type = "button";
-      row.title = "Open the Runs view";
+      row.title = `Open the Runs view — ${run.goal || ""}`;
       row.addEventListener("click", () => setView("runs"));
       box.appendChild(row);
     });
@@ -2627,6 +2632,7 @@
       const row = el("button", "task-line",
         `<span class="state">task</span><span class="goal">${escapeHtml(workflow.name || workflow.id || "workflow")}</span>`);
       row.type = "button";
+      row.title = `Open Automation — ${workflow.name || workflow.id || "workflow"}`;
       row.addEventListener("click", () => setView("automation"));
       box.appendChild(row);
     });
@@ -2634,11 +2640,16 @@
 
   function updateStatus() {
     if ($("statusProject")) {
-      $("statusProject").textContent =
+      const projectLabel =
         (state.activeProject && state.activeProject.name) || (state.workspace && state.workspace.name) || "No project";
+      $("statusProject").textContent = projectLabel;
+      if ($("statusProjectBtn")) $("statusProjectBtn").title = `${projectLabel} — projects`;
     }
     const model = state.model || "auto";
-    if ($("statusModel")) $("statusModel").textContent = model;
+    if ($("statusModel")) {
+      $("statusModel").textContent = model;
+      if ($("statusModel").parentElement) $("statusModel").parentElement.title = `Model: ${model}`;
+    }
     if ($("aiDockModel")) $("aiDockModel").textContent = model;
     const connText = ($("connText") && $("connText").textContent) || "";
     if ($("statusConn")) $("statusConn").textContent = connectionStatusLabel(connText);

@@ -377,7 +377,7 @@
       node.className = "project-node independent";
       const head = document.createElement("div");
       head.className = "project-node-head";
-      head.innerHTML = `<div class="project-node-toggle static">${icon("chat", "project-folder")}<span class="project-node-name">Independent chats</span><span class="project-node-count">${independent.threads.length}</span></div>`;
+      head.innerHTML = `<div class="project-node-toggle static" title="Independent chats">${icon("chat", "project-folder")}<span class="project-node-name">Independent chats</span><span class="project-node-count">${independent.threads.length}</span></div>`;
       node.appendChild(head);
       const body = document.createElement("div");
       body.className = "project-node-threads";
@@ -398,7 +398,7 @@
       node.className = "project-node independent";
       const head = document.createElement("div");
       head.className = "project-node-head";
-      head.innerHTML = `<div class="project-node-toggle static">${icon("folder", "project-folder")}<span class="project-node-name">${esc(group.name)}</span><span class="project-node-count">${group.threads.length}</span></div>`;
+      head.innerHTML = `<div class="project-node-toggle static" title="${esc(group.name)}">${icon("folder", "project-folder")}<span class="project-node-name">${esc(group.name)}</span><span class="project-node-count">${group.threads.length}</span></div>`;
       node.appendChild(head);
       const body = document.createElement("div");
       body.className = "project-node-threads";
@@ -487,6 +487,7 @@
           row.type = "button";
           row.className = "home-recent-row";
           row.innerHTML = `<span class="home-recent-icon">${icon("chat")}</span><span class="home-recent-main"><strong>${esc(conversation.title)}</strong><small>${esc(conversation.project || "No project")} · ${esc(window.relativeTime(conversation.updated_at))}</small></span>${icon("chevron", "home-recent-go")}`;
+          row.title = `${conversation.title} — ${conversation.project || "No project"} · ${window.relativeTime(conversation.updated_at)}`;
           row.addEventListener("click", () => void window.openConversation(conversation.id));
           recent.appendChild(row);
         });
@@ -501,6 +502,7 @@
           row.type = "button";
           row.className = "home-project-row";
           row.innerHTML = `<span class="home-project-icon">${icon("folder")}</span><span class="home-recent-main"><strong>${esc(entry.name)}</strong><small>${count} ${count === 1 ? "thread" : "threads"} · ${esc(entry.folder_path || "no folder")}</small></span>${icon("chevron", "home-recent-go")}`;
+          row.title = `${entry.name} — ${count} ${count === 1 ? "thread" : "threads"} · ${entry.folder_path || "no folder"}`;
           row.addEventListener("click", () => void window.switchProject(entry.id));
           projectHost.appendChild(row);
         });
@@ -544,13 +546,21 @@
   }
 
   function renderChatHead() {
-    if ($("chatThreadTitle")) $("chatThreadTitle").textContent = state.currentTitle || "New thread";
+    if ($("chatThreadTitle")) {
+      const title = state.currentTitle || "New thread";
+      $("chatThreadTitle").textContent = title;
+      $("chatThreadTitle").title = title;
+    }
     if ($("chatProjectLabel")) {
       const project = activeProject();
-      $("chatProjectLabel").textContent = project ? project.name : "Chat";
+      const label = project ? project.name : "Chat";
+      $("chatProjectLabel").textContent = label;
+      $("chatProjectLabel").title = label;
     }
     if ($("chatThreadModel")) {
-      $("chatThreadModel").textContent = state.model || ($("modelChip") ? $("modelChip").textContent : "auto");
+      const model = state.model || ($("modelChip") ? $("modelChip").textContent : "auto");
+      $("chatThreadModel").textContent = model;
+      $("chatThreadModel").title = model;
     }
   }
 
@@ -599,11 +609,12 @@
       const lastOk = requests.find((row) => row.status === "ok");
       const model = lastOk && lastOk.model ? lastOk.model : state.model || "—";
       const provider = lastOk && lastOk.provider ? lastOk.provider : "—";
+      const workspaceTitle = state.workspace ? state.workspace.path : "";
       context.innerHTML =
-        `<div class="right-context-row"><span>Project</span><strong>${esc(project ? project.name : "No active project")}</strong></div>` +
-        `<div class="right-context-row"><span>Model</span><strong>${esc(model)}</strong></div>` +
-        `<div class="right-context-row"><span>Provider</span><strong>${esc(provider)}</strong></div>` +
-        `<div class="right-context-row"><span>Workspace</span><strong title="${esc(state.workspace ? state.workspace.path : "")}">${esc(state.workspace ? state.workspace.name : "No folder open")}</strong></div>`;
+        `<div class="right-context-row"><span>Project</span><strong title="${esc(project ? project.name : "No active project")}">${esc(project ? project.name : "No active project")}</strong></div>` +
+        `<div class="right-context-row"><span>Model</span><strong title="${esc(model)}">${esc(model)}</strong></div>` +
+        `<div class="right-context-row"><span>Provider</span><strong title="${esc(provider)}">${esc(provider)}</strong></div>` +
+        `<div class="right-context-row"><span>Workspace</span><strong title="${esc(workspaceTitle)}">${esc(state.workspace ? state.workspace.name : "No folder open")}</strong></div>`;
     }
   }
   window.refreshWorkspaceStats = refreshRightStats;
@@ -1089,10 +1100,12 @@
     const { label, tone } = integrationStatus(row);
     const card = document.createElement("article");
     card.className = "integration-card";
+    const integrationName = row.name || row.id || "";
+    const integrationKind = [row.kind_label || row.kind, row.category].filter(Boolean).join(" · ");
     card.innerHTML =
       `<div class="integration-card-head"><span class="integration-icon">${icon(row.kind === "webhook" ? "undo" : row.kind === "sqlite" ? "file" : row.kind === "mcp" ? "cube" : "layers")}</span>` +
-      `<div><strong>${esc(row.name || row.id)}</strong><small>${esc([row.kind_label || row.kind, row.category].filter(Boolean).join(" · "))}</small></div>` +
-      `<span class="integration-status ${tone}"><span class="dot ${tone}"></span>${esc(label)}</span></div>` +
+      `<div><strong title="${esc(integrationName)}">${esc(integrationName)}</strong><small title="${esc(integrationKind)}">${esc(integrationKind)}</small></div>` +
+      `<span class="integration-status ${tone}" title="${esc(label)}"><span class="dot ${tone}"></span>${esc(label)}</span></div>` +
       `<p>${esc(row.status_detail || row.description || "No detail reported.")}</p>` +
       `<div class="integration-caps">${(row.capabilities || []).slice(0, 4).map((cap) => `<span>${esc(cap)}</span>`).join("")}</div>` +
       `<div class="integration-card-actions"></div>`;
@@ -1220,7 +1233,7 @@
         const card = document.createElement("article");
         card.className = "integration-card";
         card.innerHTML =
-          `<div class="integration-card-head"><span class="integration-icon">${icon("cube")}</span><div><strong>${esc(entry.name)}</strong><small>${esc(entry.category || entry.kind)}</small></div></div>` +
+          `<div class="integration-card-head"><span class="integration-icon">${icon("cube")}</span><div><strong title="${esc(entry.name)}">${esc(entry.name)}</strong><small title="${esc(entry.category || entry.kind)}">${esc(entry.category || entry.kind)}</small></div></div>` +
           `<p>${esc(entry.description || "No description reported.")}</p>` +
           `<div class="integration-card-actions"><button type="button" class="btn btn-quiet btn-small">Connect</button></div>`;
         card.querySelector("button").addEventListener("click", () => {

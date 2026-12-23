@@ -2631,6 +2631,7 @@ function setConnection(kind, text) {
   pillDot.classList.toggle("bad", kind === "bad");
   $("connText").textContent = text;
   $("connPillText").textContent = text;
+  if ($("connPill")) $("connPill").title = text;
   if ($("statusConn")) $("statusConn").textContent = connectionStatusLabel(text);
   if ($("statusConnDot")) {
     $("statusConnDot").className = "dot" + (kind === "ok" ? " ok" : kind === "bad" ? " bad" : "");
@@ -3001,6 +3002,7 @@ function addMessage(role, content, options = {}) {
       note.className = "msg-attachment";
       note.innerHTML = `${icon("file")}<span></span>`;
       note.querySelector("span").textContent = attachment;
+      note.title = attachment;
       row.appendChild(note);
     }
     appendMessageActions(row, [
@@ -4347,6 +4349,7 @@ function renderWorkspaceHeader() {
   const open = Boolean(state.workspace);
   $("wsName").textContent = open ? state.workspace.name : "No folder open";
   $("wsPath").textContent = open ? state.workspace.path : "Open a folder to browse and edit files.";
+  $("wsPath").title = open ? state.workspace.path : "";
   $("wsClose").classList.toggle("hidden", !open);
   $("treeTools").classList.toggle("hidden", !open);
   $("openFolderBtn").textContent = open ? "Change folder…" : "Open folder…";
@@ -17284,7 +17287,7 @@ async function switchTerminalSession(id) {
   if (!session) return;
   termState.id = session.id;
   termState.cwd = session.cwd;
-  if ($("terminalFolder")) $("terminalFolder").textContent = session.cwd;
+  if ($("terminalFolder")) { $("terminalFolder").textContent = session.cwd; $("terminalFolder").title = session.cwd; }
   renderActiveTerminal();
   if (!session.source && session.alive !== false) connectTerminalStream(session);
   terminalFit();
@@ -17375,6 +17378,7 @@ async function openTerminalSession(cwd, options = {}) {
     termState.id = id;
     termState.cwd = result.data.cwd;
     $("terminalFolder").textContent = result.data.cwd;
+    $("terminalFolder").title = result.data.cwd;
     renderActiveTerminal();
     if (!session.source) connectTerminalStream(session);
   } finally {
@@ -17507,7 +17511,7 @@ async function closeTerminalSession(id, options = {}) {
     const next = [...termState.sessions.values()].sort((a, b) => a.id - b.id).pop();
     termState.id = next ? next.id : null;
     termState.cwd = next ? next.cwd : "";
-    if (next && $("terminalFolder")) $("terminalFolder").textContent = next.cwd;
+    if (next && $("terminalFolder")) { $("terminalFolder").textContent = next.cwd; $("terminalFolder").title = next.cwd; }
     renderActiveTerminal();
     if (next && !next.source) connectTerminalStream(next);
   } else {
