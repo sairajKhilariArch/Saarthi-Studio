@@ -143,6 +143,16 @@ settings. Custom endpoints are configured through the existing provider screen
 is needed. A provider that only speaks a non-OpenAI-compatible API is not claimed
 as supported.
 
+An external Microsoft Store FreeLLMAPI desktop gateway is also available as a
+separate named provider (`freellmapi-external`), managed from its own card in
+Settings -> Connection. It is distinct from Studio's internal FreeLLMAPI router:
+the card has its own base URL, model, enable/disable toggle and active-provider
+switch, stores its unified API key in the OS credential store, uses GET /models
+for detection and quota-free status checks, and runs a layered connection test
+(including one minimal inference request when the user explicitly tests). The
+internal router keeps its own lifecycle and settings, and the JARVIS Host API on
+port 8766 is not changed. See `docs/FREELLMAPI-EXTERNAL.md`.
+
 ## 7. Authentication, permissions and secrets
 
 - Credentials live in the OS credential store under `integration:<id>`, as a JSON

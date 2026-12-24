@@ -96,7 +96,8 @@ pub(crate) fn normalize_base_url(raw: &str) -> Result<String, String> {
     {
         return Err("A base URL cannot contain spaces or control characters.".to_string());
     }
-    let parsed = reqwest::Url::parse(trimmed).map_err(|error| format!("{trimmed} is not a URL: {error}"))?;
+    let parsed =
+        reqwest::Url::parse(trimmed).map_err(|error| format!("{trimmed} is not a URL: {error}"))?;
     let mut candidate = trimmed.to_string();
     if parsed.path().trim_matches('/').is_empty() {
         candidate.push_str("/v1");
@@ -313,7 +314,8 @@ async fn probe_models(
                     None => {
                         probe.state = STATE_SERVICE_UNAVAILABLE.to_string();
                         probe.stage = "models".to_string();
-                        probe.message = "FreeLLMAPI answered, but not with a model list.".to_string();
+                        probe.message =
+                            "FreeLLMAPI answered, but not with a model list.".to_string();
                     }
                 }
             }
@@ -431,7 +433,10 @@ pub(crate) async fn run_connection_test(
                     .get("choices")
                     .and_then(Value::as_array)
                     .map(|choices| {
-                        choices.first().and_then(|choice| choice.get("message")).is_some_and(Value::is_object)
+                        choices
+                            .first()
+                            .and_then(|choice| choice.get("message"))
+                            .is_some_and(Value::is_object)
                     })
                     .unwrap_or(false);
                 if choices_ok {
@@ -616,7 +621,9 @@ pub(crate) async fn discover_candidates(
 
 fn summary(cfg: &Config) -> Value {
     let entry = external_entry(cfg);
-    let base_url = entry.map(|entry| entry.base_url.clone()).unwrap_or_default();
+    let base_url = entry
+        .map(|entry| entry.base_url.clone())
+        .unwrap_or_default();
     let (host, port) = host_port(&base_url);
     let model = entry
         .map(|entry| {
@@ -774,7 +781,13 @@ async fn status_payload(state: &AppState) -> Value {
         return body;
     }
     let probe = apply_model(
-        probe_models(&state.client, &entry.base_url, &entry.api_key, STATUS_TIMEOUT).await,
+        probe_models(
+            &state.client,
+            &entry.base_url,
+            &entry.api_key,
+            STATUS_TIMEOUT,
+        )
+        .await,
         &entry.model,
     );
     merge_probe(&mut body, &probe);
@@ -904,14 +917,11 @@ async fn save(State(state): State<AppState>, Json(input): Json<Value>) -> Respon
         existing_key.clone()
     };
     if base_url.is_empty() {
-        let candidates = match candidates_for(
-            None,
-            router::desktop_app_port(),
-            cfg!(target_os = "linux"),
-        ) {
-            Ok(candidates) => candidates,
-            Err(error) => return json_error(StatusCode::BAD_REQUEST, error),
-        };
+        let candidates =
+            match candidates_for(None, router::desktop_app_port(), cfg!(target_os = "linux")) {
+                Ok(candidates) => candidates,
+                Err(error) => return json_error(StatusCode::BAD_REQUEST, error),
+            };
         let found = discover_candidates(
             &state.client,
             candidates,
@@ -927,7 +937,9 @@ async fn save(State(state): State<AppState>, Json(input): Json<Value>) -> Respon
                 .and_then(Value::as_array)
                 .map(|rows| {
                     rows.iter()
-                        .filter_map(|row| row.get("url").and_then(Value::as_str).map(str::to_string))
+                        .filter_map(|row| {
+                            row.get("url").and_then(Value::as_str).map(str::to_string)
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -1023,9 +1035,8 @@ async fn test(State(state): State<AppState>, Json(input): Json<Value>) -> Respon
         body["ok"] = json!(false);
         body["state"] = json!(STATE_DISCONNECTED);
         body["status_label"] = json!(status_label(STATE_DISCONNECTED));
-        body["message"] = json!(
-            "Save the external FreeLLMAPI configuration first, then test the connection."
-        );
+        body["message"] =
+            json!("Save the external FreeLLMAPI configuration first, then test the connection.");
         return Json(body).into_response();
     };
     if entry.base_url.trim().is_empty() {
@@ -1050,11 +1061,7 @@ async fn test(State(state): State<AppState>, Json(input): Json<Value>) -> Respon
     let saved = load_config(&state);
     let mut body = summary(&saved);
     merge_result(&mut body, &result);
-    if result
-        .get("state")
-        .and_then(Value::as_str)
-        == Some(STATE_CONNECTED)
-    {
+    if result.get("state").and_then(Value::as_str) == Some(STATE_CONNECTED) {
         // A successful test refreshes the cached catalogue for offline display.
         let mut updated = load_config(&state);
         if let Some(entry) = updated
@@ -1095,7 +1102,13 @@ async fn refresh_models(State(state): State<AppState>, Json(input): Json<Value>)
         );
     }
     let probe = apply_model(
-        probe_models(&state.client, &entry.base_url, &entry.api_key, STATUS_TIMEOUT).await,
+        probe_models(
+            &state.client,
+            &entry.base_url,
+            &entry.api_key,
+            STATUS_TIMEOUT,
+        )
+        .await,
         &entry.model,
     );
     if (probe.state == STATE_CONNECTED || probe.state == STATE_MODEL_UNAVAILABLE)
@@ -1134,7 +1147,10 @@ async fn enable(State(state): State<AppState>, Json(input): Json<Value>) -> Resp
             "Save the external FreeLLMAPI configuration first.",
         );
     };
-    let enabled = input.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    let enabled = input
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     entry.enabled = enabled;
     let was_active = cfg.active_provider.trim() == EXTERNAL_ID;
     if !enabled && was_active {
@@ -1361,14 +1377,13 @@ mod tests {
 
     #[test]
     fn candidates_follow_documented_priority_and_never_scan() {
-        let explicitly = candidates_for(Some("http://127.0.0.1:4000"), Some(31416), false)
-            .expect("explicit");
+        let explicitly =
+            candidates_for(Some("http://127.0.0.1:4000"), Some(31416), false).expect("explicit");
         assert_eq!(explicitly.len(), 1);
         assert_eq!(explicitly[0].source, "configured");
         assert_eq!(explicitly[0].url, "http://127.0.0.1:4000/v1");
 
-        let with_config =
-            candidates_for(None, Some(31416), false).expect("config candidates");
+        let with_config = candidates_for(None, Some(31416), false).expect("config candidates");
         assert_eq!(
             with_config[0],
             Candidate {
@@ -1394,10 +1409,7 @@ mod tests {
         let linux_urls: Vec<&str> = linux.iter().map(|c| c.url.as_str()).collect();
         assert_eq!(
             linux_urls,
-            vec![
-                "http://127.0.0.1:3001/v1",
-                "http://127.0.0.1:31415/v1"
-            ]
+            vec!["http://127.0.0.1:3001/v1", "http://127.0.0.1:31415/v1"]
         );
         assert_eq!(default_ports(false), vec![31415, 3001]);
         assert_eq!(default_ports(true), vec![3001, 31415]);
@@ -1488,7 +1500,10 @@ mod tests {
             .contains("authentication failed"));
         assert!(!result.to_string().contains("wrong-secret-key"));
         assert_eq!(server.requests().len(), 1);
-        assert!(server.requests().iter().all(|(method, _, _)| method == "GET"));
+        assert!(server
+            .requests()
+            .iter()
+            .all(|(method, _, _)| method == "GET"));
     }
 
     #[tokio::test]
@@ -1555,7 +1570,10 @@ mod tests {
         assert_eq!(result["inference_ok"], false);
         let requests = server.requests();
         assert_eq!(
-            requests.iter().map(|(method, _, _)| method.as_str()).collect::<Vec<_>>(),
+            requests
+                .iter()
+                .map(|(method, _, _)| method.as_str())
+                .collect::<Vec<_>>(),
             vec!["GET", "POST"]
         );
     }
@@ -1623,8 +1641,14 @@ mod tests {
             .to_lowercase()
             .contains("more than one"));
         assert_eq!(result["candidates"].as_array().unwrap().len(), 2);
-        assert!(first.requests().iter().all(|(method, _, _)| method == "GET"));
-        assert!(second.requests().iter().all(|(method, _, _)| method == "GET"));
+        assert!(first
+            .requests()
+            .iter()
+            .all(|(method, _, _)| method == "GET"));
+        assert!(second
+            .requests()
+            .iter()
+            .all(|(method, _, _)| method == "GET"));
 
         let single = discover_candidates(
             &client,
@@ -1644,9 +1668,12 @@ mod tests {
     async fn selected_candidate_uses_configured_explicit_url_only() {
         let server = FakeServer::start("key", &["auto"]).await;
         let client = Client::builder().build().expect("client");
-        let candidates =
-            candidates_for(Some(&format!("http://127.0.0.1:{}/v1", server.port)), None, false)
-                .expect("candidates");
+        let candidates = candidates_for(
+            Some(&format!("http://127.0.0.1:{}/v1", server.port)),
+            None,
+            false,
+        )
+        .expect("candidates");
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].source, "configured");
         let result = discover_candidates(
@@ -1799,7 +1826,10 @@ mod tests {
         let cfg = load_config(&state);
         assert_eq!(cfg.active_provider, "");
         assert_eq!(cfg.base_url, "http://localhost:3001/v1");
-        assert!(external_entry(&cfg).is_some(), "external config is preserved");
+        assert!(
+            external_entry(&cfg).is_some(),
+            "external config is preserved"
+        );
 
         let refused = select(
             State(state.clone()),
@@ -1906,16 +1936,13 @@ mod tests {
         assert_eq!(status["models"], json!(["auto", "model-a"]));
         assert!(!status.to_string().contains("handler-secret-key"));
         // Status used GET /models only.
-        assert!(server.requests().iter().all(|(method, _, _)| method == "GET"));
+        assert!(server
+            .requests()
+            .iter()
+            .all(|(method, _, _)| method == "GET"));
 
-        let tested = response_json(
-            test(
-                State(state.clone()),
-                Json(json!({"approve": true})),
-            )
-            .await,
-        )
-        .await;
+        let tested =
+            response_json(test(State(state.clone()), Json(json!({"approve": true}))).await).await;
         assert_eq!(tested["state"], STATE_CONNECTED);
         assert_eq!(tested["inference_ok"], true);
         assert_eq!(tested["status_label"], "Connected");
@@ -1924,25 +1951,22 @@ mod tests {
             .unwrap_or("")
             .contains("minimal inference request succeeded"));
         assert!(!tested.to_string().contains("handler-secret-key"));
-        assert!(server.requests().iter().any(|(method, _, _)| method == "POST"));
+        assert!(server
+            .requests()
+            .iter()
+            .any(|(method, _, _)| method == "POST"));
 
         // Cached models refresh endpoint caches ids and STILL uses only GET.
         let refreshed = response_json(
-            refresh_models(
-                State(state.clone()),
-                Json(json!({"approve": true})),
-            )
-            .await,
+            refresh_models(State(state.clone()), Json(json!({"approve": true}))).await,
         )
         .await;
         assert_eq!(refreshed["state"], STATE_CONNECTED);
-        assert_eq!(
-            refreshed["models"],
-            json!(["auto", "model-a"])
-        );
-        assert!(server.requests().iter().all(|(method, _, _)| {
-            method == "GET" || method == "POST"
-        }));
+        assert_eq!(refreshed["models"], json!(["auto", "model-a"]));
+        assert!(server
+            .requests()
+            .iter()
+            .all(|(method, _, _)| { method == "GET" || method == "POST" }));
 
         let cfg = load_config(&state);
         assert_eq!(
@@ -1969,14 +1993,8 @@ mod tests {
             .await,
         )
         .await;
-        let tested = response_json(
-            test(
-                State(state.clone()),
-                Json(json!({"approve": true})),
-            )
-            .await,
-        )
-        .await;
+        let tested =
+            response_json(test(State(state.clone()), Json(json!({"approve": true}))).await).await;
         assert_eq!(tested["state"], STATE_AUTH_FAILED);
         assert_eq!(tested["status_label"], "Authentication failed");
         assert_eq!(tested["inference_ok"], false);

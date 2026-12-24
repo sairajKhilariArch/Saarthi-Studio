@@ -161,7 +161,7 @@ cat ~/.local/share/free-ai-studio/studio.log
 
 If the Rust build fails, run `cargo build --release` inside `~/.local/share/sarthi-studio/app` and review the first compiler error. Rust dependencies are version-pinned in `Cargo.toml`; Cargo may create `Cargo.lock` during the first build.
 
-FreeLLMAPI is a separate project: https://github.com/tashfeenahmed/freellmapi — its dashboard (`http://127.0.0.1:3001` by default) is where provider keys and fallback chains are configured.
+FreeLLMAPI is a separate project: https://github.com/tashfeenahmed/freellmapi — its dashboard (`http://127.0.0.1:3001` by default) is where provider keys and fallback chains are configured. Saarthi's internal router (default port 3001, Studio UI 8765, JARVIS Host API 8766) is separate from the external Microsoft Store FreeLLMAPI desktop app (default `http://127.0.0.1:31415/v1`); configure the external app in **Settings → Connection → External FreeLLMAPI**. Its key stays in the OS credential store and selecting it does not change the internal router or Host API. See `docs/FREELLMAPI-EXTERNAL.md`.
 
 ## Other GitHub projects this app uses
 

@@ -357,7 +357,10 @@ fn upsert(cfg: &mut Config, id: Option<&str>, input: &Value) -> Result<String, S
             provider.api_key = api_key;
             provider.model = model;
             provider.models = models;
-            provider.enabled = input.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            provider.enabled = input
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             cfg.providers.push(provider);
             Ok(id)
         }

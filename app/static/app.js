@@ -6090,6 +6090,7 @@ function renderProviders() {
   if (!host) return;
   host.replaceChildren();
   PROVIDER_ROWS.forEach((row) => {
+    if (row.id === "freellmapi-external") return;
     const item = document.createElement("div");
     item.className = "provider-row" + (row.active ? " is-active" : "");
     item.setAttribute("role", "listitem");
@@ -6250,6 +6251,340 @@ function wireProviders() {
   if ($("providerSave")) $("providerSave").addEventListener("click", saveProvider);
   if ($("providerCancel")) $("providerCancel").addEventListener("click", resetProviderForm);
 }
+
+/* ---- external FreeLLMAPI provider (separate from the internal router) ---- */
+
+const EXTERNAL_FREE_STATUS_LABELS = {
+  connected: "Connected",
+  connecting: "Connecting…",
+  disconnected: "Disconnected",
+  auth_failed: "Authentication failed",
+  service_unavailable: "Service unavailable",
+  model_unavailable: "Model unavailable",
+};
+
+let EXTERNAL_FREE_DATA = null;
+
+function externalFreeStatusLabel(state) {
+  return EXTERNAL_FREE_STATUS_LABELS[String(state || "disconnected")] || "Disconnected";
+}
+
+function externalFreeNotice(text, isError) {
+  const box = $("externalFreeMessage");
+  if (!box) return;
+  box.textContent = text || "";
+  box.classList.toggle("hidden", !text);
+  box.classList.toggle("danger", Boolean(isError));
+}
+
+function renderExternalFreeLlmApi(data) {
+  if (!$("externalFreeStatus")) return;
+  const info = data || {};
+  EXTERNAL_FREE_DATA = info;
+  const label = externalFreeStatusLabel(info.state);
+  const status = $("externalFreeStatus");
+  status.textContent = info.message ? `${label}. ${info.message}` : label;
+  status.className = "notice" + (info.state === "connected" ? " ok" : info.state === "connecting" ? "" : " bad");
+  if ($("externalFreeName")) $("externalFreeName").value = info.name || "FreeLLMAPI (external)";
+  if ($("externalFreeEndpoint")) {
+    $("externalFreeEndpoint").value =
+      info.host && info.port ? `${info.host}:${info.port}` : info.base_url || "Not configured";
+  }
+  if ($("externalFreeBaseUrl") && document.activeElement !== $("externalFreeBaseUrl")) {
+    $("externalFreeBaseUrl").value = info.base_url || "";
+  }
+  if ($("externalFreeBaseUrl") && !info.base_url && info.fallback_url) {
+    $("externalFreeBaseUrl").placeholder = `Auto (${info.fallback_url})`;
+  }
+  if ($("externalFreeModel") && document.activeElement !== $("externalFreeModel")) {
+    $("externalFreeModel").value = info.model || "auto";
+  }
+  const keyInput = $("externalFreeKey");
+  if (keyInput) {
+    keyInput.value = "";
+    keyInput.placeholder = info.has_key
+      ? "Saved key (leave blank to keep it)"
+      : "Paste the external FreeLLMAPI unified API key";
+  }
+  if ($("externalFreeKeyStatus")) {
+    $("externalFreeKeyStatus").textContent = info.has_key
+      ? "API key configured in the OS credential store (never shown)."
+      : "No API key saved.";
+  }
+  if ($("externalFreeActive")) {
+    $("externalFreeActive").textContent = info.active
+      ? "Selected provider: external FreeLLMAPI. The internal router stays configured independently."
+      : info.provider_selection === "internal-router"
+        ? "Selected provider: internal router. External FreeLLMAPI is not active."
+        : "Selected provider: another named provider. External FreeLLMAPI is not active.";
+  }
+  if ($("externalFreeEnable")) {
+    $("externalFreeEnable").textContent = info.enabled
+      ? "Disable external provider"
+      : "Enable external provider";
+  }
+  if ($("externalFreeActivate")) {
+    $("externalFreeActivate").disabled = !(info.enabled && info.configured !== false && info.base_url);
+  }
+  if ($("externalFreeUseInternal")) {
+    $("externalFreeUseInternal").disabled = info.provider_selection === "internal-router";
+  }
+  const list = $("externalFreeModelList");
+  if (list) {
+    list.replaceChildren();
+    const models = Array.isArray(info.models) ? info.models.slice() : [];
+    if (!models.includes("auto")) models.unshift("auto");
+    models.forEach((model) => {
+      const option = document.createElement("option");
+      option.value = model;
+      list.appendChild(option);
+    });
+  }
+  if (!info.multiple && $("externalFreeCandidatesWrap")) {
+    $("externalFreeCandidatesWrap").classList.add("hidden");
+  }
+}
+
+function renderExternalFreeCandidates(candidates) {
+  const wrap = $("externalFreeCandidatesWrap");
+  const select = $("externalFreeCandidates");
+  if (!wrap || !select) return;
+  select.replaceChildren();
+  (candidates || []).forEach((row) => {
+    if (!row || !row.url) return;
+    const option = document.createElement("option");
+    option.value = row.url;
+    option.textContent = `${row.url} · ${row.source || "service"} · ${row.status_label || externalFreeStatusLabel(row.state)}`;
+    select.appendChild(option);
+  });
+  wrap.classList.remove("hidden");
+}
+
+async function loadExternalFreeLlmApi() {
+  if (!$("externalFreeStatus")) return;
+  const result = await api("/api/freellmapi/external");
+  if (!result.ok) {
+    if ($("externalFreeStatus")) {
+      $("externalFreeStatus").textContent = result.data.error || "Could not read external FreeLLMAPI status.";
+    }
+    return;
+  }
+  renderExternalFreeLlmApi(result.data);
+}
+
+async function detectExternalFreeLlmApi() {
+  const baseUrl = $("externalFreeBaseUrl") ? $("externalFreeBaseUrl").value.trim() : "";
+  const model = $("externalFreeModel") ? $("externalFreeModel").value.trim() || "auto" : "auto";
+  externalFreeNotice("Detecting FreeLLMAPI services with GET /models only…", false);
+  const result = await api("/api/freellmapi/external/detect", {
+    method: "POST",
+    body: JSON.stringify({ base_url: baseUrl, model }),
+  });
+  if (!result.ok) {
+    externalFreeNotice(result.data.error || "Could not detect FreeLLMAPI.", true);
+    return null;
+  }
+  const data = result.data;
+  if (data.multiple) {
+    renderExternalFreeCandidates(data.candidates || []);
+    if ($("externalFreeBaseUrl")) $("externalFreeBaseUrl").value = "";
+    renderExternalFreeLlmApi({
+      ...(EXTERNAL_FREE_DATA || {}),
+      ...data,
+      base_url: "",
+      host: "",
+      port: 0,
+    });
+    externalFreeNotice(data.message || "More than one FreeLLMAPI service responded. Choose one.", true);
+    return data;
+  }
+  if (data.selected_url && $("externalFreeBaseUrl")) {
+    $("externalFreeBaseUrl").value = data.selected_url;
+  } else if ($("externalFreeBaseUrl") && !$("externalFreeBaseUrl").value.trim() && data.fallback_url) {
+    $("externalFreeBaseUrl").placeholder = `Auto (${data.fallback_url})`;
+  }
+  const chosenUrl = data.selected_url || "";
+  renderExternalFreeLlmApi({
+    ...(EXTERNAL_FREE_DATA || {}),
+    ...data,
+    configured: Boolean(data.selected_url) || Boolean(EXTERNAL_FREE_DATA && EXTERNAL_FREE_DATA.configured),
+    base_url: chosenUrl || "",
+    host: chosenUrl ? "" : (EXTERNAL_FREE_DATA && EXTERNAL_FREE_DATA.host) || "",
+    port: chosenUrl ? 0 : (EXTERNAL_FREE_DATA && EXTERNAL_FREE_DATA.port) || 0,
+  });
+  if (chosenUrl) {
+    const parsed = chosenUrl.replace(/^https?:\/\//, "").split("/")[0];
+    if ($("externalFreeEndpoint")) $("externalFreeEndpoint").value = parsed;
+  }
+  if (data.state === "connected") {
+    externalFreeNotice("FreeLLMAPI service detected. Click Save external settings to persist it.", false);
+    toast("FreeLLMAPI service detected.");
+  } else {
+    externalFreeNotice(data.message || "No FreeLLMAPI service responded.", true);
+  }
+  return data;
+}
+
+async function useExternalFreeCandidate() {
+  const select = $("externalFreeCandidates");
+  const url = select ? String(select.value || "").trim() : "";
+  if (!url) {
+    toast("Pick a detected service first.");
+    return;
+  }
+  if ($("externalFreeBaseUrl")) $("externalFreeBaseUrl").value = url;
+  if ($("externalFreeCandidatesWrap")) $("externalFreeCandidatesWrap").classList.add("hidden");
+  const saved = await saveExternalFreeLlmApi({ quiet: true });
+  if (saved) {
+    await loadExternalFreeLlmApi();
+  }
+}
+
+async function saveExternalFreeLlmApi(options = {}) {
+  const body = {
+    base_url: $("externalFreeBaseUrl") ? $("externalFreeBaseUrl").value.trim() : "",
+    model: $("externalFreeModel") ? $("externalFreeModel").value.trim() || "auto" : "auto",
+    api_key: $("externalFreeKey") ? $("externalFreeKey").value.trim() : "",
+  };
+  if (options.forget_key) {
+    body.forget_key = true;
+    body.api_key = "";
+  }
+  const result = await api("/api/freellmapi/external/save", {
+    method: "POST",
+    body: JSON.stringify(body),
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    externalFreeNotice(result.data.error || "Could not save external FreeLLMAPI settings.", true);
+    toast(result.data.error || "Could not save external FreeLLMAPI settings.");
+    return null;
+  }
+  if ($("externalFreeKey")) $("externalFreeKey").value = "";
+  if (!options.quiet) toast("External FreeLLMAPI settings saved.");
+  if (!options.skipRefresh) {
+    renderExternalFreeLlmApi(result.data);
+    await loadProviders();
+    if (result.data.active) await loadModels();
+  }
+  return result.data;
+}
+
+async function removeExternalFreeLlmKey() {
+  if (!confirm("Remove the saved external FreeLLMAPI API key? The base URL and internal router stay unchanged.")) return;
+  const saved = await saveExternalFreeLlmApi({ forget_key: true, quiet: true });
+  if (saved) {
+    toast("Saved external FreeLLMAPI key removed.");
+    await loadExternalFreeLlmApi();
+  }
+}
+
+async function externalFreeModelsAction() {
+  const result = await api("/api/freellmapi/external/models", {
+    method: "POST",
+    body: "{}",
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    externalFreeNotice(result.data.error || "Could not refresh FreeLLMAPI models.", true);
+    toast(result.data.error || "Could not refresh FreeLLMAPI models.");
+    return;
+  }
+  renderExternalFreeLlmApi(result.data);
+  const label = externalFreeStatusLabel(result.data.state);
+  externalFreeNotice(`${label}. ${result.data.message || ""}`.trim(), result.data.state !== "connected");
+  toast(`${label}: ${result.data.message || "model refresh finished"}`);
+  if (result.data.active) await loadModels();
+}
+
+async function testExternalFreeLlmApi() {
+  externalFreeNotice("Testing external FreeLLMAPI… The final step sends one minimal inference request (max_tokens=1).", false);
+  const saved = await saveExternalFreeLlmApi({ quiet: true, skipRefresh: true });
+  if (!saved) return;
+  const result = await api("/api/freellmapi/external/test", {
+    method: "POST",
+    body: "{}",
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    externalFreeNotice(result.data.error || "External FreeLLMAPI test failed.", true);
+    toast(result.data.error || "External FreeLLMAPI test failed.");
+    return;
+  }
+  renderExternalFreeLlmApi(result.data);
+  const label = externalFreeStatusLabel(result.data.state);
+  externalFreeNotice(`${label}. ${result.data.message || ""}`.trim(), result.data.state !== "connected");
+  toast(`${label}: ${result.data.message || "connection test finished"}`);
+  if (result.data.active) {
+    state.chatModel = null;
+    try { localStorage.setItem("freeai-chat-model", ""); } catch { /* private mode */ }
+    await loadSettings();
+  }
+}
+
+async function toggleExternalFreeEnabled() {
+  const info = EXTERNAL_FREE_DATA || {};
+  const enabled = !info.enabled;
+  const result = await api("/api/freellmapi/external/enable", {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    externalFreeNotice(result.data.error || "Could not change external FreeLLMAPI state.", true);
+    toast(result.data.error || "Could not change external FreeLLMAPI state.");
+    return;
+  }
+  renderExternalFreeLlmApi(result.data);
+  externalFreeNotice(result.data.message || "", false);
+  toast(result.data.message || (enabled ? "External FreeLLMAPI enabled." : "External FreeLLMAPI disabled."));
+  await loadProviders();
+  if (!enabled && info.active) await loadSettings();
+}
+
+async function selectExternalFreeProvider(active) {
+  const result = await api("/api/freellmapi/external/select", {
+    method: "POST",
+    body: JSON.stringify({ active: Boolean(active) }),
+    confirmApproval: true,
+  });
+  if (!result.ok) {
+    externalFreeNotice(result.data.error || "Could not switch provider.", true);
+    toast(result.data.error || "Could not switch provider.");
+    return;
+  }
+  toast(result.data.message || (active ? "External FreeLLMAPI selected." : "Internal router selected."));
+  state.chatModel = null;
+  try { localStorage.setItem("freeai-chat-model", ""); } catch { /* private mode */ }
+  await loadSettings();
+  await loadExternalFreeLlmApi();
+  await loadProviders();
+}
+
+function wireExternalFreeLlmApi() {
+  const bind = (id, handler) => {
+    const element = $(id);
+    if (element) element.addEventListener("click", handler);
+  };
+  bind("externalFreeSave", () => void saveExternalFreeLlmApi());
+  bind("externalFreeDetect", () => void detectExternalFreeLlmApi());
+  bind("externalFreeRefresh", () => void externalFreeModelsAction());
+  bind("externalFreeTest", () => void testExternalFreeLlmApi());
+  bind("externalFreeEnable", () => void toggleExternalFreeEnabled());
+  bind("externalFreeActivate", () => void selectExternalFreeProvider(true));
+  bind("externalFreeUseInternal", () => void selectExternalFreeProvider(false));
+  bind("externalFreeForgetKey", () => void removeExternalFreeLlmKey());
+  bind("externalFreeUseCandidate", () => void useExternalFreeCandidate());
+  if ($("externalFreeBaseUrl")) {
+    $("externalFreeBaseUrl").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void saveExternalFreeLlmApi();
+      }
+    });
+  }
+}
+
 
 /* Picking OmniRoute changes the router URL to localhost:20128, so if its
    gateway is not up, chats would all fail. Offer the one-click start. */
@@ -6948,6 +7283,7 @@ async function loadSettings() {
   renderModelChipLabel();
   loadModels();
   loadProviders();
+  void loadExternalFreeLlmApi();
   $("historyMessages").value = Number(result.data.history_messages) || 6;
   $("sendOutline").checked = result.data.send_workspace_outline !== false;
   $("searchProvider").value = result.data.search_provider || "";
@@ -14146,6 +14482,7 @@ function bindEvents() {
   if ($("testSearchConnection")) $("testSearchConnection").addEventListener("click", () => void testSearchConnection());
   $("testConnection").addEventListener("click", testConnection);
   wireProviders();
+  wireExternalFreeLlmApi();
   $("openProviderDashboardSettings").addEventListener("click", openProviderDashboard);
   $("adaptiveRouting").addEventListener("change", () => {
     $("adaptiveTiersRow").classList.toggle("hidden", !$("adaptiveRouting").checked);
