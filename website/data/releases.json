@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-17T09:52:19.250Z",
+  "generated_at": "2026-12-24T10:24:52.633Z",
   "repository": "sairajKhilariArch/Saarthi-Studio",
   "latest_stable_tag": "v4.0.0",
   "latest_with_assets_tag": "v4.0.0",
@@ -28,7 +28,7 @@
           "name": "free-ai-studio-android.apk",
           "size": 83156,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/free-ai-studio-android.apk",
-          "download_count": 4,
+          "download_count": 5,
           "content_type": "application/vnd.android.package-archive",
           "key": "androidApk"
         },
@@ -118,7 +118,7 @@
           "name": "free-ai-studio-android.apk",
           "size": 83156,
           "url": "https://github.com/sairajKhilariArch/Saarthi-Studio/releases/download/v4.0.0/free-ai-studio-android.apk",
-          "download_count": 4,
+          "download_count": 5,
           "content_type": "application/vnd.android.package-archive",
           "key": "androidApk"
         },
